@@ -123,6 +123,8 @@ public class ModBlocks {
 	public static Block block_advanced_alloy;
 	/** 三材质的金属储存块（9 锭 = 1 块），耐摔合金块带四臂旋翼纹 */
 	public static Block block_helicopter, block_erbium, block_platinum;
+	/** 铒玻璃与铒玻璃板（连接式淡粉色玻璃，参考 Threx 屏蔽玻璃） */
+	public static Block glass_erbium, glass_erbium_pane;
 	/** Threx 块：抗爆 450000、硬度 100（黑曜石两倍）、钻石镐等级；物品态在背包内给缓慢 III */
 	public static Block block_threx;
 	/** Threx 建材：高产量屏蔽砖、连接式屏蔽玻璃及衍生建材 */
@@ -230,8 +232,20 @@ public class ModBlocks {
 
 	/** 原子投送探头（6方向贴面云台） */
 	public static Block atomic_probe;
+	public static Block fluid_probe;
 	/** 投送中继节点（6方向贴面，自动组网接力激光） */
 	public static Block delivery_relay;
+	public static Block delivery_relay_adv;
+	/** 高级自动工作台（真物品样板反查配方 + 3×3 严格对位输入 + 1M HE + 速度升级） */
+	public static Block machine_advanced_autocrafter;
+	/** 高压电铁丝网（中间网片，自由堆叠） */
+	public static Block electric_fence;
+	/** 高压电网供电柱（端点宽柱，底部接 HBM 电缆） */
+	public static Block electric_fence_post;
+	/** 快子诱导核跃迁系统（7×5×7 多方块机器） */
+	public static Block machine_tachyon_transition_system;
+	/** 工业发酵器（5×3×4 多方块机器，6 个齐平地面接口） */
+	public static Block machine_industrial_fermenter;
 
 	public static void init() {
 		block_advanced_alloy = new BlockAdvancedAlloy()
@@ -248,6 +262,17 @@ public class ModBlocks {
 		block_helicopter = registerStorageBlock("block_helicopter");
 		block_erbium = registerStorageBlock("block_erbium");
 		block_platinum = registerStorageBlock("block_platinum");
+
+		// 铒玻璃与铒玻璃板：复用 HBM CT 连接渲染（参考 Threx 屏蔽玻璃），半透明淡粉色质感
+		glass_erbium = new com.makentmgreatagain.blocks.BlockErbiumGlass()
+			.setBlockName("glass_erbium")
+			.setCreativeTab(ModCreativeTabs.TAB_BLOCKS);
+		GameRegistry.registerBlock(glass_erbium, ItemBlockBlastInfo.class, "glass_erbium");
+
+		glass_erbium_pane = new com.makentmgreatagain.blocks.BlockErbiumGlassPane()
+			.setBlockName("glass_erbium_pane")
+			.setCreativeTab(ModCreativeTabs.TAB_BLOCKS);
+		GameRegistry.registerBlock(glass_erbium_pane, ItemBlockBlastInfo.class, "glass_erbium_pane");
 
 		// Threx 块：数值写在 BlockThrex 里（抗爆 450000 / 硬度 100），这里只补挖掘等级。
 		// 黑曜石要钻石镐，两倍硬度同样定在 3 级，否则木镐能挖动、时间就不成立。
@@ -832,7 +857,7 @@ public class ModBlocks {
 		// 大型电池组（PWR 式成型）
 		registerBatteryArray();
 
-		// 原子投送探头
+		// 物品投送探头
 		atomic_probe = new com.makentmgreatagain.blocks.BlockAtomicProbe()
 			.setBlockName("atomic_probe")
 			.setBlockTextureName(RefStrings.MODID + ":block_steel")
@@ -841,14 +866,70 @@ public class ModBlocks {
 		GameRegistry.registerBlock(atomic_probe, ItemBlockBase.class, "atomic_probe");
 		GameRegistry.registerTileEntity(com.makentmgreatagain.tileentity.TileEntityAtomicProbe.class, "makentmgreatagain.atomic_probe");
 
-		// 投送中继节点
-		delivery_relay = new com.makentmgreatagain.blocks.BlockDeliveryRelay()
+		// 流体投送探头
+		fluid_probe = new com.makentmgreatagain.blocks.BlockFluidProbe()
+			.setBlockName("fluid_probe")
+			.setBlockTextureName(RefStrings.MODID + ":block_steel")
+			.setCreativeTab(ModCreativeTabs.TAB_MACHINES);
+		fluid_probe.setHarvestLevel("pickaxe", 1);
+		GameRegistry.registerBlock(fluid_probe, ItemBlockBase.class, "fluid_probe");
+		GameRegistry.registerTileEntity(com.makentmgreatagain.tileentity.TileEntityFluidProbe.class, "makentmgreatagain.fluid_probe");
+
+		// 高级自动工作台
+		machine_advanced_autocrafter = new com.makentmgreatagain.blocks.BlockAdvancedAutocrafter()
+			.setBlockName("machine_advanced_autocrafter")
+			.setCreativeTab(ModCreativeTabs.TAB_MACHINES);
+		machine_advanced_autocrafter.setHarvestLevel("pickaxe", 2);
+		GameRegistry.registerBlock(machine_advanced_autocrafter, ItemBlockBase.class, "machine_advanced_autocrafter");
+		GameRegistry.registerTileEntity(com.makentmgreatagain.tileentity.TileEntityAdvancedAutocrafter.class, "makentmgreatagain.advanced_autocrafter");
+
+		// 高压电铁丝网 & 端点供电柱
+		electric_fence = new com.makentmgreatagain.blocks.BlockElectricFence()
+			.setBlockName("electric_fence")
+			.setCreativeTab(ModCreativeTabs.TAB_BLOCKS);
+		electric_fence.setHarvestLevel("pickaxe", 1);
+		GameRegistry.registerBlock(electric_fence, ItemBlockBase.class, "electric_fence");
+
+		electric_fence_post = new com.makentmgreatagain.blocks.BlockElectricFencePost()
+			.setBlockName("electric_fence_post")
+			.setCreativeTab(ModCreativeTabs.TAB_BLOCKS);
+		electric_fence_post.setHarvestLevel("pickaxe", 2);
+		GameRegistry.registerBlock(electric_fence_post, ItemBlockBase.class, "electric_fence_post");
+		GameRegistry.registerTileEntity(com.makentmgreatagain.tileentity.TileEntityElectricFencePost.class, "makentmgreatagain.electric_fence_post");
+
+		// 快子诱导核跃迁系统（5×3×3 多方块机器，8 个齐平地面接口）
+		machine_tachyon_transition_system = new com.makentmgreatagain.blocks.BlockTachyonTransitionSystem()
+			.setBlockName("machine_tachyon_transition_system")
+			.setBlockTextureName(RefStrings.MODID + ":block_steel")
+			.setCreativeTab(ModCreativeTabs.TAB_MACHINES);
+		machine_tachyon_transition_system.setHarvestLevel("pickaxe", 2);
+		GameRegistry.registerBlock(machine_tachyon_transition_system, ItemBlockBase.class, "machine_tachyon_transition_system");
+		GameRegistry.registerTileEntity(com.makentmgreatagain.tileentity.TileEntityTachyonTransitionSystem.class, "makentmgreatagain.tachyon_transition_system");
+
+		// 工业发酵器（5×3×4 多方块机器，6 个齐平地面接口）
+		machine_industrial_fermenter = new com.makentmgreatagain.blocks.BlockIndustrialFermenter()
+			.setBlockName("machine_industrial_fermenter")
+			.setBlockTextureName(RefStrings.MODID + ":block_steel")
+			.setCreativeTab(ModCreativeTabs.TAB_MACHINES);
+		machine_industrial_fermenter.setHarvestLevel("pickaxe", 2);
+		GameRegistry.registerBlock(machine_industrial_fermenter, ItemBlockBase.class, "machine_industrial_fermenter");
+		GameRegistry.registerTileEntity(com.makentmgreatagain.tileentity.TileEntityIndustrialFermenter.class, "makentmgreatagain.industrial_fermenter");
+
+		// 投送中继节点（普通 32 格 + 高级 128 格，共用 TileEntityDeliveryRelay）
+		delivery_relay = new com.makentmgreatagain.blocks.BlockDeliveryRelay(false)
 			.setBlockName("delivery_relay")
 			.setBlockTextureName(RefStrings.MODID + ":block_steel")
 			.setCreativeTab(ModCreativeTabs.TAB_MACHINES);
 		delivery_relay.setHarvestLevel("pickaxe", 1);
 		GameRegistry.registerBlock(delivery_relay, ItemBlockBase.class, "delivery_relay");
 		GameRegistry.registerTileEntity(com.makentmgreatagain.tileentity.TileEntityDeliveryRelay.class, "makentmgreatagain.delivery_relay");
+
+		delivery_relay_adv = new com.makentmgreatagain.blocks.BlockDeliveryRelay(true)
+			.setBlockName("delivery_relay_adv")
+			.setBlockTextureName(RefStrings.MODID + ":block_steel")
+			.setCreativeTab(ModCreativeTabs.TAB_MACHINES);
+		delivery_relay_adv.setHarvestLevel("pickaxe", 1);
+		GameRegistry.registerBlock(delivery_relay_adv, ItemBlockBase.class, "delivery_relay_adv");
 
 	}
 

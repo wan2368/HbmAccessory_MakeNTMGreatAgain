@@ -85,24 +85,7 @@ public class RenderIndustrialCultivationStation extends TileEntitySpecialRendere
 		model.renderPart("Plumbing");
 		model.renderPart("Interior");
 
-		// 2. 顶部双轴流旋转风扇（仅通电旋转）
-		float fanAngle = 0.0F;
-		if(te != null) {
-			fanAngle = te.lastFanAngle + (te.fanAngle - te.lastFanAngle) * interp;
-		}
-		for(int i = 0; i < 2; i++) {
-			double cx = FAN_CENTERS[i][0];
-			double cy = FAN_CENTERS[i][1];
-			double cz = FAN_CENTERS[i][2];
-			GL11.glPushMatrix();
-			GL11.glTranslated(cx, cy, cz);
-			GL11.glRotatef((i == 0) ? fanAngle : -fanAngle, 0.0F, 1.0F, 0.0F);
-			GL11.glTranslated(-cx, -cy, -cz);
-			model.renderPart(FAN_PARTS[i]);
-			GL11.glPopMatrix();
-		}
-
-		// 3. 顶罩内侧双光谱补光灯条（仅机器通电后点亮）
+		// 2. 顶罩内侧双光谱补光灯条（仅机器通电后点亮）
 		boolean powered = (te != null && te.isPowered());
 		if(powered) {
 			float prevLightX = OpenGlHelper.lastBrightnessX;
@@ -479,8 +462,8 @@ public class RenderIndustrialCultivationStation extends TileEntitySpecialRendere
 		return new ItemRenderBase() {
 			@Override
 			public void renderInventory() {
-				GL11.glScaled(1.5525, 1.5525, 1.5525);
-				GL11.glTranslated(0, -1.8, 0);
+				GL11.glScaled(1.48D, 1.48D, 1.48D);
+				GL11.glTranslated(0.0D, -0.53D, 0.0D);
 			}
 			@Override
 			public void renderNonInv() {

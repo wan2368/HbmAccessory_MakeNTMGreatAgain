@@ -92,10 +92,13 @@ def check_json(rel: str) -> str | None:
     return None
 
 
+ADDON_PREFIX = "HBM-MNGAx"
+
+
 def report() -> int:
     rows = current_versions()
     print("=" * 62)
-    print("附属版本号现状（必须四处一致）")
+    print("附属版本号现状（固定前缀 %s 不可修改，四处必须一致）" % ADDON_PREFIX)
     print("=" * 62)
     values = set()
     bad = False
@@ -109,6 +112,9 @@ def report() -> int:
     if len(values) > 1:
         bad = True
         print("\n!! 四处版本号不一致：%s" % ", ".join(sorted(values)))
+    elif len(values) == 1:
+        cur = next(iter(values))
+        print("\n   产物文件名：%s%s.jar" % (ADDON_PREFIX, cur))
     for rel in ("src/main/resources/mcmod.info", "src/addon/resources/mcmod.info"):
         err = check_json(rel)
         if err:
@@ -134,8 +140,12 @@ def report() -> int:
 
 
 def bump(new_ver: str) -> int:
+    new_ver = new_ver.strip()
+    # 固定前缀 HBM-MNGAx 保持不变：若误输入前缀则自动剥离，只改后缀版本号部分
+    if new_ver.startswith(ADDON_PREFIX):
+        new_ver = new_ver[len(ADDON_PREFIX):]
     if not re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z._+-]*", new_ver):
-        print("版本号不合法：%r（只允许字母数字和 . _ + -）" % new_ver)
+        print("版本号不合法：%r（只允许字母数字和 . _ + -，前缀 %s 固定不变）" % (new_ver, ADDON_PREFIX))
         return 1
 
     changed = 0

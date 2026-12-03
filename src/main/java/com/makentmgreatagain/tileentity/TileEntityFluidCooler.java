@@ -36,8 +36,8 @@ import net.minecraftforge.common.util.ForgeDirection;
  * <ul>
  *   <li>HBM 的 {@link FT_Coolable} 里没有「四氟甲烷 → 冷四氟甲烷」，
  *       而冷四氟甲烷是 HBM 真实存在的深冷介质（-150°C），本机把它补成可冷却产物；</li>
- *   <li>液态钠、铅、重水、钍盐只登记了 PWR / ICF 效率，{@code HEATEXCHANGER} 是 0，
- *       按 trait 判定会被直接挡在门外，表里统一按 100% 兜底。</li>
+ *   <li>液态钠、重水、钍盐只登记了 PWR / ICF 效率，{@code HEATEXCHANGER} 是 0，
+ *       按 trait 判定会被直接挡在门外，表里统一按 100% 兜底；液态铅刻意排除在被加热源之外，防止绕过 PWR。</li>
  * </ul>
  *
  * <h3>换热计算</h3>
@@ -209,7 +209,7 @@ public class TileEntityFluidCooler extends TileEntityMachineBase implements IFlu
 		return ((IItemFluidIdentifier) stack.getItem()).getType(worldObj, xCoord, yCoord, zCoord, stack);
 	}
 
-	/** 冷却剂：在 {@link FluidCoolerRecipes} 的加热表里查得到即可（液态钠/铅这类效率为 0 的也收） */
+	/** 冷却剂：在 {@link FluidCoolerRecipes} 的加热表里查得到即可（液态铅已被排除，防止绕过 PWR） */
 	public static boolean isCoolant(FluidType type) {
 		return FluidCoolerRecipes.isCoolant(type);
 	}

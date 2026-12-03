@@ -14,6 +14,7 @@ import com.hbm.lib.Library;
 import com.hbm.tileentity.TileEntityMachineBase;
 import com.hbm.tileentity.TilePort.PortDef;
 import com.makentmgreatagain.blocks.BlockNuclearExplosionGenerator;
+import com.makentmgreatagain.init.ModAchievements;
 import com.makentmgreatagain.init.ModCoatings;
 import com.makentmgreatagain.init.ModNetwork;
 import com.makentmgreatagain.init.ModNukeCores;
@@ -125,6 +126,12 @@ public class TileEntityNuclearExplosionGenerator extends TileEntityMachineBase
 	@Override
 	public AxisAlignedBB getRenderBoundingBox() {
 		return AxisAlignedBB.getBoundingBox(xCoord - 9, yCoord, zCoord - 9, xCoord + 10, yCoord + 20, zCoord + 10);
+	}
+
+	/** 15×15×20 巨型结构：顶角到核心距离约 22 格，与 NukeOpenGuiPacket.MAX_DISTANCE=32 保持一致，避免顶部点开界面后被立即关闭 */
+	@Override
+	public double getUseRange() {
+		return 32.0D;
 	}
 
 	@Override
@@ -318,6 +325,10 @@ public class TileEntityNuclearExplosionGenerator extends TileEntityMachineBase
 				new NukeShakePacket.Message(duration, intensity),
 				new NetworkRegistry.TargetPoint(
 						this.worldObj.provider.dimensionId, this.xCoord, this.yCoord, this.zCoord, 512));
+
+		// 这台机器只响不炸、一滴辐射都不产生，所以「0伦琴」不是谎言
+		ModAchievements.unlockNearby(this.worldObj, this.xCoord, this.yCoord, this.zCoord, 64D,
+				ModAchievements.zero_roentgen);
 	}
 
 	/**

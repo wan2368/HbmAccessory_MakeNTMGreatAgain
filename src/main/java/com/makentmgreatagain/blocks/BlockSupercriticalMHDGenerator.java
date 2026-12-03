@@ -145,6 +145,7 @@ public class BlockSupercriticalMHDGenerator extends BlockDummyable implements IL
 	}
 
 	@Override
+	@cpw.mods.fml.relauncher.SideOnly(cpw.mods.fml.relauncher.Side.CLIENT)
 	public void printHook(Pre event, World world, int x, int y, int z) {
 		int[] pos = this.findCore(world, x, y, z);
 		if(pos == null) return;

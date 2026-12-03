@@ -66,32 +66,29 @@ public final class SunsetSixSite {
     }
 
     /**
-     * 判断一根竖直列能否把结构「埋进岩浆且上方不暴露」。
+     * 判断一根竖直列能否把结构「埋进岩浆/实心地狱岩且上方不暴露」。
      *
      * <p>规则（全满足才返回 true）：</p>
      * <ul>
-     *   <li><b>至少 40 格连续岩浆</b>：{@code [baseY, baseY+MIN_LAVA_DEPTH)} 每一格都是
-     *       {@link #LAVA}——结构高 30 整段浸在岩浆里，顶部之上还有 10 格岩浆盖着，
-     *       既满足「必须在岩浆内」，也保证上方不暴露；</li>
+     *   <li><b>至少 40 格连续掩埋/覆盖层</b>：{@code [baseY, baseY+MIN_LAVA_DEPTH)} 每一格都为
+     *       {@link #LAVA} 或 {@link #SOLID}（岩浆与实心地狱岩/方块均可作为掩埋与覆盖层，
+     *       只要不暴露在空气 {@link #AIR} 中即可）；</li>
      *   <li><b>列够高</b>：40 格窗口不能超出列范围。</li>
      * </ul>
      *
-     * <p>{@code height} 参数保留以兼容调用方，但岩浆深度按 {@link #MIN_LAVA_DEPTH} 统一要求，
-     * 不再随结构高度变化（用户要求「至少 40 格以上都要是岩浆」）。</p>
-     *
      * @param column 竖直列编码数组，下标即 y（0 起）。
      * @param baseY  结构底座 y。
-     * @param height 结构高度（仅用于校验合法性，岩浆深度固定 {@link #MIN_LAVA_DEPTH}）。
+     * @param height 结构高度（仅用于校验合法性，掩埋深度固定 {@link #MIN_LAVA_DEPTH}）。
      */
     public static boolean isBuriedInLava(int[] column, int baseY, int height) {
         if(column == null || height <= 0 || baseY < 0) return false;
 
-        int end = baseY + MIN_LAVA_DEPTH;  // 至少 40 格连续岩浆
+        int end = baseY + MIN_LAVA_DEPTH;  // 至少 40 格连续掩埋（结构高 30 + 上方覆盖 10）
         if(end > column.length) return false;
 
-        // 从底座起至少 MIN_LAVA_DEPTH 格必须全是岩浆（体内 + 上方覆盖一并满足）
+        // 岩浆与实心地狱岩/不透明方块均可作为掩埋与覆盖层，不允许暴露在空气中
         for(int y = baseY; y < end; y++) {
-            if(column[y] != LAVA) return false;
+            if(column[y] != LAVA && column[y] != SOLID) return false;
         }
 
         return true;

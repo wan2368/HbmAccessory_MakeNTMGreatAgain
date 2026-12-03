@@ -77,7 +77,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 
     public static final String MODID = "makentmgreatagain";
     public static final String NAME = "Make NTM Great Again";
-    public static final String VERSION = "1.0.1_hotFixed";
+    public static final String VERSION = "1.0.41_5894-5853H261";
 
     /** 统一用这个 logger 打日志，输出会带上模组名，比 System.out.println 好排查。 */
     public static final Logger LOG = LogManager.getLogger(NAME);
@@ -126,8 +126,16 @@ public class MakeNTMGreatAgain implements IGuiHandler {
     public static final int GUI_XEN_ITEM_TRANSCEIVER = 19;
     /** GUI ID：工业种植站 */
     public static final int GUI_INDUSTRIAL_CULTIVATION_STATION = 20;
-    /** GUI ID：原子投送探头 */
+    /** GUI ID：物品投送探头 */
     public static final int GUI_ATOMIC_PROBE = 21;
+    /** GUI ID：流体投送探头 */
+    public static final int GUI_FLUID_PROBE = 22;
+    /** GUI ID：高级自动工作台 */
+    public static final int GUI_ADVANCED_AUTOCRAFTER = 23;
+    /** GUI ID：快子诱导核跃迁系统 */
+    public static final int GUI_TACHYON_TRANSITION_SYSTEM = 24;
+    /** GUI ID：工业发酵器 */
+    public static final int GUI_INDUSTRIAL_FERMENTER = 25;
 
     /** 让 Forge 把"打开 GUI"转发到本模组实例 */
     public void registerGuiHandler() {
@@ -261,6 +269,26 @@ public class MakeNTMGreatAgain implements IGuiHandler {
                 return new com.makentmgreatagain.inventory.ContainerAtomicProbe(player.inventory,
                         (com.makentmgreatagain.tileentity.TileEntityAtomicProbe) world.getTileEntity(x, y, z));
         }
+        if(id == GUI_FLUID_PROBE) {
+            if(world.getTileEntity(x, y, z) instanceof com.makentmgreatagain.tileentity.TileEntityFluidProbe)
+                return new com.makentmgreatagain.inventory.ContainerFluidProbe(player.inventory,
+                        (com.makentmgreatagain.tileentity.TileEntityFluidProbe) world.getTileEntity(x, y, z));
+        }
+        if(id == GUI_ADVANCED_AUTOCRAFTER) {
+            if(world.getTileEntity(x, y, z) instanceof com.makentmgreatagain.tileentity.TileEntityAdvancedAutocrafter)
+                return new com.makentmgreatagain.container.ContainerAdvancedAutocrafter(player.inventory,
+                        (com.makentmgreatagain.tileentity.TileEntityAdvancedAutocrafter) world.getTileEntity(x, y, z));
+        }
+        if(id == GUI_TACHYON_TRANSITION_SYSTEM) {
+            if(world.getTileEntity(x, y, z) instanceof com.makentmgreatagain.tileentity.TileEntityTachyonTransitionSystem)
+                return new com.makentmgreatagain.inventory.ContainerTachyonTransitionSystem(player.inventory,
+                        (com.makentmgreatagain.tileentity.TileEntityTachyonTransitionSystem) world.getTileEntity(x, y, z));
+        }
+        if(id == GUI_INDUSTRIAL_FERMENTER) {
+            if(world.getTileEntity(x, y, z) instanceof com.makentmgreatagain.tileentity.TileEntityIndustrialFermenter)
+                return new com.makentmgreatagain.container.ContainerIndustrialFermenter(player.inventory,
+                        (com.makentmgreatagain.tileentity.TileEntityIndustrialFermenter) world.getTileEntity(x, y, z));
+        }
         return null;
     }
 
@@ -362,6 +390,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 			if(recipeClassName.equals("ArcFurnaceRecipes")) {
 				ModRecipes.addTungstenCarbideArcRecipe();
 				ModRecipes.addTungstencobaltArcRecipe();
+				ModRecipes.addTc388ArcRecipe();
 			}
 				if(recipeClassName.equals("ElectrolyserFluidRecipes")) {
 					ModRecipes.addSaltWaterElectrolyserRecipe();
@@ -379,6 +408,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addArsineCrackingRecipe();// 砷粒、液氢
 					ModRecipes.addDeepSeaPyroRecipes();// 碱熔砂、稀土熟料、铂粉
 					ModRecipes.addPetroOrePyroRecipes();// 石油耦合孔雀石/赤铁矿双阶热解
+					ModRecipes.addTc388PyroRecipe();// 六氟化Tc-388 → Tc-388 粉
 				}
 				if(recipeClassName.equals("FusionRecipes")) {
 					com.makentmgreatagain.recipes.HydrogenFusion.addRecipe();// 氢-氢聚变
@@ -429,6 +459,9 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addCalciumBranchRecipes();// 钙溶液→石灰石/石膏
 					ModRecipes.addPeekChemicalRecipes();// 氢氟酸、氟苯、PEEK 锭
 					ModRecipes.addPetroOreChemicalRecipes();// 石油耦合孔雀石/赤铁矿双阶化工
+					ModRecipes.addErbiumPolarizedLensRecipe();// 铒偏光镜片
+					ModRecipes.addErbiumTargetChemicalRecipes();// 铒中子靶双阶化工
+					ModRecipes.addTc388ChemicalRecipes();// 超重核废混液 → 六氟化Tc-388 多用途终局化工
 
 					// 等本体表和附属配方都补齐后，再重建大型机的配方表
 					LargeChemicalFactoryRecipes.invalidate();
@@ -456,6 +489,9 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 				}
 				if(recipeClassName.equals("ParticleAcceleratorRecipes")) {
 					ModRecipes.addPositronAcceleratorRecipe();// 正电子：氢胶囊×2 低动量
+					ModRecipes.addErbiumTargetAcceleratorRecipes();// 铒中子靶纯电力加速器活化
+					ModRecipes.addTachyonCapsuleParticleAcceleratorRecipe();// 快子胶囊：超光速粒子胶囊 + 暗物质胶囊（动量 60000）
+					ModRecipes.addTc388ParticleAcceleratorRecipes();// Tc-388 粉增产快子胶囊与暗物质胶囊
 				}
 				if(recipeClassName.equals("SolidificationRecipes")) {
 					ModRecipes.addWaterToSnowballRecipe();
@@ -477,6 +513,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addEnderBranchRecipe();// 末影果汁+末地石→末影珍珠
 					ModRecipes.addXenCrystalAcidRecipe();// 稳定X晶体+经验汁→人造X晶体
 					ModRecipes.addXenCrystalSILEXRecipe();// 稳定X晶体+可见光→概率分离
+					ModRecipes.addTc388CrystallizerRecipe();// 六氟化Tc-388 结晶为 Tc-388 粉
 				}
 				if(recipeClassName.equals("ShredderRecipes")) {
 					ModRecipes.addGraphiteShredderRecipe();
@@ -494,6 +531,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addDeepSeaCentrifugeRecipes();// 锆粉、铌粉、铂族精矿、铀粉
 					ModRecipes.addIronFromRedSandRecipe();// 红沙→氧化铁粉
 					ModRecipes.addPetroOreCentrifugeRecipes();// 精炼铁团→高产铁粉/钛粉
+					ModRecipes.addDepletedRTGPelletCentrifugeRecipes();// 12 种附属枯竭 RTG 靶丸离心提取
 				}
 				if(recipeClassName.equals("FractionRecipes")) {
 					ModRecipes.addDeepSeaFractionRecipe();// 四氯化钛、尾氯重馏分
@@ -559,6 +597,10 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 				}
 				if(recipeClassName.equals("OutgasserRecipes")) {
 					ModRecipes.removeThoriumFuelOutgasserRecipes(); // 钍232→钍燃料棒已按用户要求删除
+					ModRecipes.addErbiumTargetOutgasserRecipes(); // 铒中子靶 RBMK 辐照通道活化
+				}
+				if(recipeClassName.equals("ExposureChamberRecipes")) {
+					ModRecipes.addErbiumTargetExposureRecipes(); // 铒中子靶辐照舱批量活化（1胶囊→8靶）
 				}
 			}
 		});
@@ -589,6 +631,41 @@ public class MakeNTMGreatAgain implements IGuiHandler {
         // 所有模组的 postInit 都跑完了，这时候再重建大型机的配方表，保证本体表 + 独占配方都齐全
         LargeChemicalFactoryRecipes.invalidate();
         LargeChemicalFactoryRecipes.get();
+
+        // 清理第三方模组（如 Pam's HarvestCraft 1.7.10Lb）误注册的 >9 原料无序合成表，
+        // 避免 NEI 1.0.3.74 右键查用途（U）时在 ShapelessRecipeHandler.setIngredients 越界崩溃（ArrayIndexOutOfBoundsException: 9）
+        sanitizeOversizedShapelessRecipes();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void sanitizeOversizedShapelessRecipes() {
+        java.util.List<Object> recipes = net.minecraft.item.crafting.CraftingManager.getInstance().getRecipeList();
+        if(recipes == null) return;
+        java.util.Iterator<Object> it = recipes.iterator();
+        int removed = 0;
+        while(it.hasNext()) {
+            Object rec = it.next();
+            int size = -1;
+            net.minecraft.item.ItemStack out = null;
+            if(rec instanceof net.minecraftforge.oredict.ShapelessOreRecipe) {
+                net.minecraftforge.oredict.ShapelessOreRecipe slor = (net.minecraftforge.oredict.ShapelessOreRecipe) rec;
+                size = slor.getInput() != null ? slor.getInput().size() : 0;
+                out = slor.getRecipeOutput();
+            } else if(rec instanceof net.minecraft.item.crafting.ShapelessRecipes) {
+                net.minecraft.item.crafting.ShapelessRecipes sl = (net.minecraft.item.crafting.ShapelessRecipes) rec;
+                size = sl.recipeItems != null ? sl.recipeItems.size() : 0;
+                out = sl.getRecipeOutput();
+            }
+            if(size > 9) {
+                it.remove();
+                removed++;
+                LOG.warn("[NEI-Fix] Removed invalid shapeless recipe with " + size + " ingredients (>9): "
+                        + (out != null ? out.toString() : "null"));
+            }
+        }
+        if(removed > 0) {
+            LOG.info("[NEI-Fix] Sanitized " + removed + " oversized (>9) shapeless crafting recipe(s).");
+        }
     }
 
     @EventHandler

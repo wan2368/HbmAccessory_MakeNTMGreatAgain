@@ -445,6 +445,10 @@ public class TileEntityLargeCatalyticChemicalFactory extends TileEntityMachineBa
 			this.heat = Math.max(0F, this.heat - HEAT_DECAY);
 		}
 
+		if(this.multiRecipeMode && recipe != null) {
+			recycleMultiRecipeOutputs(recipe);
+		}
+
 		if(heatReady) {
 			// 不乘大型机那条 2 倍率：本体的 ChemicalFactory / AssemblyFactory 是 ×2 速 ×2 功耗，
 			// 这里按配方字面值跑，recipe.duration 与 recipe.power 写多少就是多少。
@@ -455,6 +459,9 @@ public class TileEntityLargeCatalyticChemicalFactory extends TileEntityMachineBa
 			module.setupTanks(recipe);
 			module.progress = 0;
 			module.didProcess = false;
+		}
+		if(this.multiRecipeMode && recipe != null) {
+			recycleMultiRecipeOutputs(recipe);
 		}
 		this.didProcess = this.module.didProcess;
 		this.outputFull = recipe != null && !canFitOutputNow(recipe);
@@ -479,6 +486,84 @@ public class TileEntityLargeCatalyticChemicalFactory extends TileEntityMachineBa
 	/** 输出槽/罐是否还装得下（给黄灯用） */
 	public boolean canFitOutputNow(GenericRecipe recipe) {
 		return module.canFitOutputPublic(recipe);
+	}
+
+	/**
+	 * 多配方模式（MF）内部回流：若产物槽/输出罐中的物品或流体恰好是当前合并配方的原料，
+	 * 且对应输入槽/输入罐还有空余，则自动直接转入对应输入端，避免中间产物需外接管道回送。
+	 */
+	private void recycleMultiRecipeOutputs(GenericRecipe recipe) {
+		boolean moved = false;
+
+		// 1. 物品回流：输出槽 20..27 -> 匹配且有空位的输入槽 4..19
+		if(recipe.inputItem != null && recipe.inputItem.length > 0) {
+			int outStart = SLOT_OUTPUT;
+			int outEnd = SLOT_OUTPUT + OUTPUT_TYPES * OUTPUT_SLOTS;
+			int inStart = SLOT_INPUT;
+			int inEnd = SLOT_INPUT + INPUT_TYPES * INPUT_SLOTS;
+
+			for(int outSlot = outStart; outSlot < outEnd; outSlot++) {
+				ItemStack outStack = slots[outSlot];
+				if(outStack == null || outStack.stackSize <= 0) continue;
+
+				// 第一轮：优先合并进已有同种且未满的匹配输入槽
+				for(int inSlot = inStart; inSlot < inEnd && outStack.stackSize > 0; inSlot++) {
+					ItemStack inStack = slots[inSlot];
+					if(inStack == null) continue;
+					if(!matchesInputMF(inSlot, outStack)) continue;
+					if(!inStack.isItemEqual(outStack) || !ItemStack.areItemStackTagsEqual(inStack, outStack)) continue;
+					int limit = Math.min(getInventoryStackLimit(), inStack.getMaxStackSize());
+					int space = limit - inStack.stackSize;
+					if(space <= 0) continue;
+					int move = Math.min(space, outStack.stackSize);
+					inStack.stackSize += move;
+					outStack.stackSize -= move;
+					moved = true;
+				}
+
+				// 第二轮：仍有剩余时放入空闲的匹配输入槽
+				for(int inSlot = inStart; inSlot < inEnd && outStack.stackSize > 0; inSlot++) {
+					if(slots[inSlot] != null) continue;
+					if(!matchesInputMF(inSlot, outStack)) continue;
+					int limit = Math.min(getInventoryStackLimit(), outStack.getMaxStackSize());
+					int move = Math.min(limit, outStack.stackSize);
+					ItemStack put = outStack.copy();
+					put.stackSize = move;
+					slots[inSlot] = put;
+					outStack.stackSize -= move;
+					moved = true;
+				}
+
+				if(outStack.stackSize <= 0) {
+					slots[outSlot] = null;
+				}
+			}
+		}
+
+		// 2. 流体回流：输出罐 -> 同类型同压力且未满的输入罐
+		if(recipe.inputFluid != null && recipe.inputFluid.length > 0) {
+			int count = activeTanks();
+			for(int oi = 0; oi < count; oi++) {
+				FluidTank outTank = outputTanks[oi];
+				if(outTank == null || outTank.getFill() <= 0 || outTank.getTankType() == Fluids.NONE) continue;
+
+				for(int ii = 0; ii < count && outTank.getFill() > 0; ii++) {
+					FluidTank inTank = inputTanks[ii];
+					if(inTank == null || inTank.getTankType() != outTank.getTankType()) continue;
+					if(inTank.getPressure() != outTank.getPressure()) continue;
+					int space = inTank.getMaxFill() - inTank.getFill();
+					if(space <= 0) continue;
+					int move = Math.min(space, outTank.getFill());
+					outTank.setFill(outTank.getFill() - move);
+					inTank.setFill(inTank.getFill() + move);
+					moved = true;
+				}
+			}
+		}
+
+		if(moved) {
+			this.markDirty();
+		}
 	}
 
 	/** 冷却剂够不够本 tick 用，且热冷却液罐还有空间 */

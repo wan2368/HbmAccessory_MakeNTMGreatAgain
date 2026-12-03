@@ -17,7 +17,13 @@ import com.hbm.tileentity.TileEntityLoadedBase;
 import com.hbm.tileentity.TilePort.PortDef;
 
 import api.hbm.energymk2.IEnergyReceiverMK2.ConnectionPriority;
+import api.hbm.fluidmk2.FluidNetMK2;
+import api.hbm.fluidmk2.IFluidProviderMK2;
+import api.hbm.fluidmk2.IFluidReceiverMK2;
 import api.hbm.fluidmk2.IFluidStandardReceiverMK2;
+import api.hbm.fluidmk2.IFluidUserMK2;
+import com.hbm.uninos.GenNode;
+import com.hbm.uninos.UniNodespace;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import io.netty.buffer.ByteBuf;
@@ -50,6 +56,14 @@ public class TileEntityMachineDrain extends TileEntityLoadedBase implements IFlu
 	public int minFlow;
 	public int maxFlow;
 	public int flowLimit;
+
+	/** 溢流模式：开启后仅在同管网正常容器均达到高水位时，将超出水位的余液排掉（不堵配方、不排正常流体） */
+	public static final int[] OVERFLOW_THRESHOLDS = new int[] { 25, 35, 50, 65, 75, 80, 85, 90 };
+	public boolean overflowMode = false;
+	public int overflowThreshold = 90;
+
+	/** 溢流模式当 tick 可吸收的余液预算（由管网水位计算并缓存，零世界扫描） */
+	private long cachedOverflowBudget = 0L;
 
 	public TileEntityMachineDrain() {
 		this(CAPACITY, 0, 0);
@@ -105,6 +119,13 @@ public class TileEntityMachineDrain extends TileEntityLoadedBase implements IFlu
 		if(!worldObj.isRemote) {
 
 			this.setupFluidPorts(getPorts());
+			if(this.isAdjustable() && this.overflowMode) {
+				if(this.cachedOverflowBudget > 0L || (this.worldObj.getTotalWorldTime() & 3L) == 0L) {
+					this.cachedOverflowBudget = computeOverflowBudget();
+				}
+			} else {
+				this.cachedOverflowBudget = 0L;
+			}
 			this.updatePortFIFO();
 
 			networkPackNT(50);
@@ -223,6 +244,8 @@ public class TileEntityMachineDrain extends TileEntityLoadedBase implements IFlu
 		this.minFlow = nbt.getInteger("minFlow");
 		this.maxFlow = nbt.getInteger("maxFlow");
 		this.flowLimit = nbt.getInteger("flowLimit");
+		this.overflowMode = nbt.getBoolean("overflowMode");
+		this.overflowThreshold = clampThreshold(nbt.hasKey("overflowThreshold") ? nbt.getInteger("overflowThreshold") : 90);
 		if(this.maxFlow > 0) {
 			this.flowLimit = Math.max(this.minFlow, Math.min(this.maxFlow, this.flowLimit));
 		}
@@ -235,6 +258,8 @@ public class TileEntityMachineDrain extends TileEntityLoadedBase implements IFlu
 		nbt.setInteger("minFlow", this.minFlow);
 		nbt.setInteger("maxFlow", this.maxFlow);
 		nbt.setInteger("flowLimit", this.flowLimit);
+		nbt.setBoolean("overflowMode", this.overflowMode);
+		nbt.setInteger("overflowThreshold", this.overflowThreshold);
 	}
 
 	@Override
@@ -243,6 +268,8 @@ public class TileEntityMachineDrain extends TileEntityLoadedBase implements IFlu
 		buf.writeInt(this.minFlow);
 		buf.writeInt(this.maxFlow);
 		buf.writeInt(this.flowLimit);
+		buf.writeBoolean(this.overflowMode);
+		buf.writeInt(this.overflowThreshold);
 	}
 
 	@Override
@@ -251,11 +278,102 @@ public class TileEntityMachineDrain extends TileEntityLoadedBase implements IFlu
 		this.minFlow = buf.readInt();
 		this.maxFlow = buf.readInt();
 		this.flowLimit = buf.readInt();
+		this.overflowMode = buf.readBoolean();
+		this.overflowThreshold = clampThreshold(buf.readInt());
+	}
+
+	public static int clampThreshold(int pct) {
+		if(pct < 25) return 25;
+		if(pct > 90) return 90;
+		return pct;
+	}
+
+	/**
+	 * 溢流预算计算（零世界扫描，直接读取所在 FluidNetMK2 的内存节点）：
+	 * 1) 若同管网存在任意非排液管接收端，其对应流体罐液位低于设定阈值，返回 0（绝不抢正常流体）；
+	 * 2) 否则汇总同管网供液端超出阈值的余液量，并按 flowLimit 限流（保证容器稳在阈值处，不堵配方）。
+	 */
+	private long computeOverflowBudget() {
+		FluidType type = this.tank.getTankType();
+		if(type == null || type == Fluids.NONE || this.worldObj == null) return 0L;
+
+		GenNode node = UniNodespace.getNode(this.worldObj, this.xCoord, this.yCoord, this.zCoord, type.getNetworkProvider());
+		if(node == null || !(node.net instanceof FluidNetMK2)) return 0L;
+
+		FluidNetMK2 net = (FluidNetMK2) node.net;
+		int pressure = this.tank.getPressure();
+		int threshold = clampThreshold(this.overflowThreshold);
+
+		// 1) 检查其他非排液管接收端：
+		//    - 纯耗液机器（仅在 receiverEntries、不在 providerEntries）：只要还有需求（未满）就不排液，优先供满机器；
+		//    - 双向储罐（同时在 receiverEntries 与 providerEntries）：低于设定水位就不排液。
+		for(IFluidReceiverMK2 recv : net.receiverEntries) {
+			if(recv == null || recv == this) continue;
+			if(recv instanceof TileEntityMachineDrain || recv instanceof com.hbm.tileentity.machine.TileEntityMachineDrain) continue;
+
+			boolean isBidirectionalTank = net.providerEntries.contains(recv);
+			if(!isBidirectionalTank) {
+				if(recv.getDemand(type, pressure) > 0L) return 0L;
+			} else if(recv instanceof IFluidUserMK2) {
+				FluidTank[] tanks = ((IFluidUserMK2) recv).getAllTanks();
+				if(tanks != null) {
+					for(FluidTank t : tanks) {
+						if(t == null || t.getMaxFill() <= 0) continue;
+						if(t.getTankType() == type && t.getPressure() == pressure) {
+							long target = (long) t.getMaxFill() * threshold / 100L;
+							if(t.getFill() < target) return 0L;
+						}
+					}
+				}
+			}
+		}
+
+		// 2) 统计同管网供液端超出阈值的余液总量
+		long excess = 0L;
+		for(IFluidProviderMK2 prov : net.providerEntries) {
+			if(prov == null) continue;
+			if(prov instanceof IFluidUserMK2) {
+				FluidTank[] tanks = ((IFluidUserMK2) prov).getAllTanks();
+				if(tanks != null) {
+					for(FluidTank t : tanks) {
+						if(t == null || t.getMaxFill() <= 0) continue;
+						if(t.getTankType() == type && t.getPressure() == pressure) {
+							long target = (long) t.getMaxFill() * threshold / 100L;
+							if(t.getFill() > target) {
+								excess += (t.getFill() - target);
+							}
+						}
+					}
+				}
+			}
+		}
+
+		if(excess <= 0L) return 0L;
+		long limit = Math.max(this.minFlow, Math.min(this.maxFlow, this.flowLimit));
+		return Math.min(excess, limit);
 	}
 
 	@Override public FluidTank[] getAllTanks() { return new FluidTank[] {tank}; }
 	@Override public FluidTank[] getReceivingTanks() { return new FluidTank[] {tank}; }
-	@Override public ConnectionPriority getFluidPriority() { return ConnectionPriority.LOW; }
+	@Override
+	public ConnectionPriority getFluidPriority() {
+		if(this.isAdjustable() && this.overflowMode) {
+			// 确认存在超水位余液（且所有纯耗液机已满）时临时提至 HIGH，
+			// 避免双向储罐在 NORMAL 优先级自发自收把 totalAvailable 全部吃掉导致 ≤50% 挡位失效。
+			return this.cachedOverflowBudget > 0L ? ConnectionPriority.HIGH : ConnectionPriority.LOWEST;
+		}
+		return ConnectionPriority.LOW;
+	}
+
+	@Override
+	public long getDemand(FluidType type, int pressure) {
+		if(this.isAdjustable() && this.overflowMode) {
+			if(this.tank.getTankType() != type || this.tank.getPressure() != pressure) return 0L;
+			long space = this.tank.getMaxFill() - this.tank.getFill();
+			return Math.max(0L, Math.min(space, this.cachedOverflowBudget));
+		}
+		return IFluidStandardReceiverMK2.super.getDemand(type, pressure);
+	}
 
 	@Override
 	public boolean hasPermission(EntityPlayer player) {
@@ -275,6 +393,16 @@ public class TileEntityMachineDrain extends TileEntityLoadedBase implements IFlu
 		if(data.hasKey("pressure")) {
 			int pu = Math.max(0, Math.min(5, data.getInteger("pressure")));
 			this.tank.withPressure(pu);
+			this.markChanged();
+		}
+		if(data.hasKey("overflowMode")) {
+			this.overflowMode = data.getBoolean("overflowMode");
+			this.cachedOverflowBudget = 0L;
+			this.markChanged();
+		}
+		if(data.hasKey("overflowThreshold")) {
+			this.overflowThreshold = clampThreshold(data.getInteger("overflowThreshold"));
+			this.cachedOverflowBudget = 0L;
 			this.markChanged();
 		}
 	}

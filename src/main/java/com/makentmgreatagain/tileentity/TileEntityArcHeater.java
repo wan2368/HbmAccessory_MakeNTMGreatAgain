@@ -64,13 +64,13 @@ public class TileEntityArcHeater extends TileEntityLoadedBase implements IHeatSo
 
 	protected PortDef[] cachedPorts;
 
-	/** 电源口：核心格本身就是接线箱格，插座面朝机器正面（-dir） */
+	/** 电源口：核心格本身就是接线箱格，插座面朝机器正面（+dir，朝向玩家） */
 	public PortDef[] getPorts() {
 
 		if(cachedPorts == null) {
 			ForgeDirection dir = ForgeDirection.getOrientation(this.getBlockMetadata() - BlockDummyable.offset);
 			cachedPorts = new PortDef[] {
-				PortDef.make(xCoord, yCoord, zCoord, dir.getOpposite())
+				PortDef.make(xCoord, yCoord, zCoord, dir)
 			};
 		}
 

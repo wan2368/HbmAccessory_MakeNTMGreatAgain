@@ -450,8 +450,12 @@ public class TileEntityLargeCentrifuge extends TileEntityLoadedBase implements I
 		out[0] = null;
 		out[1] = null;
 
-		CentrifugeRecipe ra = LargeCentrifugeRecipes.forItem(this.slots[SLOT_IN_A]);
-		CentrifugeRecipe rb = LargeCentrifugeRecipes.forItem(this.slots[SLOT_IN_B]);
+		// 必须带上进料罐的流体：一种物品可能有好几条配方（锌粉同时吃镉液和金硫代硫酸），
+		// 只按物品查会永远选中表里靠前的那条，另一条等于不存在
+		CentrifugeRecipe ra = LargeCentrifugeRecipes.forItem(this.slots[SLOT_IN_A],
+				this.tankIn.getTankType(), this.tankIn.getFill(), this.tankIn.getPressure());
+		CentrifugeRecipe rb = LargeCentrifugeRecipes.forItem(this.slots[SLOT_IN_B],
+				this.tankIn.getTankType(), this.tankIn.getFill(), this.tankIn.getPressure());
 
 		// 多物品配方要靠两个槽凑料，只由 A 代表；B 再单独跑一份只会重复消耗
 		if(ra != null && ra.inputItems.size() > 1) rb = null;

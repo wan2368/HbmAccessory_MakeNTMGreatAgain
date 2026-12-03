@@ -117,6 +117,7 @@ public class BlockElectrolyzerReborn extends BlockDummyable implements ILookOver
 	}
 
 	@Override
+	@cpw.mods.fml.relauncher.SideOnly(cpw.mods.fml.relauncher.Side.CLIENT)
 	public void printHook(Pre event, World world, int x, int y, int z) {
 
 		int[] pos = this.findCore(world, x, y, z);

@@ -15,10 +15,10 @@ if not exist "gradlew.bat" (
 )
 set "ROOT=%CD%"
 
-rem ¸½Êô°æ±¾ºÅÍ³Ò»ĞŞ¸Ä¡£ËÄ´¦±ØĞëÒ»ÖÂ£º
-rem   build.gradle µÄ ext.addon_version / MakeNTMGreatAgain.VERSION /
-rem   src/addon/resources/mcmod.info / src/main/resources/mcmod.info µÚ 2 Ìõ
-rem Ö»¸Ä¸½´ø°æ±¾£»±¾Ìå°æ±¾ÓÃ tools\bump_version.py --hbm <°æ±¾> --build <ºÅ>
+rem é™„å±ç‰ˆæœ¬å·ç»Ÿä¸€ä¿®æ”¹ã€‚å››å¤„å¿…é¡»ä¸€è‡´ï¼š
+rem   build.gradle çš„ ext.addon_version / MakeNTMGreatAgain.VERSION /
+rem   src/addon/resources/mcmod.info / src/main/resources/mcmod.info ç¬¬ 2 æ¡
+rem åªæ”¹é™„å¸¦ç‰ˆæœ¬ï¼›æœ¬ä½“ç‰ˆæœ¬ç”¨ tools\bump_version.py --hbm <ç‰ˆæœ¬> --build <å·>
 
 set "BV=%ROOT%\tools\bump_version.py"
 if not exist "%BV%" set "BV=%~dp0bump_version.py"
@@ -76,7 +76,7 @@ if not defined PY (
   exit /b 1
 )
 
-rem pass-through for python-style flags:/r/nrem   ¸Ä°æ±¾.bat --hbm 1.0.28 --build 5900
+rem pass-through for python-style flags:/r/nrem   æ”¹ç‰ˆæœ¬.bat --hbm 1.0.28 --build 5900
 set "A1=%~1"
 if defined A1 if "!A1:~0,1!"=="-" (
   %PY% "%BV%" %*
@@ -93,7 +93,9 @@ if "%NEWVER%"=="" (
   %PY% "%BV%"
   echo.
   echo ------------------------------------------------------------
-  set /p NEWVER=  New addon version ^(empty = just show, no change^):
+  echo   Fixed prefix: HBM-MNGAx  ^(cannot be changed^)
+  echo   Example:      1.0.4_5894-5853H231
+  set /p NEWVER=  New version suffix ^(empty = just show^): HBM-MNGAx
 )
 
 if not "%NEWVER%"=="" (

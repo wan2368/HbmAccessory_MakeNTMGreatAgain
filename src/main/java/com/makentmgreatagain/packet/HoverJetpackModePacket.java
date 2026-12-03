@@ -166,32 +166,11 @@ public class HoverJetpackModePacket {
 
 		@Override
 		public IMessage onMessage(Ack msg, MessageContext ctx) {
-
-			if (ctx.side != Side.CLIENT) return null;
-
-			EntityPlayer player = net.minecraft.client.Minecraft.getMinecraft().thePlayer;
-			if (player == null) return null;
-
-			ItemStack chest = player.getCurrentArmor(2);
-
-			if (chest != null && chest.getItem() instanceof ItemHoverJetPack) {
-				ItemHoverJetPack.setMode(chest, msg.mode);
-				return null;
-			}
-			if (chest != null && ArmorModHandler.hasMods(chest)) {
-				ItemStack[] mods = ArmorModHandler.pryMods(chest);
-				ItemStack jet = mods == null ? null : mods[ArmorModHandler.plate_only];
-				if (jet != null && jet.getItem() instanceof ItemHoverJetPack) {
-					ItemHoverJetPack.setMode(jet, msg.mode);
-					ArmorModHandler.applyMod(chest, jet);
-					return null;
-				}
-			}
-			for (ItemStack s : player.inventory.mainInventory) {
-				if (s != null && s.getItem() instanceof ItemHoverJetPack) {
-					ItemHoverJetPack.setMode(s, msg.mode);
-					break;
-				}
+			if (ctx.side == Side.CLIENT) {
+				// 经 SidedProxy 转发到 ClientProxy，避免把 @SideOnly(CLIENT) 内部类放进本类
+				// （否则专用服务端注册同类的 ServerTaskPump 到 EventBus 时，Class.getSimpleName()
+				// 会反射校验外部类的 InnerClasses 表，触发 SideTransformer 拒绝加载而崩服）
+				com.makentmgreatagain.MakeNTMGreatAgain.proxy.applyHoverJetpackModeAck(msg.mode);
 			}
 			return null;
 		}

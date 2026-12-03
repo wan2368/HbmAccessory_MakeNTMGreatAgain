@@ -23,12 +23,16 @@ import net.minecraft.util.ResourceLocation;
 public class GUIMachineDrain extends GuiContainer {
 
 	private static final int PANEL_W = 196;
-	private static final int PANEL_H = 124;
+	private static final int PANEL_H = 152;
 
 	private final TileEntityMachineDrain te;
 	private GuiTextField flowField;
 	private GuiTextField pressureField;
 	private GuiButton applyButton;
+	private GuiButton modeButton;
+	private GuiButton thresholdButton;
+	private boolean pendingOverflowMode;
+	private int pendingThreshold;
 
 	public GUIMachineDrain(TileEntityMachineDrain te) {
 		super(new ContainerMachineDrain(te));
@@ -52,24 +56,46 @@ public class GUIMachineDrain extends GuiContainer {
 		this.pressureField.setMaxStringLength(2);
 		this.pressureField.setText(String.valueOf(this.te.tank.getPressure()));
 
+		this.pendingOverflowMode = this.te.overflowMode;
+		this.pendingThreshold = TileEntityMachineDrain.clampThreshold(this.te.overflowThreshold);
+
 		this.buttonList.clear();
-		this.applyButton = new GuiButton(0, guiLeft + 58, guiTop + 94, 80, 20, "应用设置") {
+		this.modeButton = makeIndustrialButton(1, guiLeft + 14, guiTop + 92, 82, 20, modeLabel());
+		this.thresholdButton = makeIndustrialButton(2, guiLeft + 100, guiTop + 92, 82, 20, thresholdLabel());
+		this.thresholdButton.enabled = this.pendingOverflowMode;
+		this.applyButton = makeIndustrialButton(0, guiLeft + 58, guiTop + 122, 80, 20, "应用设置");
+		this.buttonList.add(this.modeButton);
+		this.buttonList.add(this.thresholdButton);
+		this.buttonList.add(this.applyButton);
+	}
+
+	private String modeLabel() {
+		return this.pendingOverflowMode
+				? EnumChatFormatting.GREEN + "模式: 溢流"
+				: "模式: 常排";
+	}
+
+	private String thresholdLabel() {
+		return "水位: " + this.pendingThreshold + "%";
+	}
+
+	private GuiButton makeIndustrialButton(int id, int x, int y, int w, int h, String label) {
+		return new GuiButton(id, x, y, w, h, label) {
 			@Override
 			public void drawButton(net.minecraft.client.Minecraft mc, int mouseX, int mouseY) {
 				if(!this.visible) return;
-				this.field_146123_n = mouseX >= this.xPosition && mouseY >= this.yPosition
+				this.field_146123_n = this.enabled && mouseX >= this.xPosition && mouseY >= this.yPosition
 						&& mouseX < this.xPosition + this.width && mouseY < this.yPosition + this.height;
-				int bg = this.field_146123_n ? 0xFF727272 : 0xFF555555;
+				int bg = !this.enabled ? 0xFF424242 : (this.field_146123_n ? 0xFF727272 : 0xFF555555);
 				drawRect(this.xPosition, this.yPosition, this.xPosition + this.width, this.yPosition + this.height, 0xFF1C1C1C);
 				drawRect(this.xPosition + 1, this.yPosition + 1, this.xPosition + this.width - 1, this.yPosition + this.height - 1, 0xFF868686);
 				drawRect(this.xPosition + 2, this.yPosition + 2, this.xPosition + this.width - 1, this.yPosition + this.height - 1, 0xFF494949);
 				drawRect(this.xPosition + 2, this.yPosition + 2, this.xPosition + this.width - 2, this.yPosition + this.height - 2, bg);
-				int textColor = this.field_146123_n ? 0xFFFFFF : 0xDCDCDC;
+				int textColor = !this.enabled ? 0x888888 : (this.field_146123_n ? 0xFFFFFF : 0xDCDCDC);
 				this.drawCenteredString(mc.fontRenderer, this.displayString,
 						this.xPosition + this.width / 2, this.yPosition + (this.height - 8) / 2, textColor);
 			}
 		};
-		this.buttonList.add(this.applyButton);
 	}
 
 	@Override
@@ -89,6 +115,21 @@ public class GUIMachineDrain extends GuiContainer {
 	protected void actionPerformed(GuiButton button) {
 		if(button.id == 0) {
 			this.applyChanges();
+		} else if(button.id == 1) {
+			this.pendingOverflowMode = !this.pendingOverflowMode;
+			this.modeButton.displayString = modeLabel();
+			this.thresholdButton.enabled = this.pendingOverflowMode;
+		} else if(button.id == 2 && this.pendingOverflowMode) {
+			int[] steps = TileEntityMachineDrain.OVERFLOW_THRESHOLDS;
+			int next = steps[0];
+			for(int i = 0; i < steps.length; i++) {
+				if(steps[i] > this.pendingThreshold) {
+					next = steps[i];
+					break;
+				}
+			}
+			this.pendingThreshold = next;
+			this.thresholdButton.displayString = thresholdLabel();
 		}
 	}
 
@@ -155,6 +196,8 @@ public class GUIMachineDrain extends GuiContainer {
 		NBTTagCompound data = new NBTTagCompound();
 		data.setInteger("flow", flow);
 		data.setInteger("pressure", pressure);
+		data.setBoolean("overflowMode", this.pendingOverflowMode);
+		data.setInteger("overflowThreshold", this.pendingThreshold);
 		PacketDispatcher.wrapper.sendToServer(new NBTControlPacket(data, this.te.xCoord, this.te.yCoord, this.te.zCoord));
 
 		mc.getSoundHandler().playSound(PositionedSoundRecord.func_147674_a(new ResourceLocation("gui.button.press"), 1.0F));

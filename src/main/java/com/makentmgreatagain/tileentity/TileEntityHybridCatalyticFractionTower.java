@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.hbm.blocks.BlockDummyable;
 import com.hbm.inventory.FluidStack;
 import com.hbm.inventory.fluid.FluidType;
 import com.hbm.inventory.fluid.Fluids;
@@ -20,6 +21,7 @@ import com.hbm.tileentity.IBufPacketReceiver;
 import com.hbm.tileentity.TileEntityMachineBase;
 import com.hbm.tileentity.TilePort.PortDef;
 import com.hbm.util.Tuple.Pair;
+import com.makentmgreatagain.blocks.BlockHybridCatalyticFractionTower;
 import com.makentmgreatagain.recipes.HybridFractionRecipes;
 
 import api.hbm.fluidmk2.IFluidStandardTransceiverMK2;
@@ -29,6 +31,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.AxisAlignedBB;
+import net.minecraftforge.common.util.ForgeDirection;
 
 /**
  * 混合催化分馏塔的 TileEntity。
@@ -63,7 +66,7 @@ public class TileEntityHybridCatalyticFractionTower extends TileEntityMachineBas
 		implements IBufPacketReceiver, IFluidStandardTransceiverMK2 {
 
 	/** 结构总高（格），叠放间隔也是它 */
-	public static final int HEIGHT = 6;
+	public static final int HEIGHT = BlockHybridCatalyticFractionTower.HEIGHT;
 	/** 每个储罐的容量 */
 	public static final int CAPACITY = 24_000;
 
@@ -133,23 +136,15 @@ public class TileEntityHybridCatalyticFractionTower extends TileEntityMachineBas
 
 	public PortDef[] getPorts() {
 		if(cachedPorts == null) {
-			cachedPorts = new PortDef[] {
-				PortDef.make(xCoord - 1, yCoord, zCoord - 2, Library.NEG_Z),
-				PortDef.make(xCoord + 1, yCoord, zCoord - 2, Library.NEG_Z),
-				PortDef.make(xCoord - 1, yCoord, zCoord + 2, Library.POS_Z),
-				PortDef.make(xCoord + 1, yCoord, zCoord + 2, Library.POS_Z),
-				PortDef.make(xCoord + 2, yCoord, zCoord - 1, Library.POS_X),
-				PortDef.make(xCoord + 2, yCoord, zCoord + 1, Library.POS_X),
-				PortDef.make(xCoord - 2, yCoord, zCoord - 1, Library.NEG_X),
-				PortDef.make(xCoord - 2, yCoord, zCoord + 1, Library.NEG_X)
-			};
+			ForgeDirection dir = ForgeDirection.getOrientation(this.getBlockMetadata() - BlockDummyable.offset);
+			int[][] corePorts = BlockHybridCatalyticFractionTower.getCorePorts(dir);
+			cachedPorts = new PortDef[corePorts.length];
+			for(int i = 0; i < corePorts.length; i++) {
+				int[] p = corePorts[i];
+				cachedPorts[i] = PortDef.make(xCoord + p[0], yCoord + p[1], zCoord + p[2], ForgeDirection.getOrientation(p[3]));
+			}
 		}
 		return cachedPorts;
-	}
-
-	/** 本段下面没有同型机器，就是整列的最底层 */
-	private boolean isBottom() {
-		return !(worldObj.getTileEntity(xCoord, yCoord - HEIGHT, zCoord) instanceof TileEntityHybridCatalyticFractionTower);
 	}
 
 	@Override
@@ -157,12 +152,7 @@ public class TileEntityHybridCatalyticFractionTower extends TileEntityMachineBas
 
 		if(worldObj.isRemote) return;
 
-		boolean bottom = isBottom();
-
-		// 只有最底层能用识别码改罐型，上方各段一律继承下方
-		if(bottom) {
-			applyIdentifiers();
-		}
+		applyIdentifiers();
 
 		// 桶进桶出
 		tanks[0].loadTank(2, 3, slots);
@@ -175,26 +165,9 @@ public class TileEntityHybridCatalyticFractionTower extends TileEntityMachineBas
 		this.setupFluidPorts(getPorts());
 		this.updatePortFIFO();
 
-		// 罐型向下继承：必须先同步罐型，再分配进料，
-		// 否则会拿上方的旧罐型去接下方的流体，出现「输出流体进到输入罐」的串味
-		TileEntity below = worldObj.getTileEntity(xCoord, yCoord - HEIGHT, zCoord);
-		if(below instanceof TileEntityHybridCatalyticFractionTower) {
-			TileEntityHybridCatalyticFractionTower lower = (TileEntityHybridCatalyticFractionTower) below;
-			for(int i = 0; i < tanks.length; i++) {
-				if(tanks[i].getTankType() == lower.tanks[i].getTankType()) continue;
-				tanks[i].setTankType(lower.tanks[i].getTankType());
-			}
-		}
-
-		// 进料均分：最底层把整列的进料摊平，叠 N 台每台 1/N
-		if(bottom) distributeInput();
-
 		refreshOutputSlots();
 
 		if(worldObj.getTotalWorldTime() % 10 == 0) craft();
-
-		// 产物统一往下压，整列只在最底层出料
-		pushOutputsDown();
 
 		this.catalystType = resolveCatalystType();
 
@@ -244,84 +217,6 @@ public class TileEntityHybridCatalyticFractionTower extends TileEntityMachineBas
 			return true;
 		default:
 			return false;
-		}
-	}
-
-	/** 把整列的两个进料罐都摊平（0 号主进料、1 号第二进料） */
-	private void distributeInput() {
-
-		List<TileEntityHybridCatalyticFractionTower> column = new ArrayList<TileEntityHybridCatalyticFractionTower>();
-
-		for(int dy = 0; yCoord + dy < worldObj.getHeight(); dy += HEIGHT) {
-			TileEntity te = worldObj.getTileEntity(xCoord, yCoord + dy, zCoord);
-			if(!(te instanceof TileEntityHybridCatalyticFractionTower)) break;
-			column.add((TileEntityHybridCatalyticFractionTower) te);
-		}
-
-		int n = column.size();
-		if(n <= 1) return;
-
-		for(int tank = 0; tank < 2; tank++) {
-
-			FluidType type = tanks[tank].getTankType();
-
-			// 只摊平「罐型和最底层一致」的段。罐型不同的段一律不参与，
-			// 否则会把下方的流体写进上方写着别的类型的罐里
-			List<TileEntityHybridCatalyticFractionTower> group = new ArrayList<TileEntityHybridCatalyticFractionTower>();
-			int total = 0;
-
-			for(int i = 0; i < n; i++) {
-				TileEntityHybridCatalyticFractionTower seg = column.get(i);
-				if(seg.tanks[tank].getTankType() != type) continue;
-				group.add(seg);
-				total += seg.tanks[tank].getFill();
-			}
-
-			if(group.isEmpty()) continue;
-
-			int each = total / group.size();
-			int rest = total - each * group.size();
-
-			for(int i = 0; i < group.size(); i++) {
-				group.get(i).tanks[tank].setFill(i == 0 ? each + rest : each);
-			}
-		}
-	}
-
-	/** 把本段的产物往下一段压 */
-	private void pushOutputsDown() {
-
-		TileEntity below = worldObj.getTileEntity(xCoord, yCoord - HEIGHT, zCoord);
-		if(!(below instanceof TileEntityHybridCatalyticFractionTower)) return;
-
-		TileEntityHybridCatalyticFractionTower lower = (TileEntityHybridCatalyticFractionTower) below;
-
-		for(int i = 2; i < tanks.length; i++) {
-			int move = Math.min(tanks[i].getFill(), lower.tanks[i].getMaxFill() - lower.tanks[i].getFill());
-			if(move <= 0) continue;
-			tanks[i].setFill(tanks[i].getFill() - move);
-			lower.tanks[i].setFill(lower.tanks[i].getFill() + move);
-		}
-
-		// 7 号槽的物品产物也往下压，最终汇总在最底层排出（与类注释的堆叠规则一致）
-		ItemStack item = slots[7];
-		if(item != null) {
-			ItemStack lowerItem = lower.slots[7];
-			if(lowerItem == null) {
-				lower.slots[7] = item;
-				slots[7] = null;
-			} else if(lowerItem.getItem() == item.getItem()
-					&& lowerItem.getItemDamage() == item.getItemDamage()
-					&& ItemStack.areItemStackTagsEqual(lowerItem, item)) {
-				int limit = Math.min(lowerItem.getMaxStackSize(), getInventoryStackLimit());
-				int move = Math.min(limit - lowerItem.stackSize, item.stackSize);
-				if(move > 0) {
-					lowerItem.stackSize += move;
-					item.stackSize -= move;
-					if(item.stackSize <= 0) slots[7] = null;
-				}
-			}
-			lower.markDirty();
 		}
 	}
 
@@ -832,16 +727,21 @@ public class TileEntityHybridCatalyticFractionTower extends TileEntityMachineBas
 	AxisAlignedBB bb = null;
 
 	@Override
+	public double getUseRange() {
+		return 36.0D;
+	}
+
+	@Override
 	public AxisAlignedBB getRenderBoundingBox() {
 
 		if(bb == null) {
 			bb = AxisAlignedBB.getBoundingBox(
-					xCoord - 2,
+					xCoord - 6,
 					yCoord,
-					zCoord - 2,
-					xCoord + 3,
-					yCoord + HEIGHT,
-					zCoord + 3
+					zCoord - 6,
+					xCoord + 7,
+					yCoord + HEIGHT + 1,
+					zCoord + 7
 					);
 		}
 

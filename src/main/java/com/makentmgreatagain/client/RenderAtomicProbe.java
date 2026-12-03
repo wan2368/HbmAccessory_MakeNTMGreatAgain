@@ -80,9 +80,9 @@ public class RenderAtomicProbe extends TileEntitySpecialRenderer {
 		float prevBy = OpenGlHelper.lastBrightnessY;
 		OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240F, 240F);
 
-		// 镜头前发光晶面（常亮不闪烁）：发送端=琥珀橙，接收端=青蓝
+		// 镜头前发光晶面（常亮不闪烁）：发送端=亮琥珀棕，接收端=更暗的深铜棕
 		if(isReceiver) {
-			GL11.glColor4f(0.18F, 0.85F, 1.0F, 1.0F);
+			GL11.glColor4f(0.56F, 0.30F, 0.08F, 1.0F);
 		} else {
 			GL11.glColor4f(1.0F, 0.62F, 0.15F, 1.0F);
 		}
@@ -147,25 +147,25 @@ public class RenderAtomicProbe extends TileEntitySpecialRenderer {
 		float prevBy = OpenGlHelper.lastBrightnessY;
 		OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240F, 240F);
 
-		// 1. 垂直细能量茎（连接镜头顶面 Y=0.63 到汇聚球心 Y=0.78）
-		GL11.glColor4f(0.25F, 0.85F, 1.0F, 0.55F);
+		// 1. 垂直细能量茎（连接镜头顶面 Y=0.63 到汇聚球心 Y=0.78，深棕色调与物品探头一致）
+		GL11.glColor4f(0.68F, 0.38F, 0.12F, 0.58F);
 		drawColoredBox(-0.025, 0.630, -0.025, 0.025, 0.780, 0.025);
 
-		// 2. 内核：高亮白青旋转晶核
+		// 2. 内核：暖琥珀旋转晶核
 		GL11.glPushMatrix();
 		GL11.glTranslated(0.0D, 0.78D, 0.0D);
 		GL11.glRotatef(spin1, 0F, 1F, 0F);
 		GL11.glRotatef(35.0F, 1F, 0F, 1F);
-		GL11.glColor4f(0.75F, 0.96F, 1.0F, 0.90F);
+		GL11.glColor4f(0.88F, 0.62F, 0.30F, 0.90F);
 		drawColoredBox(-0.055, -0.055, -0.055, 0.055, 0.055, 0.055);
 		GL11.glPopMatrix();
 
-		// 3. 外壳：半透明青蓝反向旋转全向汇聚光球
+		// 3. 外壳：半透明深棕反向旋转全向汇聚光球
 		GL11.glPushMatrix();
 		GL11.glTranslated(0.0D, 0.78D, 0.0D);
 		GL11.glRotatef(spin2, 0F, 1F, 0F);
 		GL11.glRotatef(45.0F, 1F, 0F, 0F);
-		GL11.glColor4f(0.18F, 0.78F, 1.0F, 0.42F);
+		GL11.glColor4f(0.55F, 0.28F, 0.08F, 0.45F);
 		drawColoredBox(-0.105, -0.105, -0.105, 0.105, 0.105, 0.105);
 		GL11.glPopMatrix();
 
@@ -179,13 +179,22 @@ public class RenderAtomicProbe extends TileEntitySpecialRenderer {
 		GL11.glPopMatrix();
 	}
 
-	/** 沿完整链路（发送端 -> 节点1 -> 节点2 -> ... -> 接收端）连续绘制 3px 半透明蓝色激光。 */
+	/** 沿完整链路（发送端 -> 节点1 -> 节点2 -> ... -> 接收端）绘制暖棕色半透明激光，仅渲染玩家客户端视野范围内的线段。 */
 	private void renderAtomicBeam(TileEntityAtomicProbe sender, double rx, double ry, double rz, float partialTicks) {
+		net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getMinecraft();
+		double maxViewDist = (mc != null && mc.gameSettings != null)
+				? Math.max(32.0D, mc.gameSettings.renderDistanceChunks * 16.0D) : 128.0D;
+		double maxViewDistSq = maxViewDist * maxViewDist;
+		double camX = (mc != null && mc.renderViewEntity != null) ? mc.renderViewEntity.posX : sender.xCoord;
+		double camY = (mc != null && mc.renderViewEntity != null) ? mc.renderViewEntity.posY : sender.yCoord;
+		double camZ = (mc != null && mc.renderViewEntity != null) ? mc.renderViewEntity.posZ : sender.zCoord;
+
 		java.util.List<Vec3> pts = new java.util.ArrayList<Vec3>();
 		pts.add(sender.getLensWorldPos());
 
 		for(int[] rc : sender.activeRouteRelays) {
-			TileEntity rte = sender.getWorldObj().getTileEntity(rc[0], rc[1], rc[2]);
+			TileEntity rte = sender.getWorldObj().blockExists(rc[0], rc[1], rc[2])
+					? sender.getWorldObj().getTileEntity(rc[0], rc[1], rc[2]) : null;
 			if(rte instanceof com.makentmgreatagain.tileentity.TileEntityDeliveryRelay) {
 				pts.add(((com.makentmgreatagain.tileentity.TileEntityDeliveryRelay) rte).getCoreWorldPos());
 			} else {
@@ -193,7 +202,8 @@ public class RenderAtomicProbe extends TileEntitySpecialRenderer {
 			}
 		}
 
-		TileEntity targetTe = sender.getWorldObj().getTileEntity(sender.activeTargetX, sender.activeTargetY, sender.activeTargetZ);
+		TileEntity targetTe = sender.getWorldObj().blockExists(sender.activeTargetX, sender.activeTargetY, sender.activeTargetZ)
+				? sender.getWorldObj().getTileEntity(sender.activeTargetX, sender.activeTargetY, sender.activeTargetZ) : null;
 		boolean targetOmni = false;
 		if(targetTe instanceof TileEntityAtomicProbe) {
 			TileEntityAtomicProbe recv = (TileEntityAtomicProbe) targetTe;
@@ -221,6 +231,15 @@ public class RenderAtomicProbe extends TileEntitySpecialRenderer {
 		for(int i = 0; i < segCount; i++) {
 			Vec3 a = pts.get(i);
 			Vec3 b = pts.get(i + 1);
+			// 纯客户端视野裁剪：两端均超出玩家渲染距离且线段中点也超出视距时跳过渲染
+			double midX = (a.xCoord + b.xCoord) * 0.5D - camX;
+			double midY = (a.yCoord + b.yCoord) * 0.5D - camY;
+			double midZ = (a.zCoord + b.zCoord) * 0.5D - camZ;
+			double daSq = (a.xCoord - camX) * (a.xCoord - camX) + (a.yCoord - camY) * (a.yCoord - camY) + (a.zCoord - camZ) * (a.zCoord - camZ);
+			double dbSq = (b.xCoord - camX) * (b.xCoord - camX) + (b.yCoord - camY) * (b.yCoord - camY) + (b.zCoord - camZ) * (b.zCoord - camZ);
+			if(daSq > maxViewDistSq && dbSq > maxViewDistSq && (midX * midX + midY * midY + midZ * midZ) > maxViewDistSq) {
+				continue;
+			}
 			double sx = rx + (a.xCoord - sender.xCoord);
 			double sy = ry + (a.yCoord - sender.yCoord);
 			double sz = rz + (a.zCoord - sender.zCoord);
@@ -253,12 +272,9 @@ public class RenderAtomicProbe extends TileEntitySpecialRenderer {
 			double qy = uz * px - ux * pz;
 			double qz = ux * py - uy * px;
 
-			GL11.glDisable(GL11.GL_DEPTH_TEST);
-			drawBeamCross(sx, sy, sz, ex, ey, ez, px * beamR, py * beamR, pz * beamR, qx * beamR, qy * beamR, qz * beamR,
-					0.25F, 0.68F, 1.0F, 0.24F);
 			GL11.glEnable(GL11.GL_DEPTH_TEST);
 			drawBeamCross(sx, sy, sz, ex, ey, ez, px * beamR, py * beamR, pz * beamR, qx * beamR, qy * beamR, qz * beamR,
-					0.25F, 0.68F, 1.0F, 0.48F);
+					0.86F, 0.50F, 0.16F, 0.65F);
 		}
 
 		OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, prevBx, prevBy);

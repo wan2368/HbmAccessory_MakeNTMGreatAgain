@@ -51,6 +51,22 @@ public final class ThrexRadResistance {
 	public static final float THREX_SHIELD_BRICK_RESISTANCE = 600F;
 	/** Threx 屏蔽玻璃的辐射阻力，低于不透明建材以保留观察窗取舍。 */
 	public static final float THREX_SHIELD_GLASS_RESISTANCE = 180F;
+	/**
+	 * 铒玻璃单格 PRISM 辐射阻力（含铅，可隔绝约 33.3% 辐射）。
+	 *
+	 * <p>PRISM 衰减公式为 {@code e^(-R / 10000)}，隔绝 33.3%（穿透率 2/3）对应
+	 * {@code R = 10000 * ln(1.5) ≈ 4054.65}。按单层 16×16 墙体在最坏边界权重 1/15
+	 * 下达标：{@code 4054.65 * 15 / 256 ≈ 237.58F}（中位 6×6 观察窗同样约 34.8%）。</p>
+	 */
+	public static final float ERBIUM_GLASS_RESISTANCE = 237.58F;
+	/**
+	 * 铒玻璃板单格 PRISM 辐射阻力（可隔绝约 11.1% 辐射）。
+	 *
+	 * <p>隔绝 11.1%（穿透率 8/9）对应 {@code R = 10000 * ln(9/8) ≈ 1177.83}，
+	 * 按单层 16×16 墙体最坏边界权重 1/15 下达标：{@code 1177.83 * 15 / 256 ≈ 69.01F}
+	 * （中位 6×6 观察窗同样约 11.7%）。</p>
+	 */
+	public static final float ERBIUM_GLASS_PANE_RESISTANCE = 69.01F;
 
 	/**
 	 * PRISM 方向切片补偿。
@@ -74,6 +90,8 @@ public final class ThrexRadResistance {
 	public static Block threxBlock;
 	public static Block threxShieldBrickBlock;
 	public static Block threxShieldGlassBlock;
+	public static Block erbiumGlassBlock;
+	public static Block erbiumGlassPaneBlock;
 	public static final java.util.Set<Block> threxShieldVariantBlocks = new java.util.HashSet<Block>();
 
 	private ThrexRadResistance() {
@@ -88,7 +106,7 @@ public final class ThrexRadResistance {
 	 *
 	 * @param block   该格方块
 	 * @param vanilla 原版算出来的阻力（已经被截到 100 以内）
-	 * @return Threx 返回加权值，其余原样返回
+	 * @return Threx / 铒玻璃系列返回加权值，其余原样返回
 	 */
 	public static float apply(Block block, float vanilla) {
 		if(block == null) return vanilla;
@@ -97,6 +115,8 @@ public final class ThrexRadResistance {
 			return calibrated(THREX_SHIELD_BRICK_RESISTANCE);
 		}
 		if(block == threxShieldGlassBlock) return calibrated(THREX_SHIELD_GLASS_RESISTANCE);
+		if(block == erbiumGlassBlock) return ERBIUM_GLASS_RESISTANCE;
+		if(block == erbiumGlassPaneBlock) return ERBIUM_GLASS_PANE_RESISTANCE;
 		return vanilla;
 	}
 
@@ -108,14 +128,15 @@ public final class ThrexRadResistance {
 	/**
 	 * 把 PRISM 漏掉的最外层切片按最近一层的权重补回。
 	 *
-	 * <p>只有含有 Threx 系列高阻力的切片才补偿，普通 HBM 方块继续保持原算法。</p>
+	 * <p>普通 HBM 单切片最大阻力为 {@code 256 * 100 = 25,600}，
+	 * 因此阈值取 {@code 26,000} 可确保仅对 Threx 系列及整面铒玻璃墙补回边界层，
+	 * 普通 HBM 方块继续保持原算法。</p>
 	 */
 	public static float includeBoundarySlice(float[] resistance, boolean reverse, float calculated) {
 		if(resistance == null || resistance.length == 0) return calculated;
 		int boundary = reverse ? resistance.length - 1 : 0;
 		float edge = resistance[boundary];
-		float threxGlass = THREX_SHIELD_GLASS_RESISTANCE * PRISM_DIRECTIONAL_COMPENSATION;
-		if(edge < threxGlass * 0.5F) return calculated;
+		if(edge < 26_000F) return calculated;
 		return calculated + edge / 15F;
 	}
 }

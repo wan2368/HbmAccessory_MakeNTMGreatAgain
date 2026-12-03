@@ -23,6 +23,21 @@ public final class BatteryArrayShape {
 	public static final int CELL = 2;
 	public static final int PORT = 3;
 
+	/** 结构校验错误（纯 Java，携带语言键、参数与中文兜底文案，供 ChatComponentTranslation 本地化）。 */
+	public static final class ValidationError {
+		public final String langKey;
+		public final Object[] args;
+		public final String zhFallback;
+		public final boolean includesSize;
+
+		public ValidationError(String langKey, String zhFallback, boolean includesSize, Object... args) {
+			this.langKey = langKey;
+			this.zhFallback = zhFallback;
+			this.includesSize = includesSize;
+			this.args = args;
+		}
+	}
+
 	private BatteryArrayShape() {
 	}
 
@@ -42,12 +57,21 @@ public final class BatteryArrayShape {
 	 * <p>调用方据此在缺口方块上画红边，玩家一眼能看出该补哪里。</p>
 	 */
 	public static String validate(int[][][] g, int sx, int sy, int sz, java.util.List<int[]> badOut) {
-		if(g == null || sx <= 0 || sy <= 0 || sz <= 0) return "结构尺寸无效。";
-		if(sx < 3 || sy < 3 || sz < 3)
-			return "结构太小：长宽高都必须至少 3 格（当前 " + sx + "×" + sy + "×" + sz + "）。";
-		if(g.length < sx) return "结构数据不完整。";
+		ValidationError err = validateDetailed(g, sx, sy, sz, badOut);
+		return err == null ? null : err.zhFallback;
+	}
 
-		String firstErr = null;
+	/** 返回结构化错误（带语言键与参数），供服务端发送 {@code ChatComponentTranslation}。 */
+	public static ValidationError validateDetailed(int[][][] g, int sx, int sy, int sz, java.util.List<int[]> badOut) {
+		if(g == null || sx <= 0 || sy <= 0 || sz <= 0)
+			return new ValidationError("mnga.battery_array.err.invalid_size", "结构尺寸无效。", false);
+		if(sx < 3 || sy < 3 || sz < 3)
+			return new ValidationError("mnga.battery_array.err.too_small",
+					"结构太小：长宽高都必须至少 3 格（当前 " + sx + "×" + sy + "×" + sz + "）。", true, sx, sy, sz);
+		if(g.length < sx)
+			return new ValidationError("mnga.battery_array.err.incomplete_data", "结构数据不完整。", false);
+
+		ValidationError firstErr = null;
 
 		// 1) 六面必须被外壳/端口完全封住
 		for(int x = 0; x < sx; x++) {
@@ -62,8 +86,10 @@ public final class BatteryArrayShape {
 						if(badOut != null) badOut.add(new int[] { x, y, z });
 						if(firstErr == null) {
 							firstErr = v == AIR
-								? "外壳没有封住：有缺口，请补上外壳或端口。"
-								: "外壳没有封住：表面只能是外壳或端口。";
+								? new ValidationError("mnga.battery_array.err.casing_gap",
+										"外壳没有封住：有缺口，请补上外壳或端口。", false)
+								: new ValidationError("mnga.battery_array.err.casing_invalid_block",
+										"外壳没有封住：表面只能是外壳或端口。", false);
 						}
 					} else if(v == PORT) {
 						// 端口必须只属于一个面：棱/角上的端口朝外方向不唯一，
@@ -74,8 +100,9 @@ public final class BatteryArrayShape {
 						if(faces != 1) {
 							if(badOut != null) badOut.add(new int[] { x, y, z });
 							if(firstErr == null) {
-								firstErr = "端口不能放在棱或角上：请把端口移到某个面的中央区域（局部坐标 "
-										+ x + "," + y + "," + z + "）。";
+								firstErr = new ValidationError("mnga.battery_array.err.port_on_edge",
+										"端口不能放在棱或角上：请把端口移到某个面的中央区域（局部坐标 "
+												+ x + "," + y + "," + z + "）。", false, x, y, z);
 							}
 						}
 					}
@@ -92,8 +119,10 @@ public final class BatteryArrayShape {
 						if(badOut != null) badOut.add(new int[] { x, y, z });
 						if(firstErr == null) {
 							firstErr = v == AIR
-								? "内部必须实心：有空位，请填满电池或电容。"
-								: "内部必须实心且只能放电池/电容。";
+								? new ValidationError("mnga.battery_array.err.interior_gap",
+										"内部必须实心：有空位，请填满电池或电容。", false)
+								: new ValidationError("mnga.battery_array.err.interior_invalid_block",
+										"内部必须实心且只能放电池/电容。", false);
 						}
 					}
 				}
@@ -111,11 +140,17 @@ public final class BatteryArrayShape {
 	 * @return null=合法；否则为可直接发给玩家的中文错误描述
 	 */
 	public static String validateControllerPos(int lx, int ly, int lz, int sx, int sy, int sz) {
+		ValidationError err = validateControllerPosDetailed(lx, ly, lz, sx, sy, sz);
+		return err == null ? null : err.zhFallback;
+	}
+
+	public static ValidationError validateControllerPosDetailed(int lx, int ly, int lz, int sx, int sy, int sz) {
 		int faces = (lx == 0 || lx == sx - 1 ? 1 : 0)
 				+ (ly == 0 || ly == sy - 1 ? 1 : 0)
 				+ (lz == 0 || lz == sz - 1 ? 1 : 0);
 		if(faces != 1)
-			return "控制器不能放在结构的棱或角上：请把控制器移到某个外壳面的中心区域。";
+			return new ValidationError("mnga.battery_array.err.controller_on_edge",
+					"控制器不能放在结构的棱或角上：请把控制器移到某个外壳面的中心区域。", false);
 		return null;
 	}
 

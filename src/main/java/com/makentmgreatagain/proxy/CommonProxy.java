@@ -50,8 +50,14 @@ public class CommonProxy {
 
     /** 主初始化：注册本模组自己的合成配方（原版工作台配方，不依赖 HBM）。 */
     public void init(FMLInitializationEvent event) {
+        // 航天版 HBM 自带一份锌粉（powder_zinc）。附属所有吃锌的配方按矿辞 dustZinc 匹配，
+        // 这里把它也并进 dustZinc，两种锌粉通用（已登记则什么都不做）。
+        // 放在 init 而不是 preInit：此时所有模组的 preInit 矿物词典登记都已完成，不会重复登记。
+        com.makentmgreatagain.init.HBMCompat.ensureZincDust();
         ModRecipes.init();
         MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.tileentity.DeliveryRelayNetwork.ChunkListener());
+        // 挖掘红石矿概率伴生朱砂（基础 20%，时运每级 +5%，上限 35%）
+        MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.hook.RedstoneCinnabarDropHandler());
         // DRX 香烟特效后的延迟击杀（ServerTickEvent 走 FML 总线）
         cpw.mods.fml.common.FMLCommonHandler.instance().bus().register(new CigaretteKillHandler());
         // 高级合金刀片磨满自动变损坏刀片（ServerTickEvent 走 FML 总线）
@@ -124,6 +130,10 @@ public class CommonProxy {
                 com.makentmgreatagain.init.ModBlocks.threx_shield_brick;
         com.makentmgreatagain.hook.ThrexRadResistance.threxShieldGlassBlock =
                 com.makentmgreatagain.init.ModBlocks.threx_shield_glass;
+        com.makentmgreatagain.hook.ThrexRadResistance.erbiumGlassBlock =
+                com.makentmgreatagain.init.ModBlocks.glass_erbium;
+        com.makentmgreatagain.hook.ThrexRadResistance.erbiumGlassPaneBlock =
+                com.makentmgreatagain.init.ModBlocks.glass_erbium_pane;
         com.makentmgreatagain.hook.ThrexRadResistance.threxShieldVariantBlocks.clear();
         com.makentmgreatagain.hook.ThrexRadResistance.threxShieldVariantBlocks.add(com.makentmgreatagain.init.ModBlocks.threx_slab);
         com.makentmgreatagain.hook.ThrexRadResistance.threxShieldVariantBlocks.add(com.makentmgreatagain.init.ModBlocks.threx_double_slab);
@@ -142,12 +152,14 @@ public class CommonProxy {
         // 复合材料储罐：把 HBM 的「易燃易爆 / 遇水反应 / 自燃 / 致盲」换成带护腿检查的包装类型。
         // 必须在 HBM 把所有 hazard 注册完之后做，postInit 是能拿到完整注册表的最早时机。
         com.makentmgreatagain.hazard.CompositeTankHazardGuard.install();
+        com.makentmgreatagain.init.ModItems.registerRTGHazards();
         NTMCompat.init();
         // ===== 流体冷却机配对表 =====
         // 扫描 Fluids.metaOrder，把 HBM 全部「可加热 / 可冷却」配对收录进来，再补上
         // HBM 没登记的（四氟甲烷 → 冷四氟甲烷）。必须晚于所有模组的流体注册，
         // 否则 metaOrder 里没有它们的自定义流体，槽位识别码会把那些流体判成无效。
         com.makentmgreatagain.recipes.FluidCoolerRecipes.init();
+        com.makentmgreatagain.recipes.IndustrialFermenterRecipes.init();
         // ===== 电锅炉配方表 =====
         // 扫描 HBM + 附属全部「可加热流体」（FT_Heatable 首步），电锅炉从原版
         // 只有 石油/裂化石油 两条扩展为全部可加热流体。时机同流体冷却机配对表。
@@ -203,5 +215,19 @@ public class CommonProxy {
      */
     public Object getClientGuiElement(int id, EntityPlayer player, World world, int x, int y, int z) {
         return null;
+    }
+
+    /**
+     * 悬浮背包模式切换 ACK（S→C）：仅客户端把权威模式写回本地背包，专用服务端空实现。
+     * 不标 {@code @SideOnly(CLIENT)}，也不放在包类的内部类里，避免专用服务端反射触发类加载崩溃。
+     */
+    public void applyHoverJetpackModeAck(int mode) {
+    }
+
+    /**
+     * 隐藏成就解锁状态查询：仅客户端读取本地 StatFileWriter，专用服务端一律按已解锁返回 true。
+     */
+    public boolean isAchievementUnlockedClient(net.minecraft.stats.Achievement ach) {
+        return true;
     }
 }

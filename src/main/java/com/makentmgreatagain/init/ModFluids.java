@@ -360,6 +360,7 @@ public final class ModFluids {
      * 【全属性示例流体】把所有能加的属性都写了一遍，当作「写法 ↔ 实际效果」的对照表。
      * 真正会注册（id 2999），不需要就整段删掉；互斥/极端的属性在下面用注释给出写法。
      */
+	/**
     public static final FluidDef EXAMPLE = def("EXAMPLE_FLUID", 2999, 0xFF00FF, "water")
             .liquid()                 // 液体：喷雾/雾化、多数机器只收液体
             .viscous()                // 粘稠：不能喷雾/雾化（EntityMist 会拒绝）
@@ -393,6 +394,7 @@ public final class ModFluids {
             // .noContainer() 与 .leadContainer() 互斥，二选一
 
     // =====================================================================================
+	 **/
     //  铅锌冶炼（ISP 法）· id 2040 ~ 2042
 
     /**
@@ -1039,6 +1041,66 @@ public final class ModFluids {
                     com.hbm.handler.pollution.PollutionHandler.HEAVY_METAL_PER_SECOND * 0.06F))
             .canister(0x9A3628)
             .tankTexture("tank_IRON_EXTRACT_LIQUOR");
+
+    // =====================================================================================
+    //  铒中子靶双阶产线 · id 2082 ~ 2083
+    // =====================================================================================
+
+    /** 活化铒浸出液：活化铒靶经氢氟酸浸出得到的含稀土与痕量砹的淡粉色酸液。 */
+    public static final FluidDef ACTIVATED_ERBIUM_LEACH = def("ACTIVATED_ERBIUM_LEACH", 2082, 0xE89BB4, "activated_erbium_leach")
+            .liquid()
+            .temp(60)
+            .hazard(3, 0, 1, EnumSymbol.RADIATION)
+            .corrosive(45)
+            .canister(0xE89BB4)
+            .tankTexture("tank_ACTIVATED_ERBIUM_LEACH");
+
+    /** 富Sa铒母液：超活化Sa酸化铒经高温氟化氧化浸出得到的青蓝色高浓含Sa母液。 */
+    public static final FluidDef SCHRABIDIUM_ERBIUM_LIQUOR = def("SCHRABIDIUM_ERBIUM_LIQUOR", 2083, 0x32C8C8, "schrabidium_erbium_liquor")
+            .liquid()
+            .viscous()
+            .temp(120)
+            .hazard(4, 0, 2, EnumSymbol.RADIATION)
+            .corrosive(65)
+            .canister(0x32C8C8)
+            .tankTexture("tank_SCHRABIDIUM_ERBIUM_LIQUOR");
+
+    /** 星辉富勒烯萃液：超活化富勒烯铒靶经高温氟化萃取得到的星海蓝紫色母液，可离心分离星辉锭、晶化富勒烯与赛瑞克晶体。 */
+    public static final FluidDef ERBIUM_FULLERENE_EXTRACT = def("ERBIUM_FULLERENE_EXTRACT", 2084, 0x6A52D8, "erbium_fullerene_extract")
+            .liquid()
+            .viscous()
+            .temp(100)
+            .hazard(3, 1, 2, EnumSymbol.RADIATION)
+            .corrosive(55)
+            .canister(0x6A52D8)
+            .tankTexture("tank_ERBIUM_FULLERENE_EXTRACT");
+
+    /** 超重核废混液：快子诱导核跃迁系统固定液态产物，经氟化萃取或分馏可提炼六氟化Tc-388与多种终局核素。 */
+    public static final FluidDef TRANSURANIC_WASTE_MIX = def("TRANSURANIC_WASTE_MIX", 2085, 0x3E2A5E, "transuranic_waste_mix")
+            .liquid()
+            .viscous()
+            .temp(260)
+            .hazard(4, 0, 3, EnumSymbol.RADIATION)
+            .corrosive(70)
+            .ventRadiation(1.5F)
+            .canister(0x3E2A5E);
+
+    /** 衰变μ子气：快子诱导核跃迁系统固定气态产物，蕴含高能衰变μ子流。 */
+    public static final FluidDef DECAY_MUON_VAPOR = def("DECAY_MUON_VAPOR", 2086, 0x5AE6FF, "decay_muon_vapor")
+            .gaseous()
+            .temp(180)
+            .hazard(3, 1, 2, EnumSymbol.RADIATION)
+            .ventRadiation(0.8F)
+            .canister(0x5AE6FF);
+
+    /** 六氟化Tc-388：超重核废混液经氢氟酸萃取提纯得到的核心核化工流体，可还原结晶为 Tc-388 粉或参与终局核合成。 */
+    public static final FluidDef TC388_HEXAFLUORIDE = def("TC388_HEXAFLUORIDE", 2087, 0x1FD2B8, "tc388_hexafluoride")
+            .liquid()
+            .temp(140)
+            .hazard(4, 0, 3, EnumSymbol.RADIATION)
+            .corrosive(80)
+            .ventRadiation(2.0F)
+            .canister(0x1FD2B8);
 
     /**
      * 最简示例（复制这一行改参数即可）：

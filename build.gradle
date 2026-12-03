@@ -272,7 +272,7 @@ static def parseConfig(File config) {
 //   3) src/addon/resources/mcmod.info 里的 version（独立 jar 用）
 //   4) src/main/resources/mcmod.info 里 modid=makentmgreatagain 那一条的 version
 //      —— 为什么本体那份里也有附属一条，见下面的说明
-ext.addon_version = "1.0.1_hotFixed"
+ext.addon_version = "1.0.41_5894-5853H261"
 
 /**
  * 【为什么 src/main/resources/mcmod.info 里有两条】
@@ -305,7 +305,8 @@ ext.addon_version = "1.0.1_hotFixed"
  * 游戏内模组列表会显示成 HBM，而且可能与整合包里的真 HBM 冲突。
  */
 task buildAddonJar(type: Jar) {
-	archiveName = "MakeNTMGreatAgain-${addon_version}.jar"
+	// 固定前缀 HBM-MNGAx 不变
+	archiveName = "HBM-MNGAx${addon_version}.jar"
 
 	from(sourceSets.main.output) {
 		include 'com/makentmgreatagain/**'

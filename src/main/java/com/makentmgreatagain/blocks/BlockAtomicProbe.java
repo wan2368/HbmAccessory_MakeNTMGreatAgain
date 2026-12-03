@@ -10,6 +10,7 @@ import net.minecraft.block.material.Material;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.StatCollector;
 import net.minecraft.world.IBlockAccess;
@@ -44,19 +45,43 @@ public class BlockAtomicProbe extends BlockContainer implements ITooltipProvider
 		return side % 6;
 	}
 
-	@Override
-	public void setBlockBoundsBasedOnState(IBlockAccess world, int x, int y, int z) {
-		ForgeDirection f = ForgeDirection.getOrientation(world.getBlockMetadata(x, y, z) % 6);
+	private static float[] boundsForMeta(int meta) {
+		ForgeDirection f = ForgeDirection.getOrientation(meta % 6);
 		float lo = 0.18F, hi = 0.82F, h = 0.68F;
 		switch(f) {
-			case UP:    this.setBlockBounds(lo, 0.0F, lo, hi, h, hi); break;
-			case DOWN:  this.setBlockBounds(lo, 1.0F - h, lo, hi, 1.0F, hi); break;
-			case SOUTH: this.setBlockBounds(lo, lo, 0.0F, hi, hi, h); break;
-			case NORTH: this.setBlockBounds(lo, lo, 1.0F - h, hi, hi, 1.0F); break;
-			case EAST:  this.setBlockBounds(0.0F, lo, lo, h, hi, hi); break;
-			case WEST:  this.setBlockBounds(1.0F - h, lo, lo, 1.0F, hi, hi); break;
-			default:    this.setBlockBounds(lo, 0.0F, lo, hi, h, hi); break;
+			case UP:    return new float[] { lo, 0.0F, lo, hi, h, hi };
+			case DOWN:  return new float[] { lo, 1.0F - h, lo, hi, 1.0F, hi };
+			case SOUTH: return new float[] { lo, lo, 0.0F, hi, hi, h };
+			case NORTH: return new float[] { lo, lo, 1.0F - h, hi, hi, 1.0F };
+			case EAST:  return new float[] { 0.0F, lo, lo, h, hi, hi };
+			case WEST:  return new float[] { 1.0F - h, lo, lo, 1.0F, hi, hi };
+			default:    return new float[] { lo, 0.0F, lo, hi, h, hi };
 		}
+	}
+
+	@Override
+	public void setBlockBoundsBasedOnState(IBlockAccess world, int x, int y, int z) {
+		float[] b = boundsForMeta(world.getBlockMetadata(x, y, z));
+		this.setBlockBounds(b[0], b[1], b[2], b[3], b[4], b[5]);
+	}
+
+	@Override
+	public AxisAlignedBB getCollisionBoundingBoxFromPool(World world, int x, int y, int z) {
+		float[] b = boundsForMeta(world.getBlockMetadata(x, y, z));
+		return AxisAlignedBB.getBoundingBox(x + b[0], y + b[1], z + b[2], x + b[3], y + b[4], z + b[5]);
+	}
+
+	@Override
+	public AxisAlignedBB getSelectedBoundingBoxFromPool(World world, int x, int y, int z) {
+		return getCollisionBoundingBoxFromPool(world, x, y, z);
+	}
+
+	@Override
+	public void breakBlock(World world, int x, int y, int z, Block block, int meta) {
+		if(!world.isRemote) {
+			TileEntityAtomicProbe.unlinkBrokenProbe(world, x, y, z);
+		}
+		super.breakBlock(world, x, y, z, block, meta);
 	}
 
 	@Override

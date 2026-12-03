@@ -26,8 +26,9 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
-import net.minecraft.util.ChatComponentText;
+import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.EnumChatFormatting;
+import net.minecraft.util.IChatComponent;
 import net.minecraft.util.IIcon;
 import net.minecraft.util.MathHelper;
 import net.minecraft.world.World;
@@ -127,17 +128,22 @@ public class BlockBatteryArrayController extends BlockContainer {
 		List<int[]> bad = new ArrayList<int[]>();
 
 		ForgeDirection dir = ForgeDirection.getOrientation(world.getBlockMetadata(x, y, z)).getOpposite();
-		String err = detect(world, x, y, z, x + dir.offsetX, y, z + dir.offsetZ, parts, ports, cells, bad);
+		IChatComponent err = detect(world, x, y, z, x + dir.offsetX, y, z + dir.offsetZ, parts, ports, cells, bad);
 
 		if(err != null) {
-			player.addChatComponentMessage(new ChatComponentText(EnumChatFormatting.RED + "[电池矩阵] " + err));
+			ChatComponentTranslation msg = new ChatComponentTranslation("mnga.battery_array.msg.prefix", err);
+			msg.getChatStyle().setColor(EnumChatFormatting.RED);
+			player.addChatComponentMessage(msg);
 			markBad(world, player, bad);
 			te.disassemble();
 			return;
 		}
 		// 全电容也允许成型（容量 0，只作提速/装饰结构）；只要内部有元件即可
 		if(cells.isEmpty()) {
-			player.addChatComponentMessage(new ChatComponentText(EnumChatFormatting.RED + "[电池矩阵] 内部没有电池或电容。"));
+			ChatComponentTranslation msg = new ChatComponentTranslation("mnga.battery_array.msg.prefix",
+					new ChatComponentTranslation("mnga.battery_array.err.no_cells"));
+			msg.getChatStyle().setColor(EnumChatFormatting.RED);
+			player.addChatComponentMessage(msg);
 			te.disassemble();
 			return;
 		}
@@ -157,7 +163,9 @@ public class BlockBatteryArrayController extends BlockContainer {
 		}
 
 		te.setup(ports, BatteryPackStats.compute(cells.toArray(new BatteryCellSpec[0])));
-		player.addChatComponentMessage(new ChatComponentText(EnumChatFormatting.GREEN + "组装成功"));
+		ChatComponentTranslation ok = new ChatComponentTranslation("mnga.battery_array.msg.assembled");
+		ok.getChatStyle().setColor(EnumChatFormatting.GREEN);
+		player.addChatComponentMessage(ok);
 	}
 
 	/**
@@ -189,7 +197,7 @@ public class BlockBatteryArrayController extends BlockContainer {
 	 *
 	 * <p>比 PWR 严格：不允许空腔、不允许任意异形。</p>
 	 */
-	private String detect(World world, int cx, int cy, int cz, int sx, int sy, int sz,
+	private IChatComponent detect(World world, int cx, int cy, int cz, int sx, int sy, int sz,
 			HashMap<BlockPos, Block> parts, List<BlockPos> ports, List<BatteryCellSpec> cells,
 			List<int[]> badOut) {
 
@@ -212,7 +220,7 @@ public class BlockBatteryArrayController extends BlockContainer {
 			boolean isCell = b instanceof IBatteryCell;
 			if(!isCasing && !isPort && !isCell) continue;   // 空气/杂方块：不收集、不扩散
 
-			if(parts.size() >= MAX_SIZE) return "结构过大（超过 " + MAX_SIZE + " 格）。";
+			if(parts.size() >= MAX_SIZE) return new ChatComponentTranslation("mnga.battery_array.err.too_large", MAX_SIZE);
 			parts.put(p, b);
 			if(isPort) ports.add(p);
 			if(isCell) cells.add(((IBatteryCell) b).getSpec());
@@ -227,10 +235,10 @@ public class BlockBatteryArrayController extends BlockContainer {
 			}
 		}
 
-		if(parts.isEmpty()) return "控制器背面没有贴着外壳，请让控制器嵌在外壳面上、正面朝外。";
+		if(parts.isEmpty()) return new ChatComponentTranslation("mnga.battery_array.err.no_casing_behind");
 
 		int dx = maxX - minX + 1, dy = maxY - minY + 1, dz = maxZ - minZ + 1;
-		if(dx * dy * dz > MAX_SIZE) return "结构过大（超过 " + MAX_SIZE + " 格）。";
+		if(dx * dy * dz > MAX_SIZE) return new ChatComponentTranslation("mnga.battery_array.err.too_large", MAX_SIZE);
 
 		// ---- ② 逐格取样，交给纯逻辑校验 ----
 		int[][][] grid = new int[dx][dy][dz];
@@ -252,16 +260,17 @@ public class BlockBatteryArrayController extends BlockContainer {
 		}
 
 		List<int[]> badLocal = new ArrayList<int[]>();
-		String err = BatteryArrayShape.validate(grid, dx, dy, dz, badLocal);
+		BatteryArrayShape.ValidationError err = BatteryArrayShape.validateDetailed(grid, dx, dy, dz, badLocal);
 		if(err == null) {
 			// 控制器自己也不能落在棱/角上（与 PORT 同规则），否则红框标在控制器上
-			err = BatteryArrayShape.validateControllerPos(cx - minX, cy - minY, cz - minZ, dx, dy, dz);
+			err = BatteryArrayShape.validateControllerPosDetailed(cx - minX, cy - minY, cz - minZ, dx, dy, dz);
 			if(err != null) badOut.add(new int[] { cx, cy, cz });
 		}
 		if(err != null) {
 			// 局部坐标 → 世界坐标，供红边标记
 			for(int[] p : badLocal) badOut.add(new int[] { minX + p[0], minY + p[1], minZ + p[2] });
-			return err + "（当前 " + dx + "×" + dy + "×" + dz + "）";
+			IChatComponent base = new ChatComponentTranslation(err.langKey, err.args);
+			return err.includesSize ? base : new ChatComponentTranslation("mnga.battery_array.msg.with_size", base, dx, dy, dz);
 		}
 
 		// 端口清单按包围盒重建，保证与校验一致

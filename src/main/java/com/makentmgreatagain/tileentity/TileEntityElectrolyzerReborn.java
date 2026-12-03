@@ -99,11 +99,8 @@ public class TileEntityElectrolyzerReborn extends TileEntityMachineBase implemen
 		ElectrolysisRecipe recipe = this.getRecipe();
 		this.syncOutputTanks(recipe);
 
-		this.setupPorts();
-		this.configureFluidPorts(recipe);
-		this.updateAllPorts();
-		this.registerFluidPorts();
-		this.receivePower();
+		this.setupAllPorts(this.getPorts());
+		this.updatePortPIFIFO();
 
 		if(recipe != null && this.canProcess(recipe)) {
 			this.power -= this.getUsage();
@@ -144,52 +141,6 @@ public class TileEntityElectrolyzerReborn extends TileEntityMachineBase implemen
 		}
 
 		return cachedPorts;
-	}
-
-	protected void setupPorts() {
-
-		if(this.powerPorts != null) return;
-
-		PortDef[] ports = getPorts();
-		this.setupPowerPorts(ports);
-		this.fluidInPorts = TilePort.manyToMany(this, ports);
-		this.fluidOutPorts = TilePort.manyToMany(this, ports);
-	}
-
-	protected void configureFluidPorts(ElectrolysisRecipe recipe) {
-
-		FluidType inputType = isFluidRecipe(recipe) && this.tanks[0].getFill() < this.tanks[0].getMaxFill()
-			? this.tanks[0].getTankType() : Fluids.NONE;
-		FluidTank[] outputs = this.getSendingTanks();
-		for(int i = 0; i < this.fluidInPorts.length; i++) {
-			FluidTank output = outputs[i % outputs.length];
-			FluidType outputType = output.getFill() > 0 || isFluidRecipe(recipe) ? output.getTankType() : Fluids.NONE;
-			boolean sameTypeCollision = inputType != Fluids.NONE && outputType == inputType;
-			FluidType portInputType = sameTypeCollision ? Fluids.NONE : inputType;
-			this.fluidInPorts[i].setupType(portInputType.getNetworkProvider());
-			this.fluidOutPorts[i].setupType(outputType.getNetworkProvider());
-		}
-	}
-
-	protected void registerFluidPorts() {
-		for(TilePort output : this.fluidOutPorts) {
-			if(!output.needsRebuild && output.getNetwork() != null) output.checkProvide(worldObj);
-		}
-		for(TilePort input : this.fluidInPorts) {
-			if(input.needsRebuild || input.getNetwork() == null) continue;
-			boolean sharesOutputNetwork = false;
-			for(TilePort output : this.fluidOutPorts) {
-				if(!output.needsRebuild && input.getNetwork() == output.getNetwork()) {
-					sharesOutputNetwork = true;
-					break;
-				}
-			}
-			if(sharesOutputNetwork) {
-				input.getNetwork().removeReceiver(this);
-				continue;
-			}
-			input.checkSubscribe(worldObj);
-		}
 	}
 
 	/* ---- 配方 ---- */
@@ -317,27 +268,39 @@ public class TileEntityElectrolyzerReborn extends TileEntityMachineBase implemen
 
 	protected void pushByproducts() {
 
+		ForgeDirection dir = ForgeDirection.getOrientation(this.getBlockMetadata() - BlockDummyable.offset);
+		ForgeDirection rot = dir.getRotation(ForgeDirection.UP);
+		int[][] portCoords = new int[][] {
+			{ xCoord, yCoord, zCoord },
+			{ xCoord - dir.offsetX, yCoord, zCoord - dir.offsetZ },
+			{ xCoord + rot.offsetX, yCoord, zCoord + rot.offsetZ },
+			{ xCoord - dir.offsetX + rot.offsetX, yCoord, zCoord - dir.offsetZ + rot.offsetZ }
+		};
+
 		for(int i = 0; i < this.slots.length; i++) {
 			ItemStack stack = this.slots[i];
 			if(stack == null) continue;
 
-			for(ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
-				TileEntity te = worldObj.getTileEntity(
-					xCoord + side.offsetX,
-					yCoord + side.offsetY,
-					zCoord + side.offsetZ);
+			outer:
+			for(int[] pc : portCoords) {
+				for(ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) {
+					TileEntity te = worldObj.getTileEntity(
+						pc[0] + side.offsetX,
+						pc[1] + side.offsetY,
+						pc[2] + side.offsetZ);
 
-				if(te == null || te == this || te instanceof TileEntityProxyCombo) continue;
-				if(!(te instanceof IInventory)) continue;
+					if(te == null || te == this || te instanceof TileEntityProxyCombo) continue;
+					if(!(te instanceof IInventory)) continue;
 
-				// ISidedInventory 的 side 参数约定是「目标容器的哪个面进料」：
-				// 机器在我们 side 方向的邻格，对我们来说的 side 对它来说就是反面
-				ItemStack remaining = insertInto((IInventory) te, side.getOpposite(), stack);
-				this.slots[i] = remaining;
-				this.markChanged();
+					// ISidedInventory 的 side 参数约定是「目标容器的哪个面进料」：
+					// 机器在我们 side 方向的邻格，对我们来说的 side 对它来说就是反面
+					ItemStack remaining = insertInto((IInventory) te, side.getOpposite(), stack);
+					this.slots[i] = remaining;
+					this.markChanged();
 
-				if(remaining == null) break;
-				stack = remaining;
+					if(remaining == null) break outer;
+					stack = remaining;
+				}
 			}
 		}
 	}

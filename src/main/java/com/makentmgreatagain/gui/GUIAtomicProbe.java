@@ -4,32 +4,44 @@ import com.hbm.inventory.gui.GuiInfoContainer;
 import com.hbm.packet.PacketDispatcher;
 import com.hbm.packet.toserver.NBTControlPacket;
 import com.makentmgreatagain.MakeNTMGreatAgain;
+import com.makentmgreatagain.client.ProbeHighlightRenderer;
 import com.makentmgreatagain.inventory.ContainerAtomicProbe;
+import com.makentmgreatagain.tileentity.DeliveryRelayNetwork;
 import com.makentmgreatagain.tileentity.DeliveryRelayNetwork.ReachablePeer;
 import com.makentmgreatagain.tileentity.TileEntityAtomicProbe;
+import cpw.mods.fml.common.registry.GameData;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.audio.PositionedSoundRecord;
 import net.minecraft.client.gui.GuiTextField;
 import net.minecraft.client.renderer.RenderHelper;
+import net.minecraft.creativetab.CreativeTabs;
 import net.minecraft.entity.player.InventoryPlayer;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.tileentity.TileEntity;
+import net.minecraft.nbt.NBTTagList;
+import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.oredict.OreDictionary;
 import org.lwjgl.input.Keyboard;
+import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 
 /**
- * 投送探头 GUI（176×196）：
- * - 支持自定义名称（所有探头均可改名）
- * - 额外「连接管理」子页面：直接列出范围内所有对端探头（按名称与距离排序），一键连接/断开
- * - 主设置页：8 格过滤样本、定量模式、优先补满/轮询调度、轮询间隔、定量/接收上限、单次发送上限（1~256）
+ * 投送探头 GUI（176×196 主面板 + 右侧 2 个 HBM 金属风格外挂耳标）：
+ * <ul>
+ *   <li><b>默认页【连接】</b>：无任何过滤元素，仅显示收发连接列表（已连接置顶且支持 ▲/▼ 调整收发优先级）、名称与收发参数条。</li>
+ *   <li><b>右侧页【过滤】</b>：一行精简规则开关（白/黑、Meta、NBT、矿辞、定量）+ 9 格快捷放入槽 + 高级过滤库入口。</li>
+ *   <li><b>全窗子视图【搜索添加】</b>：临时隐藏背包，提供 9×6 物品网格与全能搜索（中文名/注册名/ID:Meta/矿辞），支持全选、反选、仅看已选及悬停属性详情。</li>
+ * </ul>
  */
 public class GUIAtomicProbe extends GuiInfoContainer {
 
@@ -37,37 +49,107 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 			MakeNTMGreatAgain.MODID, "textures/gui/gui_atomic_probe.png");
 	private static final ResourceLocation CLICK_SFX = new ResourceLocation("gui.button.press");
 
+	private static final int TAB_LINKS = 0;
+	private static final int TAB_FILTER = 1;
+	private static final int TAB_TRANSFER = 2;
+
+	// 主面板有效宽度（176），xSize 含右侧 26px 耳标区使 NEI 自动退让不遮挡耳标
+	private static final int PANEL_W = 176;
+	private static final int SIDE_TAB_X = 174;
+	private static final int SIDE_TAB_W = 28;
+	private static final int SIDE_TAB_H = 22;
+	private static final int SIDE_TAB_LINKS_Y = 14;
+	private static final int SIDE_TAB_FILTER_Y = 38;
+	private static final int SIDE_TAB_TRANSFER_Y = 62;
+
+	// 连接列表参数（连接页独占主内容区，宽裕显示 4 行）
+	private static final int LINKS_PER_PAGE = 4;
+	private static final int LINK_ROW_Y0 = 49;
+	private static final int LINK_ROW_H = 12;
+	private static final int LINK_LABEL_X = 10;
+	private static final int LINK_METRICS_X = 76;
+	private static final int LINK_UP_X = 114;
+	private static final int LINK_DOWN_X = 126;
+	private static final int LINK_BTN_X = 139;
+
+	// 过滤槽坐标（与 gui_atomic_probe.png 严格重合）
 	private static final int FILTER_X = 8;
 	private static final int FILTER_Y = 57;
-	private static final int LINKS_PER_PAGE = 4;
-	private static final int LINK_LABEL_X = 10;
-	private static final int LINK_METRICS_X = 58;
-	private static final int LINK_BUTTON_X = 139;
+
+	// 搜索子视图网格参数（9×6 = 54 格）
+	private static final int SEARCH_COLS = 9;
+	private static final int SEARCH_ROWS = 6;
+	private static final int SEARCH_PER_PAGE = SEARCH_COLS * SEARCH_ROWS;
+	private static final int SEARCH_GRID_X = 8;
+	private static final int SEARCH_GRID_Y = 33;
+
+	// 客户端全物品搜索索引（惰性构建一次并复用，毫秒级过滤）
+	private static List<SearchEntry> cachedCatalog = null;
+
+	private static final class SearchEntry {
+		final ItemStack stack;
+		final String displayName;
+		final String displayLower;
+		final String[] displaySyllables;
+		final String tooltipLower;
+		final String[] tooltipSyllables;
+		final String regName;
+		final String regLower;
+		final String idMeta;
+		final String[] oreNames;
+		final String oreJoinedLower;
+
+		SearchEntry(ItemStack stack, String displayName, String tooltipLower, String regName, String idMeta, String[] oreNames) {
+			this.stack = stack;
+			this.displayName = displayName;
+			this.displayLower = PinyinSearchHelper.stripColorLower(displayName);
+			this.displaySyllables = PinyinSearchHelper.toSyllables(this.displayLower);
+			this.tooltipLower = tooltipLower;
+			this.tooltipSyllables = PinyinSearchHelper.toSyllables(tooltipLower);
+			this.regName = regName;
+			this.regLower = regName.toLowerCase(Locale.ROOT);
+			this.idMeta = idMeta;
+			this.oreNames = oreNames;
+			StringBuilder sb = new StringBuilder();
+			for(int i = 0; i < oreNames.length; i++) {
+				if(i > 0) sb.append(' ');
+				sb.append(oreNames[i].toLowerCase(Locale.ROOT));
+			}
+			this.oreJoinedLower = sb.toString();
+		}
+	}
 
 	private final TileEntityAtomicProbe probe;
+	private final ContainerAtomicProbe probeContainer;
+
 	private GuiTextField nameField;
-	private GuiTextField limitField;
 	private GuiTextField maxSendField;
+	private GuiTextField searchField;
 
 	private String lastSyncedName = "";
-	private int lastSyncedLimit = -1;
 	private int lastSyncedMaxSend = -1;
 	private boolean lastSyncedReceiver = false;
 
-	private boolean linkTab = false;
+	private int activeTab = TAB_LINKS;
+	private boolean searchMode = false;
+	private boolean selectedOnly = false;
+
 	private int linkPage = 0;
-	private final List<ReachablePeer> nearbyPeers =
-			new ArrayList<ReachablePeer>();
+	private final List<ReachablePeer> nearbyPeers = new ArrayList<ReachablePeer>();
+
+	private int searchPage = 0;
+	private String lastSearchQuery = "\u0000";
+	private boolean lastSelectedOnly = false;
+	private int lastNbtFilterCount = -1;
+	private final List<SearchEntry> searchResults = new ArrayList<SearchEntry>();
 
 	public GUIAtomicProbe(InventoryPlayer invPlayer, TileEntityAtomicProbe probe) {
 		super(new ContainerAtomicProbe(invPlayer, probe));
 		this.probe = probe;
+		this.probeContainer = (ContainerAtomicProbe) this.inventorySlots;
+		// 仅按 176px 主面板居中，确保下方玩家物品栏位于屏幕正中央；右侧外挂耳标在 mouseClicked 中优先拦截点击
 		this.xSize = 176;
 		this.ySize = 196;
-	}
-
-	private int currentLimitValue() {
-		return probe.isReceiver ? probe.stockLimit : probe.sendThreshold;
 	}
 
 	@Override
@@ -75,47 +157,85 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 		super.initGui();
 		Keyboard.enableRepeatEvents(true);
 
-		this.nameField = new GuiTextField(this.fontRendererObj, guiLeft + 34, guiTop + 33, 135, 12);
+		this.nameField = new GuiTextField(this.fontRendererObj, guiLeft + 34, guiTop + 33, 135, 11);
 		this.nameField.setMaxStringLength(24);
 		this.nameField.setEnableBackgroundDrawing(true);
 		this.nameField.setTextColor(0xFFE8F4F8);
 		this.lastSyncedName = probe.probeName == null ? "" : probe.probeName;
 		this.nameField.setText(this.lastSyncedName);
 
-		this.limitField = new GuiTextField(this.fontRendererObj, guiLeft + 34, guiTop + 93, 44, 12);
-		this.limitField.setMaxStringLength(5);
-		this.limitField.setEnableBackgroundDrawing(true);
-		this.limitField.setTextColor(0xFFE8F4F8);
-
-		this.maxSendField = new GuiTextField(this.fontRendererObj, guiLeft + 111, guiTop + 93, 58, 12);
+		this.maxSendField = new GuiTextField(this.fontRendererObj, guiLeft + 62, guiTop + 62, 46, 13);
 		this.maxSendField.setMaxStringLength(3);
 		this.maxSendField.setEnableBackgroundDrawing(true);
 		this.maxSendField.setTextColor(0xFFE8F4F8);
 
+		this.searchField = new GuiTextField(this.fontRendererObj, guiLeft + 30, guiTop + 17, 111, 12);
+		this.searchField.setMaxStringLength(48);
+		this.searchField.setEnableBackgroundDrawing(true);
+		this.searchField.setTextColor(0xFFE8F4F8);
+
+		probeContainer.setInventoryVisible(!searchMode);
 		syncFieldsFromProbe();
 		refreshNearbyPeers();
+		if(searchMode) {
+			rebuildSearchResults();
+		}
 	}
 
 	private void syncFieldsFromProbe() {
 		this.lastSyncedReceiver = probe.isReceiver;
-		this.lastSyncedLimit = currentLimitValue();
 		this.lastSyncedMaxSend = probe.maxSendPerPulse;
-		this.limitField.xPosition = guiLeft + (probe.isReceiver ? 111 : 34);
-		this.limitField.width = probe.isReceiver ? 58 : 44;
-		this.limitField.setText(String.valueOf(this.lastSyncedLimit));
+		this.maxSendField.xPosition = guiLeft + 62;
+		this.maxSendField.yPosition = guiTop + 62;
+		this.maxSendField.width = 46;
 		this.maxSendField.setText(String.valueOf(this.lastSyncedMaxSend));
 	}
 
+	/** 刷新范围内对端列表：已连接置顶并严格按当前探头优先级顺序（谁在上优先发/收谁），未连接按距离排在下方。 */
 	private void refreshNearbyPeers() {
 		nearbyPeers.clear();
-		nearbyPeers.addAll(com.makentmgreatagain.tileentity.DeliveryRelayNetwork.findReachablePeers(probe));
+		nearbyPeers.addAll(DeliveryRelayNetwork.findReachablePeers(probe));
+		Collections.sort(nearbyPeers, new Comparator<ReachablePeer>() {
+			@Override
+			public int compare(ReachablePeer a, ReachablePeer b) {
+				boolean la = isLinkedTo(a);
+				boolean lb = isLinkedTo(b);
+				if(la != lb) return la ? -1 : 1;
+				if(la) {
+					int ia = getLinkPriorityIndex(a);
+					int ib = getLinkPriorityIndex(b);
+					if(ia != ib) {
+						if(ia < 0) return 1;
+						if(ib < 0) return -1;
+						return Integer.compare(ia, ib);
+					}
+				}
+				return Double.compare(a.distance, b.distance);
+			}
+		});
 		int maxPage = Math.max(0, (nearbyPeers.size() - 1) / LINKS_PER_PAGE);
 		if(linkPage > maxPage) linkPage = maxPage;
+	}
+
+	private int getLinkPriorityIndex(ReachablePeer entry) {
+		if(!probe.isReceiver) {
+			return probe.getTargetIndex(entry.x, entry.y, entry.z);
+		}
+		return probe.getPreferredSenderIndex(entry.x, entry.y, entry.z);
+	}
+
+	private int getLinkedCountOnPageList() {
+		int c = 0;
+		for(int i = 0; i < nearbyPeers.size(); i++) {
+			if(isLinkedTo(nearbyPeers.get(i))) c++;
+		}
+		return c;
 	}
 
 	@Override
 	public void onGuiClosed() {
 		commitAllFields();
+		probeContainer.setInventoryVisible(true);
 		Keyboard.enableRepeatEvents(false);
 		super.onGuiClosed();
 	}
@@ -131,23 +251,59 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 				lastSyncedName = curName;
 			}
 		}
-		if(limitField != null && maxSendField != null) {
-			limitField.updateCursorCounter();
+		if(probe.isReceiver && activeTab == TAB_TRANSFER) {
+			activeTab = TAB_LINKS;
+		}
+		if(maxSendField != null) {
 			maxSendField.updateCursorCounter();
-			int curLim = currentLimitValue();
-			if(!limitField.isFocused() && !maxSendField.isFocused()
-					&& (curLim != lastSyncedLimit || probe.maxSendPerPulse != lastSyncedMaxSend || probe.isReceiver != lastSyncedReceiver)) {
+			if(!maxSendField.isFocused()
+					&& (probe.maxSendPerPulse != lastSyncedMaxSend || probe.isReceiver != lastSyncedReceiver)) {
 				syncFieldsFromProbe();
 			}
 		}
-		if(linkTab && (mc.theWorld.getTotalWorldTime() % 20L == 0L)) {
+		if(searchField != null) {
+			searchField.updateCursorCounter();
+		}
+		if(activeTab == TAB_LINKS && !searchMode && mc.theWorld != null && (mc.theWorld.getTotalWorldTime() % 10L == 0L)) {
 			refreshNearbyPeers();
 		}
+		if(searchMode) {
+			String q = searchField != null ? searchField.getText() : "";
+			if(!q.equals(lastSearchQuery) || selectedOnly != lastSelectedOnly
+					|| (selectedOnly && probe.nbtFilters.size() != lastNbtFilterCount)) {
+				rebuildSearchResults();
+			}
+		}
+	}
+
+	private void enterSearchMode(boolean onlySelected) {
+		commitAllFields();
+		searchMode = true;
+		selectedOnly = onlySelected;
+		searchPage = 0;
+		probeContainer.setInventoryVisible(false);
+		ensureCatalogBuilt();
+		if(searchField != null) {
+			if(onlySelected) searchField.setText("");
+			searchField.setFocused(!onlySelected);
+		}
+		rebuildSearchResults();
+		playClick();
+	}
+
+	private void exitSearchMode() {
+		searchMode = false;
+		if(searchField != null) searchField.setFocused(false);
+		probeContainer.setInventoryVisible(true);
+		playClick();
+	}
+
+	private void playClick() {
+		mc.getSoundHandler().playSound(PositionedSoundRecord.func_147674_a(CLICK_SFX, 1.0F));
 	}
 
 	private void commitAllFields() {
 		commitNameInput();
-		commitLimitInput();
 		commitMaxSendInput();
 	}
 
@@ -161,26 +317,6 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 			sendControl(data);
 		}
 		lastSyncedName = val;
-	}
-
-	private void commitLimitInput() {
-		if(limitField == null) return;
-		String raw = limitField.getText().trim();
-		int val = 0;
-		if(!raw.isEmpty()) {
-			try {
-				val = Math.max(0, Math.min(65536, Integer.parseInt(raw)));
-			} catch(NumberFormatException ignored) {
-				val = currentLimitValue();
-			}
-		}
-		limitField.setText(String.valueOf(val));
-		if(val != currentLimitValue()) {
-			NBTTagCompound data = new NBTTagCompound();
-			data.setInteger("setLimitValue", val);
-			sendControl(data);
-		}
-		lastSyncedLimit = val;
 	}
 
 	private void commitMaxSendInput() {
@@ -206,7 +342,7 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 	private void sendControl(NBTTagCompound data) {
 		PacketDispatcher.wrapper.sendToServer(
 				new NBTControlPacket(data, probe.xCoord, probe.yCoord, probe.zCoord));
-		mc.getSoundHandler().playSound(PositionedSoundRecord.func_147674_a(CLICK_SFX, 1.0F));
+		playClick();
 	}
 
 	private boolean inRect(int mx, int my, int x, int y, int w, int h) {
@@ -215,8 +351,332 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 		return rx >= x && rx < x + w && ry >= y && ry < y + h;
 	}
 
+	// ==================== 全能物品搜索索引 ====================
+
+	private static boolean catalogIncludedNei = false;
+	private static java.util.Set<String> catalogSeenKeys = null;
+
+	@SuppressWarnings("unchecked")
+	private static void ensureCatalogBuilt() {
+		if(cachedCatalog == null) {
+			List<SearchEntry> list = new ArrayList<SearchEntry>(8192);
+			java.util.Set<String> seen = new java.util.HashSet<String>(8192);
+			Iterator<?> it = Item.itemRegistry.iterator();
+			while(it.hasNext()) {
+				Item item = (Item) it.next();
+				if(item == null) continue;
+				List<ItemStack> subs = new ArrayList<ItemStack>();
+				try {
+					CreativeTabs tab = item.getCreativeTab();
+					item.getSubItems(item, tab, subs);
+				} catch(Throwable ignored) {
+				}
+				// HBM 基岩矿石 getSubItems 仅返回原矿（BASE），补全全部加工品级（主产物/硫酸/溶剂/焙烧等）
+				appendBedrockOreVariants(item, subs);
+				if(subs.isEmpty()) {
+					subs.add(new ItemStack(item, 1, 0));
+				}
+				String reg = GameData.getItemRegistry().getNameForObject(item);
+				if(reg == null) reg = "";
+				int numId = Item.getIdFromItem(item);
+				for(int i = 0; i < subs.size(); i++) {
+					addCatalogStack(list, seen, subs.get(i), reg, numId);
+				}
+			}
+			cachedCatalog = list;
+			catalogSeenKeys = seen;
+			catalogIncludedNei = false;
+		}
+
+		// 若安装 NEI（含 NTM: Space 航天版多星球基岩矿等 NEI 独占子项），自动并入 ItemList.items
+		if(!catalogIncludedNei && catalogSeenKeys != null) {
+			catalogIncludedNei = appendNeiCatalogItems(cachedCatalog, catalogSeenKeys);
+		}
+	}
+
+	private static void addCatalogStack(List<SearchEntry> list, java.util.Set<String> seen, ItemStack st, String reg, int numId) {
+		if(st == null || st.getItem() == null) return;
+		int dmg = st.getItemDamage();
+		String key = numId + ":" + dmg + ":" + (st.hasTagCompound() ? st.getTagCompound().hashCode() : 0);
+		if(!seen.add(key)) return;
+
+		ItemStack copy = st.copy();
+		copy.stackSize = 1;
+		String disp;
+		try {
+			disp = copy.getDisplayName();
+			if(disp == null) disp = reg;
+		} catch(Throwable t) {
+			disp = reg;
+		}
+		String idMeta = numId + ":" + dmg;
+		String[] ores = getOreNamesFor(copy);
+		String tipText = collectTooltipTextLower(copy);
+		list.add(new SearchEntry(copy, disp, tipText, reg, idMeta, ores));
+	}
+
+	/**
+	 * 补全 HBM 及 NTM: Space（航天版）基岩矿石各加工阶段变体。
+	 *
+	 * <p>核心思路：{@code item.getSubItems()} 已经返回了全部星球/矿种的原始基岩矿（BASE），
+	 * 其 metadata 已经完整编码了星球+矿种信息；这里通过反射动态探测 {@code getGrade(int)}
+	 * 的位偏移（原版 HBM 为 4 位，NTM: Space 航天版为 8 位，如 {@code 796 = (3 << 8) | 28}），
+	 * 把每个 BASE 样板按全部 {@code BedrockOreGrade} 展开，从而兼容任意版本的 HBM 与航天版。</p>
+	 */
+	private static void appendBedrockOreVariants(Item item, List<ItemStack> subs) {
+		if(item == null) return;
+		String clsName = item.getClass().getName();
+		if(!clsName.contains("ItemBedrockOre")) return;
+		try {
+			java.lang.reflect.Method getGrade = null;
+			for(java.lang.reflect.Method m : item.getClass().getMethods()) {
+				if("getGrade".equals(m.getName()) && m.getParameterTypes().length == 1
+						&& m.getParameterTypes()[0] == int.class) {
+					getGrade = m;
+					break;
+				}
+			}
+			if(getGrade == null) return;
+			Class<?> gradeCls = getGrade.getReturnType();
+			Object[] grades = gradeCls != null ? gradeCls.getEnumConstants() : null;
+			if(grades == null || grades.length <= 1) return;
+
+			// 动态探测 grade 在 metadata 中的起始位（优先检查 4 位与 8 位，再遍历 1..12）
+			Object g0 = getGrade.invoke(item, Integer.valueOf(0));
+			int gradeShift = -1;
+			int[] probeShifts = new int[] { 4, 8, 5, 6, 7, 9, 10, 11, 12 };
+			for(int s : probeShifts) {
+				Object gs = getGrade.invoke(item, Integer.valueOf(1 << s));
+				if(gs != null && gs != g0 && gs == grades[1]) {
+					gradeShift = s;
+					break;
+				}
+			}
+			if(gradeShift < 0) {
+				for(int s : probeShifts) {
+					Object gs = getGrade.invoke(item, Integer.valueOf(1 << s));
+					if(gs != null && gs != g0) {
+						gradeShift = s;
+						break;
+					}
+				}
+			}
+			if(gradeShift < 0) return;
+
+			// 以 getSubItems 返回的全部 BASE 矿石（含航天版全部星球）为底本，展开全部加工品级
+			List<ItemStack> bases = new ArrayList<ItemStack>(subs);
+			if(bases.isEmpty()) {
+				bases.add(new ItemStack(item, 1, 0));
+			}
+			int typeMask = (1 << gradeShift) - 1;
+			for(int b = 0; b < bases.size(); b++) {
+				ItemStack base = bases.get(b);
+				if(base == null || base.getItem() != item) continue;
+				int baseTypeBits = base.getItemDamage() & typeMask;
+				for(int g = 1; g < grades.length; g++) {
+					int meta = (g << gradeShift) | baseTypeBits;
+					ItemStack variant = base.copy();
+					variant.stackSize = 1;
+					variant.setItemDamage(meta);
+					subs.add(variant);
+				}
+			}
+		} catch(Throwable ignored) {
+		}
+	}
+
+	/** 反射读取 NEI ItemList.items（零硬依赖），兼容 NTM: Space 等通过 NEI 暴露隐藏子物品的模组 */
+	private static boolean appendNeiCatalogItems(List<SearchEntry> list, java.util.Set<String> seen) {
+		try {
+			Class<?> itemListCls = Class.forName("codechicken.nei.ItemList");
+			java.lang.reflect.Field f = itemListCls.getField("items");
+			Object obj = f.get(null);
+			if(!(obj instanceof List)) return false;
+			List<?> neiItems = (List<?>) obj;
+			if(neiItems.isEmpty()) return false; // NEI 后台线程尚未加载完成，下次打开再并入
+			// 复制一份快照避免并发修改异常
+			Object[] snapshot = neiItems.toArray();
+			for(int i = 0; i < snapshot.length; i++) {
+				if(!(snapshot[i] instanceof ItemStack)) continue;
+				ItemStack st = (ItemStack) snapshot[i];
+				if(st == null || st.getItem() == null) continue;
+				String reg = GameData.getItemRegistry().getNameForObject(st.getItem());
+				if(reg == null) reg = "";
+				int numId = Item.getIdFromItem(st.getItem());
+				addCatalogStack(list, seen, st, reg, numId);
+			}
+			return true;
+		} catch(ClassNotFoundException e) {
+			return true; // 未装 NEI，不再重试
+		} catch(Throwable ignored) {
+			return false;
+		}
+	}
+
+	@SuppressWarnings("unchecked")
+	private static String collectTooltipTextLower(ItemStack stack) {
+		try {
+			Minecraft mc = Minecraft.getMinecraft();
+			if(mc == null || mc.thePlayer == null) return "";
+			List<?> lines = stack.getTooltip(mc.thePlayer, false);
+			if(lines == null || lines.size() <= 1) return "";
+			StringBuilder sb = new StringBuilder();
+			for(int i = 1; i < lines.size(); i++) {
+				Object line = lines.get(i);
+				if(line == null) continue;
+				if(sb.length() > 0) sb.append(' ');
+				sb.append(PinyinSearchHelper.stripColorLower(line.toString()));
+			}
+			return sb.toString();
+		} catch(Throwable ignored) {
+			return "";
+		}
+	}
+
+	private static String[] getOreNamesFor(ItemStack stack) {
+		try {
+			int[] ids = OreDictionary.getOreIDs(stack);
+			if(ids == null || ids.length == 0) return new String[0];
+			String[] names = new String[ids.length];
+			for(int i = 0; i < ids.length; i++) {
+				names[i] = OreDictionary.getOreName(ids[i]);
+			}
+			return names;
+		} catch(Throwable ignored) {
+			return new String[0];
+		}
+	}
+
+	private static SearchEntry entryFromStack(ItemStack stack) {
+		ItemStack copy = stack.copy();
+		copy.stackSize = 1;
+		Item item = copy.getItem();
+		String reg = item != null ? GameData.getItemRegistry().getNameForObject(item) : "";
+		if(reg == null) reg = "";
+		String disp;
+		try {
+			disp = copy.getDisplayName();
+			if(disp == null) disp = reg;
+		} catch(Throwable t) {
+			disp = reg;
+		}
+		int numId = item != null ? Item.getIdFromItem(item) : 0;
+		return new SearchEntry(copy, disp, collectTooltipTextLower(copy), reg, numId + ":" + copy.getItemDamage(), getOreNamesFor(copy));
+	}
+
+	private void rebuildSearchResults() {
+		ensureCatalogBuilt();
+		String raw = searchField != null ? searchField.getText() : "";
+		lastSearchQuery = raw;
+		lastSelectedOnly = selectedOnly;
+		lastNbtFilterCount = probe.nbtFilters.size();
+		searchResults.clear();
+
+		String q = raw.trim().toLowerCase(Locale.ROOT);
+		boolean oreOnly = false;
+		if(q.startsWith("#")) {
+			oreOnly = true;
+			q = q.substring(1).trim();
+		}
+
+		List<SearchEntry> source;
+		if(selectedOnly) {
+			source = new ArrayList<SearchEntry>(probe.nbtFilters.size());
+			for(int i = 0; i < probe.nbtFilters.size(); i++) {
+				ItemStack nf = probe.nbtFilters.get(i);
+				if(nf != null) source.add(entryFromStack(nf));
+			}
+		} else {
+			source = cachedCatalog;
+		}
+
+		if(q.isEmpty()) {
+			searchResults.addAll(source);
+		} else {
+			String[] tokens = q.split("\\s+");
+			for(int i = 0; i < source.size(); i++) {
+				SearchEntry e = source.get(i);
+				boolean allMatch = true;
+				for(int t = 0; t < tokens.length; t++) {
+					String tok = tokens[t];
+					if(tok.isEmpty()) continue;
+					if(oreOnly) {
+						if(!e.oreJoinedLower.contains(tok)) {
+							allMatch = false;
+							break;
+						}
+					} else {
+						boolean hit = e.displayLower.contains(tok)
+								|| e.tooltipLower.contains(tok)
+								|| e.regLower.contains(tok)
+								|| e.idMeta.equals(tok)
+								|| e.idMeta.startsWith(tok + ":")
+								|| e.oreJoinedLower.contains(tok)
+								|| PinyinSearchHelper.matchesPinyin(e.displaySyllables, tok)
+								|| PinyinSearchHelper.matchesPinyin(e.tooltipSyllables, tok);
+						if(!hit) {
+							allMatch = false;
+							break;
+						}
+					}
+				}
+				if(allMatch) searchResults.add(e);
+			}
+		}
+
+		int maxPage = Math.max(0, (searchResults.size() - 1) / SEARCH_PER_PAGE);
+		if(searchPage > maxPage) searchPage = maxPage;
+	}
+
+	// ==================== 键盘与鼠标事件 ====================
+
+	@Override
+	public void handleMouseInput() {
+		super.handleMouseInput();
+		int wheel = Mouse.getEventDWheel();
+		if(wheel == 0) return;
+		if(searchMode) {
+			int maxPage = Math.max(0, (searchResults.size() - 1) / SEARCH_PER_PAGE);
+			if(wheel < 0 && searchPage < maxPage) searchPage++;
+			else if(wheel > 0 && searchPage > 0) searchPage--;
+		} else if(activeTab == TAB_LINKS) {
+			int maxPage = Math.max(0, (nearbyPeers.size() - 1) / LINKS_PER_PAGE);
+			if(wheel < 0 && linkPage < maxPage) linkPage++;
+			else if(wheel > 0 && linkPage > 0) linkPage--;
+		}
+	}
+
+	public int getPanelLeft() {
+		return this.guiLeft;
+	}
+
+	public int getPanelTop() {
+		return this.guiTop;
+	}
+
 	@Override
 	protected void keyTyped(char typedChar, int keyCode) {
+		if(searchMode) {
+			if(keyCode == Keyboard.KEY_ESCAPE) {
+				exitSearchMode();
+				return;
+			}
+			if(searchField != null && searchField.isFocused()) {
+				if(keyCode == Keyboard.KEY_RETURN || keyCode == Keyboard.KEY_NUMPADENTER) {
+					searchField.setFocused(false);
+					return;
+				}
+				String before = searchField.getText();
+				searchField.textboxKeyTyped(typedChar, keyCode);
+				if(!before.equals(searchField.getText())) {
+					searchPage = 0;
+					rebuildSearchResults();
+				}
+				return;
+			}
+			super.keyTyped(typedChar, keyCode);
+			return;
+		}
 		if(nameField != null && nameField.isFocused()) {
 			if(keyCode == Keyboard.KEY_RETURN || keyCode == Keyboard.KEY_NUMPADENTER || keyCode == Keyboard.KEY_ESCAPE) {
 				commitNameInput();
@@ -226,16 +686,16 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 			nameField.textboxKeyTyped(typedChar, keyCode);
 			return;
 		}
-		if(handleNumericFieldKey(limitField, typedChar, keyCode, true)) return;
-		if(handleNumericFieldKey(maxSendField, typedChar, keyCode, false)) return;
+		if(activeTab == TAB_TRANSFER && !probe.isReceiver) {
+			if(handleNumericFieldKey(maxSendField, typedChar, keyCode)) return;
+		}
 		super.keyTyped(typedChar, keyCode);
 	}
 
-	private boolean handleNumericFieldKey(GuiTextField field, char typedChar, int keyCode, boolean isLimit) {
+	private boolean handleNumericFieldKey(GuiTextField field, char typedChar, int keyCode) {
 		if(field == null || !field.isFocused()) return false;
 		if(keyCode == Keyboard.KEY_RETURN || keyCode == Keyboard.KEY_NUMPADENTER || keyCode == Keyboard.KEY_ESCAPE) {
-			if(isLimit) commitLimitInput();
-			else commitMaxSendInput();
+			commitMaxSendInput();
 			field.setFocused(false);
 			return true;
 		}
@@ -253,79 +713,216 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 
 	@Override
 	protected void mouseClicked(int mx, int my, int btn) {
-		boolean nameWas = nameField != null && nameField.isFocused();
-		boolean limWas = limitField != null && limitField.isFocused();
-		boolean maxWas = maxSendField != null && maxSendField.isFocused();
-
-		if(nameField != null) nameField.mouseClicked(mx, my, btn);
-		if(!linkTab && limitField != null) limitField.mouseClicked(mx, my, btn);
-		if(!linkTab && !probe.isReceiver && maxSendField != null) maxSendField.mouseClicked(mx, my, btn);
-
-		if(nameWas && !nameField.isFocused()) commitNameInput();
-		if(limWas && !limitField.isFocused()) commitLimitInput();
-		if(maxWas && !maxSendField.isFocused()) commitMaxSendInput();
-
-		if((nameField != null && nameField.isFocused())
-				|| (!linkTab && limitField != null && limitField.isFocused())
-				|| (!linkTab && !probe.isReceiver && maxSendField != null && maxSendField.isFocused())) {
-			return;
-		}
-
-		// Row 1: 模式切换 (63,17,34,12) + 连接管理页按钮 (99,17,42,12) + 清空 (143,17,26,12)
-		if(inRect(mx, my, 63, 17, 34, 12)) {
+		// 右侧 3 个外挂标签耳标点击（任意状态下均可直接切换）
+		if(inRect(mx, my, SIDE_TAB_X, SIDE_TAB_LINKS_Y, SIDE_TAB_W, SIDE_TAB_H)) {
 			commitAllFields();
-			NBTTagCompound data = new NBTTagCompound();
-			data.setBoolean("toggleMode", true);
-			sendControl(data);
+			if(searchMode) exitSearchMode();
+			activeTab = TAB_LINKS;
 			refreshNearbyPeers();
+			playClick();
 			return;
 		}
-		if(inRect(mx, my, 99, 17, 42, 12)) {
+		if(inRect(mx, my, SIDE_TAB_X, SIDE_TAB_FILTER_Y, SIDE_TAB_W, SIDE_TAB_H)) {
 			commitAllFields();
-			linkTab = !linkTab;
-			if(linkTab) refreshNearbyPeers();
-			mc.getSoundHandler().playSound(PositionedSoundRecord.func_147674_a(CLICK_SFX, 1.0F));
+			if(searchMode) exitSearchMode();
+			activeTab = TAB_FILTER;
+			playClick();
 			return;
 		}
-		if(!probe.isReceiver && !probe.targets.isEmpty() && inRect(mx, my, 143, 17, 26, 12)) {
-			NBTTagCompound data = new NBTTagCompound();
-			data.setBoolean("unbind", true);
-			sendControl(data);
+		if(!probe.isReceiver && inRect(mx, my, SIDE_TAB_X, SIDE_TAB_TRANSFER_Y, SIDE_TAB_W, SIDE_TAB_H)) {
+			commitAllFields();
+			if(searchMode) exitSearchMode();
+			activeTab = TAB_TRANSFER;
+			syncFieldsFromProbe();
+			playClick();
 			return;
 		}
 
-		// ===== 连接管理子页面点击 =====
-		if(linkTab) {
-			int start = linkPage * LINKS_PER_PAGE;
-			for(int i = 0; i < LINKS_PER_PAGE && start + i < nearbyPeers.size(); i++) {
-				int ry = 50 + i * 13;
-				if(inRect(mx, my, LINK_BUTTON_X, ry, 28, 12)) {
-					TileEntityAtomicProbe peer = nearbyPeers.get(start + i).peer;
+		// ===== 全窗搜索子视图点击 =====
+		if(searchMode) {
+			if(searchField != null) {
+				searchField.mouseClicked(mx, my, btn);
+				if(searchField.isFocused()) return;
+			}
+			// 返回按钮
+			if(inRect(mx, my, 144, 17, 25, 12)) {
+				exitSearchMode();
+				return;
+			}
+			// 9×6 物品网格点击：单击即勾选/取消写入探头内部 NBT
+			int start = searchPage * SEARCH_PER_PAGE;
+			for(int i = 0; i < SEARCH_PER_PAGE && start + i < searchResults.size(); i++) {
+				int col = i % SEARCH_COLS;
+				int row = i / SEARCH_COLS;
+				int gx = SEARCH_GRID_X + col * 18;
+				int gy = SEARCH_GRID_Y + row * 18;
+				if(inRect(mx, my, gx, gy, 16, 16)) {
+					SearchEntry e = searchResults.get(start + i);
 					NBTTagCompound data = new NBTTagCompound();
-					data.setInteger("toggleLinkX", peer.xCoord);
-					data.setInteger("toggleLinkY", peer.yCoord);
-					data.setInteger("toggleLinkZ", peer.zCoord);
+					NBTTagCompound itemTag = new NBTTagCompound();
+					e.stack.writeToNBT(itemTag);
+					data.setTag("toggleNbtFilter", itemTag);
 					sendControl(data);
 					return;
 				}
 			}
-			// 翻页按钮 (y=103? 放在底部 y=102 紧凑条? 列表 50..102 占 52px，放 3 行 + 翻页更宽裕 -> 调整行高 12px 4 行 = 48px, 翻页在 y=98)
-			int maxPage = Math.max(0, (nearbyPeers.size() - 1) / LINKS_PER_PAGE);
-			if(inRect(mx, my, 7, 102, 24, 9) && linkPage > 0) {
-				linkPage--;
-				mc.getSoundHandler().playSound(PositionedSoundRecord.func_147674_a(CLICK_SFX, 1.0F));
+			// 翻页
+			int maxPage = Math.max(0, (searchResults.size() - 1) / SEARCH_PER_PAGE);
+			if(inRect(mx, my, 7, 145, 22, 11) && searchPage > 0) {
+				searchPage--;
+				playClick();
 				return;
 			}
-			if(inRect(mx, my, 145, 102, 24, 9) && linkPage < maxPage) {
+			if(inRect(mx, my, 147, 145, 22, 11) && searchPage < maxPage) {
+				searchPage++;
+				playClick();
+				return;
+			}
+			// 全选当前搜索结果
+			if(inRect(mx, my, 7, 160, 52, 13)) {
+				if(!searchResults.isEmpty()) {
+					sendBatchSearchPacket("batchAddNbtFilters");
+				}
+				return;
+			}
+			// 反选当前搜索结果
+			if(inRect(mx, my, 62, 160, 52, 13)) {
+				if(!searchResults.isEmpty()) {
+					sendBatchSearchPacket("batchToggleNbtFilters");
+				}
+				return;
+			}
+			// 仅看已选切换
+			if(inRect(mx, my, 117, 160, 52, 13)) {
+				selectedOnly = !selectedOnly;
+				searchPage = 0;
+				rebuildSearchResults();
+				playClick();
+				return;
+			}
+			return;
+		}
+
+		// ===== 标签页输入框焦点处理 =====
+		boolean nameWas = nameField != null && nameField.isFocused();
+		boolean maxWas = maxSendField != null && maxSendField.isFocused();
+
+		if(activeTab == TAB_LINKS && nameField != null) nameField.mouseClicked(mx, my, btn);
+		else if(nameField != null) nameField.setFocused(false);
+
+		if(activeTab == TAB_TRANSFER && !probe.isReceiver && maxSendField != null) maxSendField.mouseClicked(mx, my, btn);
+		else if(maxSendField != null) maxSendField.setFocused(false);
+
+		if(nameWas && !nameField.isFocused()) commitNameInput();
+		if(maxWas && !maxSendField.isFocused()) commitMaxSendInput();
+
+		if((activeTab == TAB_LINKS && nameField != null && nameField.isFocused())
+				|| (activeTab == TAB_TRANSFER && !probe.isReceiver && maxSendField != null && maxSendField.isFocused())) {
+			return;
+		}
+
+		// ===== 【连接】标签页点击（只管连接、模式、名称与优先级顺序） =====
+		if(activeTab == TAB_LINKS) {
+			if(inRect(mx, my, 63, 17, 46, 12)) {
+				commitAllFields();
+				NBTTagCompound data = new NBTTagCompound();
+				data.setBoolean("toggleMode", true);
+				sendControl(data);
+				refreshNearbyPeers();
+				return;
+			}
+			if(!probe.isReceiver && !probe.targets.isEmpty() && inRect(mx, my, 141, 17, 28, 12)) {
+				NBTTagCompound data = new NBTTagCompound();
+				data.setBoolean("unbind", true);
+				sendControl(data);
+				return;
+			}
+			int start = linkPage * LINKS_PER_PAGE;
+			int linkedTotal = getLinkedCountOnPageList();
+			for(int i = 0; i < LINKS_PER_PAGE && start + i < nearbyPeers.size(); i++) {
+				int ry = LINK_ROW_Y0 + i * LINK_ROW_H;
+				ReachablePeer entry = nearbyPeers.get(start + i);
+				boolean linked = isLinkedTo(entry);
+				if(inRect(mx, my, LINK_BTN_X, ry, 28, 11)) {
+					NBTTagCompound data = new NBTTagCompound();
+					data.setInteger("toggleLinkX", entry.x);
+					data.setInteger("toggleLinkY", entry.y);
+					data.setInteger("toggleLinkZ", entry.z);
+					sendControl(data);
+					return;
+				}
+				if(linked && linkedTotal > 1) {
+					int idx = getLinkPriorityIndex(entry);
+					if(idx > 0 && inRect(mx, my, LINK_UP_X, ry, 11, 11)) {
+						NBTTagCompound data = new NBTTagCompound();
+						data.setInteger("moveLinkX", entry.x);
+						data.setInteger("moveLinkY", entry.y);
+						data.setInteger("moveLinkZ", entry.z);
+						data.setInteger("moveDir", -1);
+						sendControl(data);
+						return;
+					}
+					if(idx >= 0 && idx < linkedTotal - 1 && inRect(mx, my, LINK_DOWN_X, ry, 11, 11)) {
+						NBTTagCompound data = new NBTTagCompound();
+						data.setInteger("moveLinkX", entry.x);
+						data.setInteger("moveLinkY", entry.y);
+						data.setInteger("moveLinkZ", entry.z);
+						data.setInteger("moveDir", 1);
+						sendControl(data);
+						return;
+					}
+				}
+				if(btn == 0 && linked && inRect(mx, my, 8, ry, LINK_UP_X - 10, 11)) {
+					if(mc.thePlayer != null && mc.theWorld != null) {
+						mc.thePlayer.addChatMessage(new ChatComponentTranslation(
+								"mnga.probe.chat.locate", entry.label, entry.x, entry.y, entry.z));
+						ProbeHighlightRenderer.highlight(
+								mc.theWorld.provider.dimensionId, entry.x, entry.y, entry.z, 3000L);
+					}
+					playClick();
+					return;
+				}
+			}
+			int maxPage = Math.max(0, (nearbyPeers.size() - 1) / LINKS_PER_PAGE);
+			if(inRect(mx, my, 7, 100, 22, 10) && linkPage > 0) {
+				linkPage--;
+				playClick();
+				return;
+			}
+			if(inRect(mx, my, 147, 100, 22, 10) && linkPage < maxPage) {
 				linkPage++;
-				mc.getSoundHandler().playSound(PositionedSoundRecord.func_147674_a(CLICK_SFX, 1.0F));
+				playClick();
 				return;
 			}
 			super.mouseClicked(mx, my, btn);
 			return;
 		}
 
-		// ===== 主设置页点击 =====
+		// ===== 【传输】标签页点击（仅发送端：调度方式、频率、单次上限） =====
+		if(activeTab == TAB_TRANSFER) {
+			if(!probe.isReceiver) {
+				if(inRect(mx, my, 62, 20, 46, 13)) {
+					sendBoolToggle("toggleRoundRobin");
+					return;
+				}
+				if(inRect(mx, my, 62, 41, 46, 13)) {
+					sendBoolToggle("cyclePoll");
+					return;
+				}
+			}
+			super.mouseClicked(mx, my, btn);
+			return;
+		}
+
+		// ===== 【过滤】标签页点击（不含状态/模式/名称区，空间宽裕） =====
+		// Row A (y=20, h=12): 规则开关（发送端第5钮=定量，接收端第5钮=上限）
+		if(inRect(mx, my, 7, 20, 30, 12))  { sendBoolToggle("toggleWhitelist"); return; }
+		if(inRect(mx, my, 39, 20, 30, 12)) { sendBoolToggle("toggleMatchMeta"); return; }
+		if(inRect(mx, my, 71, 20, 28, 12)) { sendBoolToggle("toggleMatchNbt"); return; }
+		if(inRect(mx, my, 101, 20, 30, 12)){ sendBoolToggle("toggleMatchOreDict"); return; }
+		if(inRect(mx, my, 133, 20, 36, 12)){ sendBoolToggle("toggleBatchMode"); return; }
+
+		// Row B: 9 格快捷幽灵槽
 		boolean shift = Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT);
 		for(int i = 0; i < TileEntityAtomicProbe.FILTER_SLOTS; i++) {
 			int fx = FILTER_X + i * 18;
@@ -334,7 +931,7 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 				data.setInteger("setFilterSlot", i);
 				ItemStack held = mc.thePlayer.inventory.getItemStack();
 				ItemStack cur = probe.filters[i];
-				boolean quantActive = (!probe.isReceiver && probe.batchMode);
+				boolean quantActive = probe.batchMode;
 
 				if(btn == 1) {
 					if(quantActive && !shift && cur != null && cur.stackSize > 1) {
@@ -366,27 +963,18 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 			}
 		}
 
-		if(inRect(mx, my, 7, 77, 34, 12)) {
-			NBTTagCompound data = new NBTTagCompound();
-			data.setBoolean("toggleWhitelist", true);
-			sendControl(data);
+		// Row C: 高级过滤库紧凑按钮「搜索」「查看」「清空」（无效时置灰不可点）
+		if(inRect(mx, my, 118, 80, 48, 11)) {
+			enterSearchMode(false);
 			return;
 		}
-		if(!probe.isReceiver && inRect(mx, my, 43, 77, 42, 12)) {
-			NBTTagCompound data = new NBTTagCompound();
-			data.setBoolean("toggleBatchMode", true);
-			sendControl(data);
+		if(!probe.nbtFilters.isEmpty() && inRect(mx, my, 118, 94, 23, 11)) {
+			enterSearchMode(true);
 			return;
 		}
-		if(!probe.isReceiver && inRect(mx, my, 87, 77, 44, 12)) {
+		if(!probe.nbtFilters.isEmpty() && inRect(mx, my, 143, 94, 23, 11)) {
 			NBTTagCompound data = new NBTTagCompound();
-			data.setBoolean("toggleRoundRobin", true);
-			sendControl(data);
-			return;
-		}
-		if(!probe.isReceiver && inRect(mx, my, 133, 77, 36, 12)) {
-			NBTTagCompound data = new NBTTagCompound();
-			data.setBoolean("cyclePoll", true);
+			data.setBoolean("clearNbtFilters", true);
 			sendControl(data);
 			return;
 		}
@@ -394,133 +982,351 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 		super.mouseClicked(mx, my, btn);
 	}
 
-	@Override
-	protected void drawGuiContainerBackgroundLayer(float partialTicks, int mx, int my) {
-		GL11.glColor4f(1F, 1F, 1F, 1F);
-		int x = guiLeft;
-		int y = guiTop;
-
-		Minecraft.getMinecraft().getTextureManager().bindTexture(TEX);
-		this.drawTexturedModalRect(x, y, 0, 0, xSize, ySize);
-
-		// Row 1: 模式 + 连接管理页 + 清空
-		boolean modeHover = inRect(mx, my, 63, 17, 34, 12);
-		if(probe.isReceiver) {
-			XenGuiHelper.drawHbmButton(x + 63, y + 17, 34, 12,
-					0xFF141414, 0xFF7AD8E6, 0xFF1B4B55, 0xFF3A7B88, modeHover ? 0xFF2E7E8E : 0xFF236674);
-		} else {
-			XenGuiHelper.drawHbmButton(x + 63, y + 17, 34, 12,
-					0xFF141414, 0xFFE6B46E, 0xFF5A3710, 0xFF8C5B20, modeHover ? 0xFF9C641C : 0xFF825014);
-		}
-		XenGuiHelper.drawToggleButton(x + 99, y + 17, 42, 12, linkTab, inRect(mx, my, 99, 17, 42, 12), false);
-		if(!probe.isReceiver && !probe.targets.isEmpty()) {
-			XenGuiHelper.drawSmallButton(x + 143, y + 17, 26, 12, inRect(mx, my, 143, 17, 26, 12), false);
-		}
-
-		// Row 2: 名称输入框
-		if(nameField != null) nameField.drawTextBox();
-
-		if(linkTab) {
-			// 连接管理页用底色遮盖主页面的 9 格过滤槽区域，再绘制列表暗色底框
-			drawRect(x + 6, y + 46, x + 170, y + 111, 0xFF666666);
-			drawRect(x + 7, y + 48, x + 169, y + 101, 0xFF1A2026);
-			int start = linkPage * LINKS_PER_PAGE;
-			for(int i = 0; i < LINKS_PER_PAGE && start + i < nearbyPeers.size(); i++) {
-				TileEntityAtomicProbe peer = nearbyPeers.get(start + i).peer;
-				boolean linked = isLinkedTo(peer);
-				int ry = 50 + i * 13;
-				XenGuiHelper.drawToggleButton(x + LINK_BUTTON_X, y + ry, 28, 12, linked,
-						inRect(mx, my, LINK_BUTTON_X, ry, 28, 12), false);
-			}
-			// 翻页小按钮
-			XenGuiHelper.drawSmallButton(x + 7, y + 102, 24, 9, inRect(mx, my, 7, 102, 24, 9), false);
-			XenGuiHelper.drawSmallButton(x + 145, y + 102, 24, 9, inRect(mx, my, 145, 102, 24, 9), false);
-		} else {
-			// 9 格过滤槽已直接绘制在 gui_atomic_probe.png 上（x=7..169，与下方 9 格背包严格齐平）
-			// 控制条
-			XenGuiHelper.drawToggleButton(x + 7, y + 77, 34, 12, probe.whitelist, inRect(mx, my, 7, 77, 34, 12), false);
-			if(!probe.isReceiver) {
-				XenGuiHelper.drawToggleButton(x + 43, y + 77, 42, 12, probe.batchMode, inRect(mx, my, 43, 77, 42, 12), false);
-				XenGuiHelper.drawSmallButton(x + 87, y + 77, 44, 12, inRect(mx, my, 87, 77, 44, 12), false);
-				XenGuiHelper.drawSmallButton(x + 133, y + 77, 36, 12, inRect(mx, my, 133, 77, 36, 12), false);
-			}
-			// 数值输入框
-			if(limitField != null) limitField.drawTextBox();
-			if(!probe.isReceiver && maxSendField != null) maxSendField.drawTextBox();
-		}
-		// 恢复 GL 贴图与颜色状态，避免后续绘制背包/手持物品时贴图消失
-		GL11.glEnable(GL11.GL_TEXTURE_2D);
-		GL11.glColor4f(1F, 1F, 1F, 1F);
+	private void sendBoolToggle(String key) {
+		NBTTagCompound data = new NBTTagCompound();
+		data.setBoolean(key, true);
+		sendControl(data);
 	}
 
-	private boolean isLinkedTo(TileEntityAtomicProbe peer) {
-		if(!probe.isReceiver && peer.isReceiver) {
-			return probe.isBoundTo(peer.xCoord, peer.yCoord, peer.zCoord);
+	private void sendBatchSearchPacket(String key) {
+		int cap = Math.min(searchResults.size(), TileEntityAtomicProbe.MAX_NBT_FILTERS);
+		NBTTagList list = new NBTTagList();
+		for(int i = 0; i < cap; i++) {
+			NBTTagCompound tag = new NBTTagCompound();
+			searchResults.get(i).stack.writeToNBT(tag);
+			list.appendTag(tag);
 		}
-		if(probe.isReceiver && !peer.isReceiver) {
-			return peer.isBoundTo(probe.xCoord, probe.yCoord, probe.zCoord);
+		NBTTagCompound data = new NBTTagCompound();
+		data.setTag(key, list);
+		sendControl(data);
+	}
+
+	private boolean hasAnyFilter() {
+		if(!probe.nbtFilters.isEmpty()) return true;
+		for(int i = 0; i < probe.filters.length; i++) {
+			if(probe.filters[i] != null) return true;
 		}
 		return false;
 	}
 
-	@Override
-	protected void drawGuiContainerForegroundLayer(int mx, int my) {
-		XenGuiHelper.drawCenteredFit(fontRendererObj, XenGuiHelper.tr("mnga.probe.title"), 0, 4, xSize, 11, 0xFFE6F4F8);
-		XenGuiHelper.drawCenteredFit(fontRendererObj, getStateText(), 7, 16, 54, 14, getStateColor());
+	// ==================== 背景绘制 ====================
 
-		XenGuiHelper.drawCenteredFit(fontRendererObj,
-				XenGuiHelper.tr(probe.isReceiver ? "mnga.probe.mode.recv" : "mnga.probe.mode.send"),
-				63, 17, 34, 12, 0xFFFFFFFF);
-		String tabTxt = linkTab
-				? XenGuiHelper.tr("mnga.probe.btn.back")
-				: XenGuiHelper.tr("mnga.probe.btn.links", countLinks());
-		XenGuiHelper.drawCenteredFit(fontRendererObj, tabTxt, 99, 17, 42, 12, 0xFFFFFFFF);
-		if(!probe.isReceiver && !probe.targets.isEmpty()) {
-			XenGuiHelper.drawCenteredFit(fontRendererObj, XenGuiHelper.tr("mnga.probe.btn.clear"), 143, 17, 26, 12, 0xFFFFCCCC);
+	@Override
+	protected void drawGuiContainerBackgroundLayer(float partialTicks, int mx, int my) {
+		GL11.glEnable(GL11.GL_TEXTURE_2D);
+		GL11.glColor4f(1F, 1F, 1F, 1F);
+		int x = guiLeft;
+		int y = guiTop;
+
+		// 先绘制主面板底图（严格保持纯白 glColor4f，绝不被 drawRect 染色）
+		Minecraft.getMinecraft().getTextureManager().bindTexture(TEX);
+		this.drawTexturedModalRect(x, y, 0, 0, PANEL_W, ySize);
+
+		// 再绘制右侧 HBM 金属风外挂耳标：连接 / 过滤（发送端额外显示 传输）
+		drawSideTab(x, y + SIDE_TAB_LINKS_Y, SIDE_TAB_W, SIDE_TAB_H,
+				activeTab == TAB_LINKS && !searchMode, inRect(mx, my, SIDE_TAB_X, SIDE_TAB_LINKS_Y, SIDE_TAB_W, SIDE_TAB_H));
+		drawSideTab(x, y + SIDE_TAB_FILTER_Y, SIDE_TAB_W, SIDE_TAB_H,
+				activeTab == TAB_FILTER || searchMode, inRect(mx, my, SIDE_TAB_X, SIDE_TAB_FILTER_Y, SIDE_TAB_W, SIDE_TAB_H));
+		if(!probe.isReceiver) {
+			drawSideTab(x, y + SIDE_TAB_TRANSFER_Y, SIDE_TAB_W, SIDE_TAB_H,
+					activeTab == TAB_TRANSFER && !searchMode, inRect(mx, my, SIDE_TAB_X, SIDE_TAB_TRANSFER_Y, SIDE_TAB_W, SIDE_TAB_H));
 		}
 
-		fontRendererObj.drawString(XenGuiHelper.tr("mnga.probe.label.name"), 7, 35, 0x222222);
+		// ===== 搜索全窗子视图背景 =====
+		if(searchMode) {
+			drawRect(x + 4, y + 15, x + 172, y + 192, 0xFF666666);
+			if(searchField != null) searchField.drawTextBox();
+			drawProbeButton(x + 144, y + 17, 25, 12, inRect(mx, my, 144, 17, 25, 12), false);
 
-		if(linkTab) {
-			if(nearbyPeers.isEmpty()) {
-				String emptyMsg = XenGuiHelper.tr(probe.isReceiver ? "mnga.probe.links.none_send" : "mnga.probe.links.none_recv");
-				XenGuiHelper.drawCenteredFit(fontRendererObj, emptyMsg, 7, 66, 162, 12, 0xFF9AA4AE);
-			} else {
-				int start = linkPage * LINKS_PER_PAGE;
-				for(int i = 0; i < LINKS_PER_PAGE && start + i < nearbyPeers.size(); i++) {
-					ReachablePeer entry = nearbyPeers.get(start + i);
-					TileEntityAtomicProbe peer = entry.peer;
-					boolean linked = isLinkedTo(peer);
-					int ry = 50 + i * 13;
-					int color = !entry.reachable ? 0xFFFF8866 : (linked ? 0xFF66EE88 : 0xFFDCE4EC);
-					String label = peer.getDisplayLabel();
-					int labelWidth = LINK_METRICS_X - LINK_LABEL_X - 3;
-					if(fontRendererObj.getStringWidth(label) > labelWidth) {
-						String ellipsis = "...";
-						label = fontRendererObj.trimStringToWidth(label, labelWidth - fontRendererObj.getStringWidth(ellipsis)) + ellipsis;
+			// 9×6 物品槽背景与选中框
+			drawRect(x + 6, y + 31, x + 170, y + 142, 0xFF1A2026);
+			int start = searchPage * SEARCH_PER_PAGE;
+			for(int row = 0; row < SEARCH_ROWS; row++) {
+				for(int col = 0; col < SEARCH_COLS; col++) {
+					int idx = row * SEARCH_COLS + col;
+					int gx = x + SEARCH_GRID_X + col * 18;
+					int gy = y + SEARCH_GRID_Y + row * 18;
+					boolean hover = inRect(mx, my, SEARCH_GRID_X + col * 18, SEARCH_GRID_Y + row * 18, 16, 16);
+					boolean hasItem = (start + idx < searchResults.size());
+					boolean selected = hasItem && probe.containsNbtFilter(searchResults.get(start + idx).stack);
+					int bg = selected ? 0xFF1E4C3E : (hover ? 0xFF34424E : 0xFF262E36);
+					drawRect(gx, gy, gx + 16, gy + 16, bg);
+					if(selected) {
+						drawHollowRect(gx, gy, 16, 16, 0xFF5CE6A0);
+					} else if(hover && hasItem) {
+						drawHollowRect(gx, gy, 16, 16, 0xFF8CC8E6);
 					}
-					fontRendererObj.drawString(label, LINK_LABEL_X, ry + 2, color);
-					String metrics = Math.round(entry.distance) + "m " + XenGuiHelper.tr("mnga.probe.links.hops",
-							entry.reachable ? Integer.toString(entry.relayCount) : "—");
-					XenGuiHelper.drawCenteredFit(fontRendererObj, metrics, LINK_METRICS_X, ry,
-							LINK_BUTTON_X - LINK_METRICS_X - 2, 12, color);
-					XenGuiHelper.drawCenteredFit(fontRendererObj,
-							XenGuiHelper.tr(linked ? "mnga.probe.btn.linked" : "mnga.probe.btn.link"),
-							LINK_BUTTON_X, ry, 28, 12, 0xFFFFFFFF);
 				}
 			}
+
+			int maxPage = Math.max(0, (searchResults.size() - 1) / SEARCH_PER_PAGE);
+			boolean prevDis = searchPage <= 0;
+			boolean nextDis = searchPage >= maxPage;
+			boolean emptyRes = searchResults.isEmpty();
+			drawProbeButton(x + 7, y + 145, 22, 11, !prevDis && inRect(mx, my, 7, 145, 22, 11), prevDis);
+			drawProbeButton(x + 147, y + 145, 22, 11, !nextDis && inRect(mx, my, 147, 145, 22, 11), nextDis);
+
+			drawProbeButton(x + 7, y + 160, 52, 13, !emptyRes && inRect(mx, my, 7, 160, 52, 13), emptyRes);
+			drawProbeButton(x + 62, y + 160, 52, 13, !emptyRes && inRect(mx, my, 62, 160, 52, 13), emptyRes);
+			XenGuiHelper.drawToggleButton(x + 117, y + 160, 52, 13, selectedOnly, inRect(mx, my, 117, 160, 52, 13), false);
+
+			GL11.glEnable(GL11.GL_TEXTURE_2D);
+			GL11.glColor4f(1F, 1F, 1F, 1F);
+			return;
+		}
+
+		// ===== 【连接】标签页背景（只管连接、模式、名称与优先级，4 行大列表） =====
+		if(activeTab == TAB_LINKS) {
+			boolean modeHover = inRect(mx, my, 63, 17, 46, 12);
+			if(probe.isReceiver) {
+				XenGuiHelper.drawHbmButton(x + 63, y + 17, 46, 12,
+						0xFF141414, 0xFFA67846, 0xFF341E08, 0xFF543212, modeHover ? 0xFF623B14 : 0xFF4F2F10);
+			} else {
+				XenGuiHelper.drawHbmButton(x + 63, y + 17, 46, 12,
+						0xFF141414, 0xFFE6B46E, 0xFF5A3710, 0xFF8C5B20, modeHover ? 0xFF9C641C : 0xFF825014);
+			}
+			boolean clearDis = probe.isReceiver || probe.targets.isEmpty();
+			drawProbeButton(x + 141, y + 17, 28, 12, !clearDis && inRect(mx, my, 141, 17, 28, 12), clearDis);
+			if(nameField != null) nameField.drawTextBox();
+
+			drawRect(x + 6, y + 46, x + 170, y + 111, 0xFF666666);
+			drawRect(x + 7, y + 47, x + 169, y + 98, 0xFF1A2026);
+
+			int start = linkPage * LINKS_PER_PAGE;
+			int linkedTotal = getLinkedCountOnPageList();
+			for(int i = 0; i < LINKS_PER_PAGE && start + i < nearbyPeers.size(); i++) {
+				ReachablePeer entry = nearbyPeers.get(start + i);
+				boolean linked = isLinkedTo(entry);
+				int ry = LINK_ROW_Y0 + i * LINK_ROW_H;
+				if(linked && linkedTotal > 1) {
+					int pIdx = getLinkPriorityIndex(entry);
+					boolean upDis = pIdx <= 0;
+					boolean dnDis = pIdx < 0 || pIdx >= linkedTotal - 1;
+					drawProbeButton(x + LINK_UP_X, y + ry, 11, 11, !upDis && inRect(mx, my, LINK_UP_X, ry, 11, 11), upDis);
+					drawProbeButton(x + LINK_DOWN_X, y + ry, 11, 11, !dnDis && inRect(mx, my, LINK_DOWN_X, ry, 11, 11), dnDis);
+				}
+				XenGuiHelper.drawToggleButton(x + LINK_BTN_X, y + ry, 28, 11, linked, inRect(mx, my, LINK_BTN_X, ry, 28, 11), false);
+			}
+
 			int maxPage = Math.max(0, (nearbyPeers.size() - 1) / LINKS_PER_PAGE);
-			XenGuiHelper.drawCenteredFit(fontRendererObj, "<", 7, 102, 24, 9, 0xFFE8EEF2);
-			XenGuiHelper.drawCenteredFit(fontRendererObj, (linkPage + 1) + "/" + (maxPage + 1), 35, 102, 106, 9, 0xFF222222);
-			XenGuiHelper.drawCenteredFit(fontRendererObj, ">", 145, 102, 24, 9, 0xFFE8EEF2);
+			boolean prevDis = linkPage <= 0;
+			boolean nextDis = linkPage >= maxPage;
+			drawProbeButton(x + 7, y + 100, 22, 10, !prevDis && inRect(mx, my, 7, 100, 22, 10), prevDis);
+			drawProbeButton(x + 147, y + 100, 22, 10, !nextDis && inRect(mx, my, 147, 100, 22, 10), nextDis);
+		} else if(activeTab == TAB_FILTER) {
+			// ===== 【过滤】标签页背景 =====
+			drawRect(x + 5, y + 15, x + 171, y + 54, 0xFF666666);
+
+			XenGuiHelper.drawToggleButton(x + 7, y + 20, 30, 12, probe.whitelist, inRect(mx, my, 7, 20, 30, 12), false);
+			XenGuiHelper.drawToggleButton(x + 39, y + 20, 30, 12, probe.matchMeta, inRect(mx, my, 39, 20, 30, 12), false);
+			XenGuiHelper.drawToggleButton(x + 71, y + 20, 28, 12, probe.matchNbt, inRect(mx, my, 71, 20, 28, 12), false);
+			XenGuiHelper.drawToggleButton(x + 101, y + 20, 30, 12, probe.matchOreDict, inRect(mx, my, 101, 20, 30, 12), false);
+			XenGuiHelper.drawToggleButton(x + 133, y + 20, 36, 12, probe.batchMode, inRect(mx, my, 133, 20, 36, 12), false);
+
+			// 高级过滤库暗色卡片 + 紧凑三按钮：无规则时「查看」「清空」置灰占位
+			drawRect(x + 7, y + 77, x + 169, y + 109, 0xFF1A2026);
+			boolean searchHover = inRect(mx, my, 118, 80, 48, 11);
+			XenGuiHelper.drawHbmButton(x + 118, y + 80, 48, 11,
+					0xFF141414, 0xFF7AD8E6, 0xFF1B4B55, 0xFF3A7B88, searchHover ? 0xFF2E7E8E : 0xFF236674);
+			boolean libEmpty = probe.nbtFilters.isEmpty();
+			drawProbeButton(x + 118, y + 94, 23, 11, !libEmpty && inRect(mx, my, 118, 94, 23, 11), libEmpty);
+			drawProbeButton(x + 143, y + 94, 23, 11, !libEmpty && inRect(mx, my, 143, 94, 23, 11), libEmpty);
 		} else {
-			String filterTitle = XenGuiHelper.tr((!probe.isReceiver && probe.batchMode)
-					? "mnga.probe.label.batch_samples" : "mnga.probe.label.filter_samples");
-			fontRendererObj.drawString(filterTitle, 7, 47, 0x222222);
+			// ===== 【传输】标签页背景（仅发送端，所有控件统一 46×13） =====
+			drawRect(x + 5, y + 15, x + 171, y + 111, 0xFF666666);
+			drawProbeButton(x + 62, y + 20, 46, 13, inRect(mx, my, 62, 20, 46, 13), false);
+			drawProbeButton(x + 62, y + 41, 46, 13, inRect(mx, my, 62, 41, 46, 13), false);
+			if(maxSendField != null) maxSendField.drawTextBox();
+		}
+
+		GL11.glEnable(GL11.GL_TEXTURE_2D);
+		GL11.glColor4f(1F, 1F, 1F, 1F);
+	}
+
+	/** 探头标准金属灰按钮：disabled=true 时绘制柔和深灰置灰态（绝不使用超频红色）。 */
+	private static void drawProbeButton(int x, int y, int w, int h, boolean hover, boolean disabled) {
+		if(disabled) {
+			XenGuiHelper.drawHbmButton(x, y, w, h, 0xFF222222, 0xFF565656, 0xFF343434, 0xFF444444, 0xFF4A4A4A);
+		} else {
+			XenGuiHelper.drawSmallButton(x, y, w, h, hover, false);
+		}
+	}
+
+	/**
+	 * 绘制与主面板右边缘像素级无缝衔接的 HBM 金属风耳标：
+	 * - 未选中：从 x+176（主面板右黑框外侧）起画，完全不破坏主面板自身边框；
+	 * - 选中：从 x+174 覆盖主面板右边框，顶底外框与高光/阴影平滑衔接，零缺口。
+	 */
+	private void drawSideTab(int panelX, int sy, int w, int h, boolean selected, boolean hover) {
+		int border = 0xFF141414;
+		int fill = selected ? 0xFF666666 : (hover ? 0xFF565656 : 0xFF4A4A4A);
+		int hi = selected ? 0xFF8C8C8C : 0xFF6A6A6A;
+		int sh = 0xFF343434;
+		int right = panelX + SIDE_TAB_X + w;
+		int left = selected ? (panelX + 174) : (panelX + 176);
+
+		// 外框（上、下、右）
+		drawRect(selected ? panelX + 175 : left, sy, right, sy + 1, border);
+		drawRect(selected ? panelX + 175 : left, sy + h - 1, right, sy + h, border);
+		drawRect(right - 1, sy, right, sy + h, border);
+		// 主体底色
+		drawRect(left, sy + 1, right - 1, sy + h - 1, fill);
+		// 内部金属倒角高光与阴影（底部暗灰延伸至 left，使左下角与面板内边框完全对齐）
+		drawRect(selected ? panelX + 175 : left, sy + 1, right - 1, sy + 2, hi);
+		drawRect(left, sy + h - 2, right - 1, sy + h - 1, sh);
+		drawRect(right - 2, sy + 1, right - 1, sy + h - 1, sh);
+		if(selected) {
+			drawRect(right - 3, sy + 3, right - 2, sy + h - 3, 0xFF5CD8F0);
+		}
+	}
+
+	private void drawHollowRect(int x, int y, int w, int h, int color) {
+		drawRect(x, y, x + w, y + 1, color);
+		drawRect(x, y + h - 1, x + w, y + h, color);
+		drawRect(x, y, x + 1, y + h, color);
+		drawRect(x + w - 1, y, x + w, y + h, color);
+	}
+
+	private boolean isLinkedTo(ReachablePeer entry) {
+		if(entry.remoteUnloaded) return true;
+		if(!probe.isReceiver && entry.peer != null && entry.peer.isReceiver) {
+			return probe.isBoundTo(entry.x, entry.y, entry.z);
+		}
+		if(probe.isReceiver && entry.peer != null && !entry.peer.isReceiver) {
+			return entry.peer.isBoundTo(probe.xCoord, probe.yCoord, probe.zCoord);
+		}
+		return false;
+	}
+
+	// ==================== 前景文字与物品图标绘制 ====================
+
+	@Override
+	protected void drawGuiContainerForegroundLayer(int mx, int my) {
+		// 右侧耳标文字（接收端不显示传输标签）
+		XenGuiHelper.drawCenteredFit(fontRendererObj, XenGuiHelper.tr("mnga.probe.tab.links"),
+				SIDE_TAB_X, SIDE_TAB_LINKS_Y, SIDE_TAB_W - 2, SIDE_TAB_H,
+				(activeTab == TAB_LINKS && !searchMode) ? 0xFFFFFFFF : 0xFFC0C8D0);
+		XenGuiHelper.drawCenteredFit(fontRendererObj, XenGuiHelper.tr("mnga.probe.tab.filter"),
+				SIDE_TAB_X, SIDE_TAB_FILTER_Y, SIDE_TAB_W - 2, SIDE_TAB_H,
+				(activeTab == TAB_FILTER || searchMode) ? 0xFFFFFFFF : 0xFFC0C8D0);
+		if(!probe.isReceiver) {
+			XenGuiHelper.drawCenteredFit(fontRendererObj, XenGuiHelper.tr("mnga.probe.tab.transfer"),
+					SIDE_TAB_X, SIDE_TAB_TRANSFER_Y, SIDE_TAB_W - 2, SIDE_TAB_H,
+					(activeTab == TAB_TRANSFER && !searchMode) ? 0xFFFFFFFF : 0xFFC0C8D0);
+		}
+
+		XenGuiHelper.drawCenteredFit(fontRendererObj, XenGuiHelper.tr("mnga.probe.title"), 0, 4, PANEL_W, 11, 0xFFE6F4F8);
+
+		// ===== 全窗搜索子视图前景 =====
+		if(searchMode) {
+			fontRendererObj.drawString(XenGuiHelper.tr("mnga.probe.search.label"), 7, 19, 0x222222);
+			XenGuiHelper.drawCenteredFit(fontRendererObj, XenGuiHelper.tr("mnga.probe.search.back"), 144, 17, 25, 12, 0xFFE8EEF2);
 
 			RenderHelper.enableGUIStandardItemLighting();
 			GL11.glEnable(GL12.GL_RESCALE_NORMAL);
-			boolean quantActive = (!probe.isReceiver && probe.batchMode);
+			int start = searchPage * SEARCH_PER_PAGE;
+			for(int i = 0; i < SEARCH_PER_PAGE && start + i < searchResults.size(); i++) {
+				int col = i % SEARCH_COLS;
+				int row = i / SEARCH_COLS;
+				int gx = SEARCH_GRID_X + col * 18;
+				int gy = SEARCH_GRID_Y + row * 18;
+				ItemStack st = searchResults.get(start + i).stack;
+				itemRender.renderItemAndEffectIntoGUI(fontRendererObj, mc.getTextureManager(), st, gx, gy);
+			}
+			RenderHelper.disableStandardItemLighting();
+			GL11.glDisable(GL11.GL_LIGHTING);
+
+			int maxPage = Math.max(0, (searchResults.size() - 1) / SEARCH_PER_PAGE);
+			boolean prevDis = searchPage <= 0;
+			boolean nextDis = searchPage >= maxPage;
+			boolean emptyRes = searchResults.isEmpty();
+			XenGuiHelper.drawCenteredFit(fontRendererObj, "<", 7, 145, 22, 11, prevDis ? 0xFF707880 : 0xFFE8EEF2);
+			String pageInfo = (searchPage + 1) + "/" + (maxPage + 1) + " (" + searchResults.size() + " | " + probe.nbtFilters.size() + ")";
+			XenGuiHelper.drawCenteredFit(fontRendererObj, pageInfo, 31, 145, 114, 11, 0xFF1F1F1F);
+			XenGuiHelper.drawCenteredFit(fontRendererObj, ">", 147, 145, 22, 11, nextDis ? 0xFF707880 : 0xFFE8EEF2);
+
+			XenGuiHelper.drawCenteredFit(fontRendererObj, XenGuiHelper.tr("mnga.probe.search.select_all"), 7, 160, 52, 13, emptyRes ? 0xFF707880 : 0xFFE8EEF2);
+			XenGuiHelper.drawCenteredFit(fontRendererObj, XenGuiHelper.tr("mnga.probe.search.invert"), 62, 160, 52, 13, emptyRes ? 0xFF707880 : 0xFFE8EEF2);
+			XenGuiHelper.drawCenteredFit(fontRendererObj, XenGuiHelper.tr("mnga.probe.search.selected_only"), 117, 160, 52, 13, 0xFFFFFFFF);
+			XenGuiHelper.drawCenteredFit(fontRendererObj, XenGuiHelper.tr("mnga.probe.search.hint"), 6, 177, 164, 11, 0xFF282828);
+
+			restoreGlForItems();
+			return;
+		}
+
+		// ===== 【连接】标签页前景 =====
+		if(activeTab == TAB_LINKS) {
+			XenGuiHelper.drawCenteredFit(fontRendererObj, getStateText(), 7, 16, 54, 14, getStateColor());
+			XenGuiHelper.drawCenteredFit(fontRendererObj,
+					XenGuiHelper.tr(probe.isReceiver ? "mnga.probe.mode.recv" : "mnga.probe.mode.send"),
+					63, 17, 46, 12, 0xFFFFFFFF);
+			boolean clearDis = probe.isReceiver || probe.targets.isEmpty();
+			XenGuiHelper.drawCenteredFit(fontRendererObj, XenGuiHelper.tr("mnga.probe.btn.clear"),
+					141, 17, 28, 12, clearDis ? 0xFF707880 : 0xFFE8EEF2);
+			fontRendererObj.drawString(XenGuiHelper.tr("mnga.probe.label.name"), 7, 35, 0x222222);
+
+			if(nearbyPeers.isEmpty()) {
+				String emptyMsg = XenGuiHelper.tr(probe.isReceiver ? "mnga.probe.links.none_send" : "mnga.probe.links.none_recv");
+				XenGuiHelper.drawCenteredFit(fontRendererObj, emptyMsg, 7, 67, 162, 12, 0xFF9AA4AE);
+			} else {
+				int start = linkPage * LINKS_PER_PAGE;
+				int linkedTotal = getLinkedCountOnPageList();
+				for(int i = 0; i < LINKS_PER_PAGE && start + i < nearbyPeers.size(); i++) {
+					ReachablePeer entry = nearbyPeers.get(start + i);
+					boolean linked = isLinkedTo(entry);
+					int ry = LINK_ROW_Y0 + i * LINK_ROW_H;
+					int color = !entry.reachable ? 0xFFFF8866 : (entry.remoteUnloaded ? 0xFF88D4FF : (linked ? 0xFF66EE88 : 0xFFDCE4EC));
+
+					int pIdx = linked ? getLinkPriorityIndex(entry) : -1;
+					String prefix = (linked && pIdx >= 0) ? ("#" + (pIdx + 1) + " ") : "";
+					String label = prefix + entry.label;
+					int labelWidth = LINK_METRICS_X - LINK_LABEL_X - 2;
+					if(fontRendererObj.getStringWidth(label) > labelWidth) {
+						String ellipsis = "...";
+						label = fontRendererObj.trimStringToWidth(label, Math.max(8, labelWidth - fontRendererObj.getStringWidth(ellipsis))) + ellipsis;
+					}
+					fontRendererObj.drawString(label, LINK_LABEL_X, ry + 2, color);
+
+					String metrics = Math.round(entry.distance) + "m" + (entry.remoteUnloaded ? "·?" : (entry.reachable ? ("·" + entry.relayCount) : "×"));
+					XenGuiHelper.drawCenteredFit(fontRendererObj, metrics, LINK_METRICS_X, ry, LINK_UP_X - LINK_METRICS_X - 2, 11, color);
+
+					if(linked && linkedTotal > 1) {
+						boolean upDis = pIdx <= 0;
+						boolean dnDis = pIdx < 0 || pIdx >= linkedTotal - 1;
+						XenGuiHelper.drawCenteredFit(fontRendererObj, "▲", LINK_UP_X, ry, 11, 11, upDis ? 0xFF707880 : 0xFFE8EEF2);
+						XenGuiHelper.drawCenteredFit(fontRendererObj, "▼", LINK_DOWN_X, ry, 11, 11, dnDis ? 0xFF707880 : 0xFFE8EEF2);
+					}
+					XenGuiHelper.drawCenteredFit(fontRendererObj,
+							XenGuiHelper.tr(linked ? "mnga.probe.btn.linked" : "mnga.probe.btn.link"),
+							LINK_BTN_X, ry, 28, 11, 0xFFFFFFFF);
+				}
+			}
+
+			int maxPage = Math.max(0, (nearbyPeers.size() - 1) / LINKS_PER_PAGE);
+			boolean prevDis = linkPage <= 0;
+			boolean nextDis = linkPage >= maxPage;
+			XenGuiHelper.drawCenteredFit(fontRendererObj, "<", 7, 100, 22, 10, prevDis ? 0xFF707880 : 0xFFE8EEF2);
+			XenGuiHelper.drawCenteredFit(fontRendererObj, (linkPage + 1) + "/" + (maxPage + 1), 32, 100, 112, 10, 0xFF222222);
+			XenGuiHelper.drawCenteredFit(fontRendererObj, ">", 147, 100, 22, 10, nextDis ? 0xFF707880 : 0xFFE8EEF2);
+		} else if(activeTab == TAB_FILTER) {
+			// ===== 【过滤】标签页前景 =====
+			XenGuiHelper.drawCenteredFit(fontRendererObj, XenGuiHelper.tr(probe.whitelist ? "mnga.probe.btn.whitelist" : "mnga.probe.btn.blacklist"), 7, 20, 30, 12, 0xFFFFFFFF);
+			XenGuiHelper.drawCenteredFit(fontRendererObj, "Meta", 39, 20, 30, 12, 0xFFFFFFFF);
+			XenGuiHelper.drawCenteredFit(fontRendererObj, "NBT", 71, 20, 28, 12, 0xFFFFFFFF);
+			XenGuiHelper.drawCenteredFit(fontRendererObj, XenGuiHelper.tr("mnga.probe.btn.oredict"), 101, 20, 30, 12, 0xFFFFFFFF);
+			String quantKey = probe.isReceiver
+					? (probe.batchMode ? "mnga.probe.btn.cap_on" : "mnga.probe.btn.cap_off")
+					: (probe.batchMode ? "mnga.probe.btn.batch_on" : "mnga.probe.btn.batch_off");
+			XenGuiHelper.drawCenteredFit(fontRendererObj, XenGuiHelper.tr(quantKey), 133, 20, 36, 12, 0xFFFFFFFF);
+
+			String filterTitleKey = probe.batchMode
+					? (probe.isReceiver ? "mnga.probe.label.cap_samples" : "mnga.probe.label.batch_samples")
+					: "mnga.probe.label.filter_samples";
+			fontRendererObj.drawString(XenGuiHelper.tr(filterTitleKey), 7, 43, 0x222222);
+
+			RenderHelper.enableGUIStandardItemLighting();
+			GL11.glEnable(GL12.GL_RESCALE_NORMAL);
+			boolean quantActive = probe.batchMode;
 			for(int i = 0; i < TileEntityAtomicProbe.FILTER_SLOTS; i++) {
 				ItemStack sample = probe.filters[i];
 				if(sample != null) {
@@ -532,85 +1338,215 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 					}
 				}
 			}
+
+			int previewCount = Math.min(4, probe.nbtFilters.size());
+			for(int i = 0; i < previewCount; i++) {
+				ItemStack nf = probe.nbtFilters.get(i);
+				if(nf != null) {
+					itemRender.renderItemAndEffectIntoGUI(fontRendererObj, mc.getTextureManager(), nf, 11 + i * 18, 91);
+				}
+			}
 			RenderHelper.disableStandardItemLighting();
 			GL11.glDisable(GL11.GL_LIGHTING);
 
-			XenGuiHelper.drawCenteredFit(fontRendererObj,
-					XenGuiHelper.tr(probe.whitelist ? "mnga.probe.btn.whitelist" : "mnga.probe.btn.blacklist"),
-					7, 77, 34, 12, 0xFFFFFFFF);
-			if(!probe.isReceiver) {
-				XenGuiHelper.drawCenteredFit(fontRendererObj,
-						XenGuiHelper.tr(probe.batchMode ? "mnga.probe.btn.batch_on" : "mnga.probe.btn.batch_off"),
-						43, 77, 42, 12, 0xFFFFFFFF);
-				XenGuiHelper.drawCenteredFit(fontRendererObj,
-						XenGuiHelper.tr(probe.roundRobin ? "mnga.probe.btn.rr" : "mnga.probe.btn.priority"),
-						87, 77, 44, 12, 0xFFE8EEF2);
-				XenGuiHelper.drawCenteredFit(fontRendererObj, probe.pollInterval + "t", 133, 77, 36, 12, 0xFFE8EEF2);
-				fontRendererObj.drawString(XenGuiHelper.tr("mnga.probe.label.threshold"), 7, 95, 0x222222);
-				fontRendererObj.drawString(XenGuiHelper.tr("mnga.probe.label.max_send"), 84, 95, 0x222222);
-			} else {
-				fontRendererObj.drawString(XenGuiHelper.tr("mnga.probe.label.recv_limit"), 7, 95, 0x222222);
+			String libTxt = XenGuiHelper.tr("mnga.probe.filter.nbt_count", probe.nbtFilters.size(), TileEntityAtomicProbe.MAX_NBT_FILTERS);
+			fontRendererObj.drawString(libTxt, 11, 81, 0xFFDCE4EC);
+			if(probe.nbtFilters.size() > 4) {
+				fontRendererObj.drawString("+" + (probe.nbtFilters.size() - 4), 84, 95, 0xFF8CC8E6);
 			}
+			boolean libEmpty = probe.nbtFilters.isEmpty();
+			XenGuiHelper.drawCenteredFit(fontRendererObj, XenGuiHelper.tr("mnga.probe.filter.search_btn"), 118, 80, 48, 11, 0xFFFFFFFF);
+			XenGuiHelper.drawCenteredFit(fontRendererObj, XenGuiHelper.tr("mnga.probe.filter.view_btn"), 118, 94, 23, 11, libEmpty ? 0xFF707880 : 0xFFE8EEF2);
+			XenGuiHelper.drawCenteredFit(fontRendererObj, XenGuiHelper.tr("mnga.probe.btn.clear"), 143, 94, 23, 11, libEmpty ? 0xFF707880 : 0xFFE8EEF2);
+		} else {
+			// ===== 【传输】标签页前景（仅发送端，所有控件统一 46×13） =====
+			fontRendererObj.drawString(XenGuiHelper.tr("mnga.probe.transfer.sched"), 9, 23, 0x222222);
+			XenGuiHelper.drawCenteredFit(fontRendererObj,
+					XenGuiHelper.tr(probe.roundRobin ? "mnga.probe.btn.rr" : "mnga.probe.btn.priority"),
+					62, 20, 46, 13, 0xFFE8EEF2);
+
+			fontRendererObj.drawString(XenGuiHelper.tr("mnga.probe.transfer.poll"), 9, 44, 0x222222);
+			XenGuiHelper.drawCenteredFit(fontRendererObj, probe.pollInterval + "t", 62, 41, 46, 13, 0xFFE8EEF2);
+
+			fontRendererObj.drawString(XenGuiHelper.tr("mnga.probe.transfer.max_send"), 9, 65, 0x222222);
+			fontRendererObj.drawString("1~256", 113, 65, 0xFF282828);
 		}
-		// 恢复标准 GUI 物品光照与贴图状态，确保鼠标抓取物品正常渲染
+
+		restoreGlForItems();
+	}
+
+	private void restoreGlForItems() {
 		GL11.glEnable(GL11.GL_TEXTURE_2D);
 		GL11.glColor4f(1F, 1F, 1F, 1F);
 		RenderHelper.enableGUIStandardItemLighting();
 	}
 
-	private int countLinks() {
-		if(!probe.isReceiver) return probe.targets.size();
-		int c = 0;
-		for(ReachablePeer entry : nearbyPeers) {
-			if(entry.peer.isBoundTo(probe.xCoord, probe.yCoord, probe.zCoord)) c++;
-		}
-		return c;
-	}
+	// ==================== 悬停提示（含完整物品属性） ====================
 
 	@Override
 	public void drawScreen(int mx, int my, float partialTicks) {
 		super.drawScreen(mx, my, partialTicks);
 		List<String> tip = new ArrayList<String>();
-		if(inRect(mx, my, 99, 17, 42, 12)) {
-			tip.add(XenGuiHelper.tr("mnga.probe.tip.links.1"));
-			tip.add(XenGuiHelper.tr("mnga.probe.tip.links.2"));
-		} else if(!linkTab && !probe.isReceiver && inRect(mx, my, 34, 93, 44, 12)) {
-			tip.add(XenGuiHelper.tr("mnga.probe.tip.threshold.1"));
-			tip.add(XenGuiHelper.tr("mnga.probe.tip.threshold.2"));
-		} else if(!linkTab && !probe.isReceiver && inRect(mx, my, 111, 93, 58, 12)) {
-			tip.add(XenGuiHelper.tr("mnga.probe.tip.max_send.1"));
-			tip.add(XenGuiHelper.tr("mnga.probe.tip.max_send.2"));
-		} else if(!linkTab && probe.isReceiver && inRect(mx, my, 111, 93, 58, 12)) {
-			tip.add(XenGuiHelper.tr("mnga.probe.tip.recv_limit.1"));
-			tip.add(XenGuiHelper.tr("mnga.probe.tip.recv_limit.2"));
-		} else if(!linkTab && !probe.isReceiver && inRect(mx, my, 133, 77, 36, 12)) {
-			tip.add(XenGuiHelper.tr("mnga.probe.tip.poll"));
-		} else if(linkTab) {
-			int start = linkPage * LINKS_PER_PAGE;
-			for(int i = 0; i < LINKS_PER_PAGE && start + i < nearbyPeers.size(); i++) {
-				if(inRect(mx, my, 7, 50 + i * 13, 162, 12)) {
-					ReachablePeer entry = nearbyPeers.get(start + i);
-					TileEntityAtomicProbe peer = entry.peer;
-					tip.add(peer.getDisplayLabel());
-					if(peer.probeName != null && !peer.probeName.trim().isEmpty()) {
-						tip.add("(" + peer.xCoord + ", " + peer.yCoord + ", " + peer.zCoord + ")");
-					}
-					if(!entry.reachable) tip.add(XenGuiHelper.tr("mnga.probe.links.no_route"));
+
+		if(inRect(mx, my, SIDE_TAB_X, SIDE_TAB_LINKS_Y, SIDE_TAB_W, SIDE_TAB_H)) {
+			tip.add(XenGuiHelper.tr("mnga.probe.tip.tab_links"));
+		} else if(inRect(mx, my, SIDE_TAB_X, SIDE_TAB_FILTER_Y, SIDE_TAB_W, SIDE_TAB_H)) {
+			tip.add(XenGuiHelper.tr("mnga.probe.tip.tab_filter"));
+		} else if(!probe.isReceiver && inRect(mx, my, SIDE_TAB_X, SIDE_TAB_TRANSFER_Y, SIDE_TAB_W, SIDE_TAB_H)) {
+			tip.add(XenGuiHelper.tr("mnga.probe.tip.tab_transfer"));
+		} else if(searchMode) {
+			int start = searchPage * SEARCH_PER_PAGE;
+			for(int i = 0; i < SEARCH_PER_PAGE && start + i < searchResults.size(); i++) {
+				int col = i % SEARCH_COLS;
+				int row = i / SEARCH_COLS;
+				if(inRect(mx, my, SEARCH_GRID_X + col * 18, SEARCH_GRID_Y + row * 18, 16, 16)) {
+					SearchEntry e = searchResults.get(start + i);
+					appendItemPropertyTooltip(tip, e.stack, probe.containsNbtFilter(e.stack), true);
 					break;
+				}
+			}
+		} else if(activeTab == TAB_LINKS) {
+			int start = linkPage * LINKS_PER_PAGE;
+			int linkedTotal = getLinkedCountOnPageList();
+			for(int i = 0; i < LINKS_PER_PAGE && start + i < nearbyPeers.size(); i++) {
+				int ry = LINK_ROW_Y0 + i * LINK_ROW_H;
+				ReachablePeer entry = nearbyPeers.get(start + i);
+				boolean linked = isLinkedTo(entry);
+				if(linked && linkedTotal > 1 && (inRect(mx, my, LINK_UP_X, ry, 11, 11) || inRect(mx, my, LINK_DOWN_X, ry, 11, 11))) {
+					tip.add(XenGuiHelper.tr("mnga.probe.tip.priority_order.1"));
+					tip.add(XenGuiHelper.tr("mnga.probe.tip.priority_order.2"));
+					break;
+				}
+				if(inRect(mx, my, 7, ry, 162, 11)) {
+					tip.add(entry.label);
+					if(entry.peer != null && entry.peer.probeName != null && !entry.peer.probeName.trim().isEmpty()) {
+						tip.add("§7(" + entry.x + ", " + entry.y + ", " + entry.z + ")");
+					}
+					if(entry.remoteUnloaded) tip.add("§b" + XenGuiHelper.tr("mnga.probe.links.remote_far"));
+					else if(!entry.reachable) tip.add("§c" + XenGuiHelper.tr("mnga.probe.links.no_route"));
+					if(linked) tip.add(XenGuiHelper.tr("mnga.probe.links.click_locate"));
+					break;
+				}
+			}
+		} else if(activeTab == TAB_TRANSFER) {
+			if(!probe.isReceiver) {
+				if(inRect(mx, my, 62, 41, 46, 13)) {
+					tip.add(XenGuiHelper.tr("mnga.probe.tip.poll"));
+				} else if(inRect(mx, my, 62, 62, 46, 13)) {
+					tip.add(XenGuiHelper.tr("mnga.probe.tip.max_send.1"));
+					tip.add(XenGuiHelper.tr("mnga.probe.tip.max_send.2"));
 				}
 			}
 		} else {
-			for(int i = 0; i < TileEntityAtomicProbe.FILTER_SLOTS; i++) {
-				if(inRect(mx, my, FILTER_X + i * 18, FILTER_Y, 16, 16) && probe.filters[i] != null) {
-					tip.add(probe.filters[i].getDisplayName() + (probe.batchMode && !probe.isReceiver ? " §ex" + probe.filters[i].stackSize : ""));
-					tip.add(XenGuiHelper.tr(probe.batchMode && !probe.isReceiver
-							? "mnga.probe.tip.filter_batch" : "mnga.probe.tip.filter_normal"));
-					break;
+			// 【过滤】页悬停：规则开关（含定量/上限简短描述） + 9 格快捷样本 + 预览缩略图标
+			if(inRect(mx, my, 39, 20, 30, 12)) tip.add(XenGuiHelper.tr("mnga.probe.tip.match_meta"));
+			else if(inRect(mx, my, 71, 20, 28, 12)) tip.add(XenGuiHelper.tr("mnga.probe.tip.match_nbt"));
+			else if(inRect(mx, my, 101, 20, 30, 12)) tip.add(XenGuiHelper.tr("mnga.probe.tip.match_oredict"));
+			else if(inRect(mx, my, 133, 20, 36, 12)) {
+				if(probe.isReceiver) {
+					tip.add(XenGuiHelper.tr("mnga.probe.tip.cap.1"));
+					tip.add(XenGuiHelper.tr("mnga.probe.tip.cap.2"));
+				} else {
+					tip.add(XenGuiHelper.tr("mnga.probe.tip.batch.1"));
+					tip.add(XenGuiHelper.tr("mnga.probe.tip.batch.2"));
+				}
+			}
+			if(tip.isEmpty()) {
+				for(int i = 0; i < TileEntityAtomicProbe.FILTER_SLOTS; i++) {
+					if(inRect(mx, my, FILTER_X + i * 18, FILTER_Y, 16, 16) && probe.filters[i] != null) {
+						appendItemPropertyTooltip(tip, probe.filters[i], true, false);
+						tip.add(XenGuiHelper.tr(probe.batchMode
+								? "mnga.probe.tip.filter_batch" : "mnga.probe.tip.filter_normal"));
+						break;
+					}
+				}
+			}
+			if(tip.isEmpty()) {
+				int previewCount = Math.min(4, probe.nbtFilters.size());
+				for(int i = 0; i < previewCount; i++) {
+					if(inRect(mx, my, 11 + i * 18, 91, 16, 16)) {
+						appendItemPropertyTooltip(tip, probe.nbtFilters.get(i), true, false);
+						break;
+					}
 				}
 			}
 		}
+
 		if(!tip.isEmpty()) {
 			drawHoveringText(tip, mx, my, fontRendererObj);
+		}
+	}
+
+	/**
+	 * 悬停提示分层显示：
+	 * - 默认：显示物品原本的游戏简介（含彩色标题与描述行，如「离心处理」「硫酸处理」），底部提示按 Shift 查看详情；
+	 * - 按住 Shift：显示详细技术属性（ID:Meta、注册名、矿辞列表、NBT 与当前匹配开关）。
+	 */
+	@SuppressWarnings("unchecked")
+	private void appendItemPropertyTooltip(List<String> tip, ItemStack stack, boolean selected, boolean showSelectHint) {
+		if(stack == null || stack.getItem() == null) return;
+		boolean shift = Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT);
+
+		if(!shift) {
+			List<?> vanillaTip = null;
+			try {
+				if(mc != null && mc.thePlayer != null) {
+					vanillaTip = stack.getTooltip(mc.thePlayer, mc.gameSettings != null && mc.gameSettings.advancedItemTooltips);
+				}
+			} catch(Throwable ignored) {
+			}
+			if(vanillaTip != null && !vanillaTip.isEmpty()) {
+				for(int i = 0; i < vanillaTip.size(); i++) {
+					String line = String.valueOf(vanillaTip.get(i));
+					if(i == 0 && probe.batchMode && !showSelectHint && stack.stackSize > 1) {
+						line += " §ex" + stack.stackSize;
+					}
+					tip.add(line);
+				}
+			} else {
+				String name = stack.getDisplayName();
+				if(probe.batchMode && !showSelectHint && stack.stackSize > 1) {
+					name += " §ex" + stack.stackSize;
+				}
+				tip.add(name);
+			}
+			if(showSelectHint) {
+				tip.add(selected ? XenGuiHelper.tr("mnga.probe.search.state_on") : XenGuiHelper.tr("mnga.probe.search.state_off"));
+			}
+			tip.add(XenGuiHelper.tr("mnga.probe.tip.hold_shift"));
+			return;
+		}
+
+		String name = stack.getDisplayName();
+		if(probe.batchMode && !showSelectHint && stack.stackSize > 1) {
+			name += " §ex" + stack.stackSize;
+		}
+		tip.add(name);
+
+		String reg = GameData.getItemRegistry().getNameForObject(stack.getItem());
+		int numId = Item.getIdFromItem(stack.getItem());
+		tip.add("§7ID: §f" + numId + ":" + stack.getItemDamage() + (reg != null ? (" §8(" + reg + ")") : ""));
+
+		String[] ores = getOreNamesFor(stack);
+		if(ores.length > 0) {
+			StringBuilder sb = new StringBuilder("§bOreDict: §f");
+			int show = Math.min(4, ores.length);
+			for(int i = 0; i < show; i++) {
+				if(i > 0) sb.append(", ");
+				sb.append(ores[i]);
+			}
+			if(ores.length > show) sb.append(" ...(+").append(ores.length - show).append(")");
+			tip.add(sb.toString());
+		} else {
+			tip.add("§8OreDict: -");
+		}
+
+		tip.add("§7NBT: " + (stack.hasTagCompound() ? "§eYes (" + stack.getTagCompound().func_150296_c().size() + ")" : "§8No")
+				+ "  §7Meta:" + (probe.matchMeta ? "§aON" : "§8OFF")
+				+ " §7Ore:" + (probe.matchOreDict ? "§aON" : "§8OFF"));
+
+		if(showSelectHint) {
+			tip.add(selected ? XenGuiHelper.tr("mnga.probe.search.state_on") : XenGuiHelper.tr("mnga.probe.search.state_off"));
 		}
 	}
 

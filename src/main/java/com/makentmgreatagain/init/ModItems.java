@@ -117,6 +117,28 @@ public class ModItems {
 	 * （材质 id 21004，见 {@link MNGAMetals}）。
 	 */
 	public static Item ingot_helium;
+	/** 气凝胶锭：大型催化化工厂（铂催化剂）由硅晶圆 + 氯气 + 1PU 乙醇合成 */
+	public static Item ingot_aerogel;
+	/** 凝聚态中子素锭：仿星器增殖槽由气凝胶锭经 60,000 中子通量增殖得到 */
+	public static Item ingot_condensed_neutronium;
+	/** 快子胶囊：粒子加速器由超光速粒子胶囊 + 暗物质胶囊（动量 60,000）合成，每枚提供 10,000 快子 */
+	public static Item tachyon_capsule;
+	/** Tc-388 粉：六氟化Tc-388 还原结晶产物，可熔炼为 Tc-388 锭、增产快子胶囊或合成双中子素 */
+	public static Item powder_tc388;
+	/** Tc-388 锭：终局超重核素金属，用于封装 Tc-388 靶丸与高阶终局合成 */
+	public static Item ingot_tc388;
+	/** Tc-388 放射性同位素燃料靶丸：功率级别 3000 的终局 RTG 靶丸 */
+	public static Item pellet_tc388;
+	/** 附属枯竭 RTG 靶丸集合（12 种：Tc-388 + 11 种补齐的核素靶丸枯竭态） */
+	public static Item pellet_rtg_depleted_addon;
+	/** 补齐原版缺失的核素 RTG 靶丸（对照附属核拓展可反应核心） */
+	public static Item pellet_rtg_u233;
+	public static Item pellet_rtg_u235;
+	public static Item pellet_rtg_pu239;
+	public static Item pellet_rtg_pu241;
+	public static Item pellet_rtg_am242;
+	public static Item pellet_rtg_sa327;
+	public static Item pellet_rtg_balefire;
 
 	/**
 	 * Threx 锭。四系复合锭，工作台配方见
@@ -248,6 +270,16 @@ public class ModItems {
 	public static Item ingot_peek;
 	public static Item powder_peek;
 	public static Item quantum_pulse_component;
+	/** 铒偏光镜片：大型催化化工厂（35k TU）产物，用于合成光学投送中继节点 */
+	public static Item erbium_polarized_lens;
+	/** 铒中子靶产线：一阶（氘化铒中子靶 → 活化铒靶）、二阶（Sa酸化铒靶 → 超活化Sa酸化铒 → 富Sa铒晶块）、三阶（富勒烯铒中子靶 → 超活化富勒烯铒靶） */
+	public static Item erbium_deuteride_target;
+	public static Item activated_erbium_target;
+	public static Item erbium_schrabidate_target;
+	public static Item super_activated_erbium_schrabidate;
+	public static Item schrabidium_erbium_crystal;
+	public static Item erbium_fullerene_target;
+	public static Item activated_erbium_fullerene_target;
 
 	/** PEEK 并行运算升级芯片（1~3 级，可叠加至最高 4x 并行） */
 	public static Item upgrade_parallel_1;
@@ -402,6 +434,95 @@ public class ModItems {
 		ingot_helium.setTextureName("makentmgreatagain:ingot_helium");
 		ingot_helium.setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
 		GameRegistry.registerItem(ingot_helium, "ingot_helium");
+
+		// 气凝胶锭：大型催化化工厂（铂催化剂）合成
+		ingot_aerogel = new ItemWithDesc();
+		ingot_aerogel.setUnlocalizedName("ingot_aerogel");
+		ingot_aerogel.setTextureName("makentmgreatagain:ingot_aerogel");
+		ingot_aerogel.setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
+		GameRegistry.registerItem(ingot_aerogel, "ingot_aerogel");
+
+		// 凝聚态中子素锭：仿星器增殖产物
+		ingot_condensed_neutronium = new ItemWithDesc().setRarity(EnumRarity.epic);
+		ingot_condensed_neutronium.setUnlocalizedName("ingot_condensed_neutronium");
+		ingot_condensed_neutronium.setTextureName("makentmgreatagain:ingot_condensed_neutronium");
+		ingot_condensed_neutronium.setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
+		GameRegistry.registerItem(ingot_condensed_neutronium, "ingot_condensed_neutronium");
+
+		// 快子胶囊：粒子加速器（超光速粒子胶囊 + 暗物质胶囊，动量 60000）合成
+		tachyon_capsule = new Item() {
+			@Override
+			public EnumRarity getRarity(ItemStack stack) {
+				return EnumRarity.rare;
+			}
+		}.setContainerItem(com.hbm.items.ModItems.particle_empty);
+		tachyon_capsule.setUnlocalizedName("tachyon_capsule");
+		tachyon_capsule.setTextureName("makentmgreatagain:tachyon_capsule");
+		tachyon_capsule.setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
+		GameRegistry.registerItem(tachyon_capsule, "tachyon_capsule");
+
+		// Tc-388 粉
+		powder_tc388 = new Item() {
+			@Override
+			public EnumRarity getRarity(ItemStack stack) {
+				return EnumRarity.epic;
+			}
+		};
+		powder_tc388.setUnlocalizedName("powder_tc388");
+		powder_tc388.setTextureName("makentmgreatagain:powder_tc388");
+		powder_tc388.setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
+		GameRegistry.registerItem(powder_tc388, "powder_tc388");
+
+		// Tc-388 锭
+		ingot_tc388 = new Item() {
+			@Override
+			public EnumRarity getRarity(ItemStack stack) {
+				return EnumRarity.epic;
+			}
+		};
+		ingot_tc388.setUnlocalizedName("ingot_tc388");
+		ingot_tc388.setTextureName("makentmgreatagain:ingot_tc388");
+		ingot_tc388.setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
+		GameRegistry.registerItem(ingot_tc388, "ingot_tc388");
+
+		// 附属枯竭 RTG 靶丸集合（必须先于各靶丸注册，供 setCustomDecay 引用）
+		pellet_rtg_depleted_addon = new com.makentmgreatagain.items.ItemAddonRTGPelletDepleted();
+		pellet_rtg_depleted_addon.setCreativeTab(ModCreativeTabs.TAB_NUCLEAR);
+		GameRegistry.registerItem(pellet_rtg_depleted_addon, "pellet_rtg_depleted_addon");
+
+		// Tx-388 同位素燃料靶丸（功率级别 3000，寿命 2.6 年，枯竭为枯竭Tx-388靶丸）
+		pellet_tc388 = new com.makentmgreatagain.items.ItemAddonRTGPellet(3000)
+				.setRarity(EnumRarity.epic)
+				.setCustomDecay(
+					new ItemStack(pellet_rtg_depleted_addon, 1, com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_TC388),
+					com.hbm.util.RTGUtil.getLifespan(2.6F, com.hbm.interfaces.HalfLifeType.MEDIUM, false));
+		pellet_tc388.setUnlocalizedName("pellet_tc388");
+		pellet_tc388.setTextureName("makentmgreatagain:pellet_tc388");
+		pellet_tc388.setCreativeTab(ModCreativeTabs.TAB_NUCLEAR);
+		GameRegistry.registerItem(pellet_tc388, "pellet_tc388");
+
+		// 补齐原版缺失的核素 RTG 靶丸（realYears=false 对齐原版）
+		pellet_rtg_u233 = registerAddonPellet("pellet_rtg_u233", 30,
+				com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_U233,
+				com.hbm.util.RTGUtil.getLifespan(3.5F, com.hbm.interfaces.HalfLifeType.MEDIUM, false), EnumRarity.common);
+		pellet_rtg_u235 = registerAddonPellet("pellet_rtg_u235", 25,
+				com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_U235,
+				com.hbm.util.RTGUtil.getLifespan(5.1F, com.hbm.interfaces.HalfLifeType.MEDIUM, false), EnumRarity.common);
+		pellet_rtg_pu239 = registerAddonPellet("pellet_rtg_pu239", 35,
+				com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_PU239,
+				com.hbm.util.RTGUtil.getLifespan(2.4F, com.hbm.interfaces.HalfLifeType.MEDIUM, false), EnumRarity.common);
+		pellet_rtg_pu241 = registerAddonPellet("pellet_rtg_pu241", 65,
+				com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_PU241,
+				com.hbm.util.RTGUtil.getLifespan(1.45F, com.hbm.interfaces.HalfLifeType.MEDIUM, false), EnumRarity.uncommon);
+		pellet_rtg_am242 = registerAddonPellet("pellet_rtg_am242", 90,
+				com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_AM242,
+				com.hbm.util.RTGUtil.getLifespan(0.67F, com.hbm.interfaces.HalfLifeType.SHORT, false), EnumRarity.uncommon);
+		pellet_rtg_sa327 = registerAddonPellet("pellet_rtg_sa327", 500,
+				com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_SA327,
+				com.hbm.util.RTGUtil.getLifespan(1.2F, com.hbm.interfaces.HalfLifeType.MEDIUM, false), EnumRarity.rare);
+		pellet_rtg_balefire = registerAddonPellet("pellet_rtg_balefire", 1200,
+				com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_BALEFIRE,
+				com.hbm.util.RTGUtil.getLifespan(5.0F, com.hbm.interfaces.HalfLifeType.MEDIUM, false), EnumRarity.epic);
 
 		// Threx 锭：四系复合锭，配方见 ModRecipes#addThrexIngotRecipe
 		// 稀有度必须在赋值链里设，字段声明成 Item，赋值后就没有 setRarity 了
@@ -606,7 +727,8 @@ public class ModItems {
 		bp_blue_powder.setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
 		GameRegistry.registerItem(bp_blue_powder, "bp_blue_powder");
 
-		// 锌粉：注册 dustZinc，原版没有锌，不注册等于没有产出
+		// 锌粉：注册 dustZinc（HBM 材质系统的锌粉矿辞名）。航天版另有一份 powder_zinc 也在这条矿辞下，
+		// 附属的吃锌配方一律按 dustZinc 匹配，两种锌粉通用
 		powder_zinc_isp = new ItemWithDesc();
 		powder_zinc_isp.setUnlocalizedName("powder_zinc_isp");
 		powder_zinc_isp.setTextureName("makentmgreatagain:powder_zinc_isp");
@@ -869,6 +991,14 @@ public class ModItems {
 		ingot_peek  = resource("ingot_peek");
 		powder_peek = resource("powder_peek");
 		quantum_pulse_component = resource("quantum_pulse_component");
+		erbium_polarized_lens = resource("erbium_polarized_lens");
+		erbium_deuteride_target = resource("erbium_deuteride_target");
+		activated_erbium_target = resource("activated_erbium_target");
+		erbium_schrabidate_target = resource("erbium_schrabidate_target");
+		super_activated_erbium_schrabidate = resource("super_activated_erbium_schrabidate");
+		schrabidium_erbium_crystal = resource("schrabidium_erbium_crystal");
+		erbium_fullerene_target = resource("erbium_fullerene_target");
+		activated_erbium_fullerene_target = resource("activated_erbium_fullerene_target");
 
 		// ---- PEEK 并行运算升级芯片（1~3 级） ----
 		upgrade_parallel_1 = parallelUpgrade(1);
@@ -1374,6 +1504,102 @@ public class ModItems {
 			}
 			stack.stackTagCompound.setInteger("timer", time);
 		}
+	}
+
+	private static Item registerAddonPellet(String name, int powerLevel, int depletedMeta, long lifespan, EnumRarity rarity) {
+		com.makentmgreatagain.items.ItemAddonRTGPellet item = new com.makentmgreatagain.items.ItemAddonRTGPellet(powerLevel)
+				.setRarity(rarity)
+				.setCustomDecay(new ItemStack(pellet_rtg_depleted_addon, 1, depletedMeta), lifespan);
+		item.setUnlocalizedName(name);
+		item.setTextureName("makentmgreatagain:" + name);
+		item.setCreativeTab(ModCreativeTabs.TAB_NUCLEAR);
+		GameRegistry.registerItem(item, name);
+		return item;
+	}
+
+	/**
+	 * 注册 Tc-388 系列与 12 种附属 RTG 靶丸/枯竭靶丸的 HBM 危险属性（放射性、自燃/高温、致盲、遇水反应、毒性等）。
+	 * 须在 postInit 阶段调用，以便直接从 HBM 已注册的原物品继承真实危险系数。
+	 */
+	public static void registerRTGHazards() {
+		// Tc-388 系列：终局高放 + 高温自燃 + 致盲
+		if(powder_tc388 != null) {
+			com.hbm.hazard.HazardSystem.register(powder_tc388, new com.hbm.hazard.HazardData()
+					.addEntry(com.hbm.hazard.HazardRegistry.RADIATION, 120.0F)
+					.addEntry(com.hbm.hazard.HazardRegistry.HOT, 5.0F)
+					.addEntry(com.hbm.hazard.HazardRegistry.BLINDING, 20.0F));
+		}
+		if(ingot_tc388 != null) {
+			com.hbm.hazard.HazardSystem.register(ingot_tc388, new com.hbm.hazard.HazardData()
+					.addEntry(com.hbm.hazard.HazardRegistry.RADIATION, 150.0F)
+					.addEntry(com.hbm.hazard.HazardRegistry.HOT, 6.0F)
+					.addEntry(com.hbm.hazard.HazardRegistry.BLINDING, 25.0F));
+		}
+		if(pellet_tc388 != null) {
+			com.hbm.hazard.HazardSystem.register(pellet_tc388, new com.hbm.hazard.HazardData()
+					.addEntry(new com.hbm.hazard.HazardEntry(com.hbm.hazard.HazardRegistry.RADIATION, 350.0F)
+							.addMod(new com.hbm.hazard.modifier.HazardModifierRTGRadiation(60.0F)))
+					.addEntry(com.hbm.hazard.HazardRegistry.HOT, 8.0F)
+					.addEntry(com.hbm.hazard.HazardRegistry.BLINDING, 40.0F));
+		}
+
+		// 补齐靶丸：放射性挂载 HazardModifierRTGRadiation 随剩余寿命线性衰减至对应枯竭靶丸残余辐射
+		inheritPelletHazard(pellet_rtg_u233, com.hbm.items.ModItems.ingot_u233, 2.0F, 12.0F, 0F);
+		inheritPelletHazard(pellet_rtg_u235, com.hbm.items.ModItems.ingot_u235, 2.0F, 18.0F, 0F);
+		inheritPelletHazard(pellet_rtg_pu239, com.hbm.items.ModItems.ingot_pu239, 2.0F, 10.0F, 0F);
+		inheritPelletHazard(pellet_rtg_pu241, com.hbm.items.ModItems.ingot_pu241, 2.0F, 14.0F, 2F);
+		inheritPelletHazard(pellet_rtg_am242, com.hbm.items.ModItems.ingot_am242, 2.0F, 25.0F, 3F);
+		inheritPelletHazard(pellet_rtg_sa327, com.hbm.items.ModItems.ingot_solinium, 1.5F, 45.0F, 3F);
+		inheritPelletHazard(pellet_rtg_balefire, com.hbm.items.ModItems.egg_balefire_shard, 2.0F, 55.0F, 6F);
+
+		// 枯竭靶丸残留放射性（对应各自可提取的锕-227、铯、砹、钋等）
+		if(pellet_rtg_depleted_addon != null) {
+			registerDepletedRad(com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_TC388, 60.0F);
+			registerDepletedRad(com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_U233, 12.0F);
+			registerDepletedRad(com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_U235, 18.0F);
+			registerDepletedRad(com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_PU239, 10.0F);
+			registerDepletedRad(com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_PU241, 14.0F);
+			registerDepletedRad(com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_AM242, 25.0F);
+			registerDepletedRad(com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_SA327, 45.0F);
+			registerDepletedRad(com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_BALEFIRE, 55.0F);
+		}
+	}
+
+	private static void inheritPelletHazard(Item pellet, Item source, float mult, float targetRad, float minHot) {
+		if(pellet == null || source == null) return;
+		ItemStack srcStack = new ItemStack(source, 1);
+		com.hbm.hazard.HazardData data = new com.hbm.hazard.HazardData();
+
+		float rad = com.hbm.hazard.HazardSystem.getHazardLevelFromStack(srcStack, com.hbm.hazard.HazardRegistry.RADIATION);
+		if(rad > 0F) {
+			float baseRad = rad * mult;
+			float endRad = Math.min(baseRad, targetRad);
+			data.addEntry(new com.hbm.hazard.HazardEntry(com.hbm.hazard.HazardRegistry.RADIATION, baseRad)
+					.addMod(new com.hbm.hazard.modifier.HazardModifierRTGRadiation(endRad)));
+		}
+
+		float hot = Math.max(minHot, com.hbm.hazard.HazardSystem.getHazardLevelFromStack(srcStack, com.hbm.hazard.HazardRegistry.HOT));
+		if(hot > 0F) data.addEntry(com.hbm.hazard.HazardRegistry.HOT, hot);
+
+		float blind = com.hbm.hazard.HazardSystem.getHazardLevelFromStack(srcStack, com.hbm.hazard.HazardRegistry.BLINDING);
+		if(blind > 0F) data.addEntry(com.hbm.hazard.HazardRegistry.BLINDING, blind);
+
+		float hydro = com.hbm.hazard.HazardSystem.getHazardLevelFromStack(srcStack, com.hbm.hazard.HazardRegistry.HYDROACTIVE);
+		if(hydro > 0F) data.addEntry(com.hbm.hazard.HazardRegistry.HYDROACTIVE, hydro);
+
+		float coal = com.hbm.hazard.HazardSystem.getHazardLevelFromStack(srcStack, com.hbm.hazard.HazardRegistry.COAL);
+		if(coal > 0F) data.addEntry(com.hbm.hazard.HazardRegistry.COAL, coal);
+
+		float explosive = com.hbm.hazard.HazardSystem.getHazardLevelFromStack(srcStack, com.hbm.hazard.HazardRegistry.EXPLOSIVE);
+		if(explosive > 0F) data.addEntry(com.hbm.hazard.HazardRegistry.EXPLOSIVE, explosive);
+
+		com.hbm.hazard.HazardSystem.register(pellet, data);
+	}
+
+	private static void registerDepletedRad(int meta, float rad) {
+		com.hbm.hazard.HazardSystem.register(
+			new ItemStack(pellet_rtg_depleted_addon, 1, meta),
+			new com.hbm.hazard.HazardData().addEntry(com.hbm.hazard.HazardRegistry.RADIATION, rad));
 	}
 
 	/**

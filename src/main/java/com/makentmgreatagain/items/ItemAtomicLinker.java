@@ -1,6 +1,8 @@
 package com.makentmgreatagain.items;
 
+import com.makentmgreatagain.tileentity.DeliveryRelayNetwork;
 import com.makentmgreatagain.tileentity.TileEntityAtomicProbe;
+import com.makentmgreatagain.tileentity.TileEntityFluidProbe;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import net.minecraft.entity.player.EntityPlayer;
@@ -38,6 +40,9 @@ public class ItemAtomicLinker extends Item {
 	@Override
 	public boolean onItemUse(ItemStack stack, EntityPlayer player, World world, int x, int y, int z, int side, float hitX, float hitY, float hitZ) {
 		TileEntity te = world.getTileEntity(x, y, z);
+		if(te instanceof TileEntityFluidProbe) {
+			return handleFluidProbeUse(stack, player, world, x, y, z, (TileEntityFluidProbe) te);
+		}
 		if(!(te instanceof TileEntityAtomicProbe)) return false;
 		if(world.isRemote) return true;
 
@@ -59,11 +64,12 @@ public class ItemAtomicLinker extends Item {
 			stack.stackTagCompound.setInteger("ry", y);
 			stack.stackTagCompound.setInteger("rz", z);
 			stack.stackTagCompound.setInteger("rdim", world.provider.dimensionId);
+			stack.stackTagCompound.setBoolean("isFluid", false);
 			player.addChatMessage(new ChatComponentTranslation("mnga.linker.chat.saved", x, y, z));
 			return true;
 		}
 
-		if(stack.stackTagCompound == null || !stack.stackTagCompound.hasKey("rx")) {
+		if(stack.stackTagCompound == null || !stack.stackTagCompound.hasKey("rx") || stack.stackTagCompound.getBoolean("isFluid")) {
 			player.addChatMessage(new ChatComponentTranslation("mnga.linker.chat.need_recv"));
 			return true;
 		}
@@ -89,9 +95,89 @@ public class ItemAtomicLinker extends Item {
 		}
 
 		double dist = Math.sqrt((rx - x) * (rx - x) + (ry - y) * (ry - y) + (rz - z) * (rz - z));
-		String key = dist > probe.getMaxRange() ? "mnga.linker.chat.bound_far" : "mnga.linker.chat.bound_ok";
-		player.addChatMessage(new ChatComponentTranslation(key, probe.targets.size(), rx, ry, rz,
-				String.format("%.1f", dist), String.format("%.0f", probe.getMaxRange())));
+		TileEntity recvTe = world.blockExists(rx, ry, rz) ? world.getTileEntity(rx, ry, rz) : null;
+		DeliveryRelayNetwork.RouteResult route = (recvTe instanceof TileEntityAtomicProbe)
+				? DeliveryRelayNetwork.findRoute(probe, (TileEntityAtomicProbe) recvTe)
+				: null;
+
+		if(route != null && !route.relayCoords.isEmpty()) {
+			player.addChatMessage(new ChatComponentTranslation(
+					"mnga.linker.chat.bound_relay",
+					route.relayCoords.size(),
+					String.format("%.1f", route.totalDistance)));
+		} else if(route != null) {
+			player.addChatMessage(new ChatComponentTranslation(
+					"mnga.linker.chat.bound_ok",
+					probe.targets.size(), rx, ry, rz,
+					String.format("%.1f", dist), String.format("%.0f", probe.getMaxRange())));
+		} else if(dist <= probe.getMaxRange()) {
+			player.addChatMessage(new ChatComponentTranslation(
+					"mnga.linker.chat.bound_angle", rx, ry, rz));
+		} else {
+			player.addChatMessage(new ChatComponentTranslation(
+					"mnga.linker.chat.bound_far",
+					probe.targets.size(), rx, ry, rz,
+					String.format("%.1f", dist), String.format("%.0f", probe.getMaxRange())));
+		}
+		return true;
+	}
+
+	private boolean handleFluidProbeUse(ItemStack stack, EntityPlayer player, World world, int x, int y, int z, TileEntityFluidProbe probe) {
+		if(world.isRemote) return true;
+		if(player.isSneaking()) {
+			if(!probe.isReceiver) {
+				probe.clearTargets();
+				player.addChatMessage(new ChatComponentTranslation("mnga.linker.chat.unbound_all"));
+			} else {
+				player.addChatMessage(new ChatComponentTranslation("mnga.linker.chat.is_recv"));
+			}
+			return true;
+		}
+		if(probe.isReceiver) {
+			if(stack.stackTagCompound == null) stack.stackTagCompound = new NBTTagCompound();
+			stack.stackTagCompound.setInteger("rx", x);
+			stack.stackTagCompound.setInteger("ry", y);
+			stack.stackTagCompound.setInteger("rz", z);
+			stack.stackTagCompound.setInteger("rdim", world.provider.dimensionId);
+			stack.stackTagCompound.setBoolean("isFluid", true);
+			player.addChatMessage(new ChatComponentTranslation("mnga.linker.chat.saved", x, y, z));
+			return true;
+		}
+		if(stack.stackTagCompound == null || !stack.stackTagCompound.hasKey("rx") || !stack.stackTagCompound.getBoolean("isFluid")) {
+			player.addChatMessage(new ChatComponentTranslation("mnga.linker.chat.need_recv"));
+			return true;
+		}
+		int rdim = stack.stackTagCompound.getInteger("rdim");
+		if(rdim != world.provider.dimensionId) {
+			player.addChatMessage(new ChatComponentTranslation("mnga.linker.chat.cross_dim"));
+			return true;
+		}
+		int rx = stack.stackTagCompound.getInteger("rx");
+		int ry = stack.stackTagCompound.getInteger("ry");
+		int rz = stack.stackTagCompound.getInteger("rz");
+		if(rx == x && ry == y && rz == z) {
+			player.addChatMessage(new ChatComponentTranslation("mnga.linker.chat.self"));
+			return true;
+		}
+		boolean added = probe.addTarget(rx, ry, rz);
+		if(!added) {
+			player.addChatMessage(new ChatComponentTranslation("mnga.linker.chat.exists", TileEntityFluidProbe.MAX_TARGETS));
+			return true;
+		}
+		double dist = Math.sqrt((rx - x) * (rx - x) + (ry - y) * (ry - y) + (rz - z) * (rz - z));
+		TileEntity recvTe = world.blockExists(rx, ry, rz) ? world.getTileEntity(rx, ry, rz) : null;
+		DeliveryRelayNetwork.RouteResult route = (recvTe instanceof TileEntityFluidProbe)
+				? DeliveryRelayNetwork.findFluidRoute(probe, (TileEntityFluidProbe) recvTe)
+				: null;
+		if(route != null && !route.relayCoords.isEmpty()) {
+			player.addChatMessage(new ChatComponentTranslation("mnga.linker.chat.bound_relay", route.relayCoords.size(), String.format("%.1f", route.totalDistance)));
+		} else if(route != null) {
+			player.addChatMessage(new ChatComponentTranslation("mnga.linker.chat.bound_ok", probe.targets.size(), rx, ry, rz, String.format("%.1f", dist), String.format("%.0f", probe.getMaxRange())));
+		} else if(dist <= probe.getMaxRange()) {
+			player.addChatMessage(new ChatComponentTranslation("mnga.linker.chat.bound_angle", rx, ry, rz));
+		} else {
+			player.addChatMessage(new ChatComponentTranslation("mnga.linker.chat.bound_far", probe.targets.size(), rx, ry, rz, String.format("%.1f", dist), String.format("%.0f", probe.getMaxRange())));
+		}
 		return true;
 	}
 

@@ -127,13 +127,15 @@ public class TileEntityElectricBoiler extends TileEntityMachineBase implements I
 
 	/* ================= 端口（单方块六面通用口） ================= */
 
+	/**
+	 * 六面共用一个端口：必须是一个 PortDef 带六个方向的连接。
+	 * 不能写成「六个 PortDef、同坐标、各带一个方向」——UNINOS 里同一坐标 + 同一网络类型只保留一个节点，
+	 * 第一个 PortDef 建节点后其余五个在 enableIfMissing 里直接复用该节点、自己的方向被丢弃，
+	 * 结果整台机器的电力节点只剩 VALID_DIRECTIONS[0]（DOWN）这一面能连，侧面和顶面放电缆都不通。
+	 * （流体口没出问题是因为 setupFluidPorts 走 PortDef.combine，会把六个连接合并回一个 PortDef。）
+	 */
 	private PortDef[] getPorts() {
-		PortDef[] ports = new PortDef[ForgeDirection.VALID_DIRECTIONS.length];
-		for(int i = 0; i < ports.length; i++) {
-			ForgeDirection dir = ForgeDirection.VALID_DIRECTIONS[i];
-			ports[i] = PortDef.make(xCoord, yCoord, zCoord, dir);
-		}
-		return ports;
+		return new PortDef[] { PortDef.make(xCoord, yCoord, zCoord, ForgeDirection.VALID_DIRECTIONS) };
 	}
 
 	/* ================= 槽位准入 =================

@@ -280,6 +280,7 @@ public class ResourceManager {
 	public static final IModelCustom radar_screen = new HFRWavefrontObject(new ResourceLocation(RefStrings.MODID, "models/machines/radar_screen.obj")).noSmooth().asVBO();
 	public static final IModelCustom satlink = new HFRWavefrontObject(new ResourceLocation(RefStrings.MODID, "models/machines/satlink.obj")).noSmooth().asVBO();
 	public static final IModelCustom tape_drive = new HFRWavefrontObject(new ResourceLocation(RefStrings.MODID, "models/machines/tape_drive.obj")).noSmooth().asVBO();
+	public static final IModelCustom tracking_radar = new HFRWavefrontObject(new ResourceLocation(RefStrings.MODID, "models/machines/tracking_radar.obj")).noSmooth().asVBO();
 
 	//Forcefield
 	public static final IModelCustom forcefield_top = AdvancedModelLoader.loadModel(new ResourceLocation(RefStrings.MODID, "models/forcefield_top.obj"));
@@ -412,6 +413,7 @@ public class ResourceManager {
 	public static final IModelCustom siege_ufo = new HFRWavefrontObject(new ResourceLocation(RefStrings.MODID, "models/mobs/siege_ufo.obj"));
 	public static final IModelCustom glyphid = new HFRWavefrontObject(new ResourceLocation(RefStrings.MODID, "models/mobs/glyphid.obj"));
 	public static final IModelCustom drone = AdvancedModelLoader.loadModel(new ResourceLocation(RefStrings.MODID, "models/mobs/quadcopter.obj"));
+	public static final IModelCustom mass = new HFRWavefrontObject("models/mobs/mass.obj").asVBO();
 	
 	//PILE
 	public static final IModelCustom pile_loader = new HFRWavefrontObject("models/pile/pile_loader.obj").asVBO();
@@ -767,6 +769,7 @@ public class ResourceManager {
 	public static final ResourceLocation radar_screen_tex = new ResourceLocation(RefStrings.MODID, "textures/models/machines/radar_screen.png");
 	public static final ResourceLocation satlink_tex = new ResourceLocation(RefStrings.MODID, "textures/models/machines/satlink.png");
 	public static final ResourceLocation tape_drive_tex = new ResourceLocation(RefStrings.MODID, "textures/models/machines/tape_drive.png");
+	public static final ResourceLocation tracking_radar_tex = new ResourceLocation(RefStrings.MODID, "textures/models/machines/tracking_radar.png");
 
 	//Forcefield
 	public static final ResourceLocation forcefield_base_tex = new ResourceLocation(RefStrings.MODID, "textures/models/forcefield_base.png");
@@ -965,6 +968,7 @@ public class ResourceManager {
 	public static final IModelCustom sexy = new HFRWavefrontObject(new ResourceLocation(RefStrings.MODID, "models/weapons/sexy.obj")).asVBO();
 	public static final IModelCustom whiskey = new HFRWavefrontObject(new ResourceLocation(RefStrings.MODID, "models/weapons/whiskey.obj")).asVBO();
 	public static final IModelCustom quadro = new HFRWavefrontObject(new ResourceLocation(RefStrings.MODID, "models/weapons/quadro.obj")).asVBO();
+	public static final IModelCustom fliegerfaust = new HFRWavefrontObject(new ResourceLocation(RefStrings.MODID, "models/weapons/fliegerfaust.obj")).asVBO();
 	public static final IModelCustom mike_hawk = new HFRWavefrontObject(new ResourceLocation(RefStrings.MODID, "models/weapons/mike_hawk.obj")).asVBO();
 	public static final IModelCustom minigun = new HFRWavefrontObject(new ResourceLocation(RefStrings.MODID, "models/weapons/minigun.obj")).asVBO();
 	public static final IModelCustom missile_launcher = new HFRWavefrontObject(new ResourceLocation(RefStrings.MODID, "models/weapons/missile_launcher.obj")).asVBO();
@@ -1017,6 +1021,8 @@ public class ResourceManager {
 	public static final IModelCustom armor_envsuit = new HFRWavefrontObject(new ResourceLocation(RefStrings.MODID, "models/armor/envsuit.obj")).asVBO();
 	public static final IModelCustom armor_taurun = new HFRWavefrontObject(new ResourceLocation(RefStrings.MODID, "models/armor/taurun.obj")).asVBO();
 	public static final IModelCustom armor_trenchmaster = new HFRWavefrontObject(new ResourceLocation(RefStrings.MODID, "models/armor/trenchmaster.obj")).asVBO();
+	
+	public static final IModelCustom jetpack_universal = new HFRWavefrontObject(new ResourceLocation(RefStrings.MODID, "models/armor/jetpack.obj")).asVBO();
 
 	////Texture Items
 
@@ -1059,6 +1065,7 @@ public class ResourceManager {
 	public static final ResourceLocation dani_lunar_tex = new ResourceLocation(RefStrings.MODID, "textures/models/weapons/dani_lunar.png");
 	public static final ResourceLocation henry_tex = new ResourceLocation(RefStrings.MODID, "textures/models/weapons/henry.png");
 	public static final ResourceLocation henry_lincoln_tex = new ResourceLocation(RefStrings.MODID, "textures/models/weapons/henry_lincoln.png");
+	public static final ResourceLocation henry_counter_tex = new ResourceLocation(RefStrings.MODID, "textures/models/weapons/henry_counter.png");
 	public static final ResourceLocation greasegun_tex = new ResourceLocation(RefStrings.MODID, "textures/models/weapons/greasegun.png");
 	public static final ResourceLocation greasegun_clean_tex = new ResourceLocation(RefStrings.MODID, "textures/models/weapons/greasegun_clean.png");
 	public static final ResourceLocation maresleg_tex = new ResourceLocation(RefStrings.MODID, "textures/models/weapons/maresleg.png");
@@ -1098,10 +1105,13 @@ public class ResourceManager {
 	public static final ResourceLocation whiskey_tex = new ResourceLocation(RefStrings.MODID, "textures/models/weapons/whiskey.png");
 	public static final ResourceLocation quadro_tex = new ResourceLocation(RefStrings.MODID, "textures/models/weapons/quadro.png");
 	public static final ResourceLocation quadro_rocket_tex = new ResourceLocation(RefStrings.MODID, "textures/models/weapons/quadro_rocket.png");
+	public static final ResourceLocation fliegerfaust_tex = new ResourceLocation(RefStrings.MODID, "textures/models/weapons/fliegerfaust.png");
 	public static final ResourceLocation minigun_tex = new ResourceLocation(RefStrings.MODID, "textures/models/weapons/minigun.png");
 	public static final ResourceLocation minigun_lacunae_tex = new ResourceLocation(RefStrings.MODID, "textures/models/weapons/minigun_lacunae.png");
+	public static final ResourceLocation minigun_hell_tex = new ResourceLocation(RefStrings.MODID, "textures/models/weapons/minigun_hell.png");
 	public static final ResourceLocation minigun_dual_tex = new ResourceLocation(RefStrings.MODID, "textures/models/weapons/minigun_dual.png");
 	public static final ResourceLocation missile_launcher_tex = new ResourceLocation(RefStrings.MODID, "textures/models/weapons/missile_launcher.png");
+	public static final ResourceLocation missile_launcher_laser_tex = new ResourceLocation(RefStrings.MODID, "textures/models/weapons/missile_launcher_laser.png");
 	public static final ResourceLocation tesla_cannon_tex = new ResourceLocation(RefStrings.MODID, "textures/models/weapons/tesla_cannon.png");
 	public static final ResourceLocation laser_pistol_tex = new ResourceLocation(RefStrings.MODID, "textures/models/weapons/laser_pistol.png");
 	public static final ResourceLocation laser_pistol_pew_pew_tex = new ResourceLocation(RefStrings.MODID, "textures/models/weapons/laser_pistol_pew_pew.png");
@@ -1240,6 +1250,13 @@ public class ResourceManager {
 	public static final ResourceLocation goggles = new ResourceLocation(RefStrings.MODID, "textures/armor/goggles.png");
 
 	public static final ResourceLocation player_manly_tex = new ResourceLocation(RefStrings.MODID, "textures/entity/player_fem.png");
+
+	public static final ResourceLocation jetpack_base = new ResourceLocation(RefStrings.MODID, "textures/models/jetpack/jetpack_base.png");
+	public static final ResourceLocation jetpack_tank = new ResourceLocation(RefStrings.MODID, "textures/models/jetpack/jetpack_tank.png");
+	public static final ResourceLocation jetpack_thruster = new ResourceLocation(RefStrings.MODID, "textures/models/jetpack/jetpack_thruster.png");
+	public static final ResourceLocation jetpack_thruster_large = new ResourceLocation(RefStrings.MODID, "textures/models/jetpack/jetpack_thruster_large.png");
+	public static final ResourceLocation jetpack_stabilizer = new ResourceLocation(RefStrings.MODID, "textures/models/jetpack/jetpack_stabilizer.png");
+	public static final ResourceLocation jetpack_wings = new ResourceLocation(RefStrings.MODID, "textures/models/jetpack/jetpack_wings.png");
 
 
 

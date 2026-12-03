@@ -13,8 +13,10 @@ import com.hbm.render.util.EnumSymbol;
 import com.hbm.util.CompatFluidRegistry;
 import com.makentmgreatagain.MakeNTMGreatAgain;
 
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.oredict.OreDictionary;
 
 /**
  * 跨 HBM 版本兼容层（dev X5860 ⇄ 航天版 X5778）。
@@ -182,5 +184,51 @@ public class HBMCompat {
 		} catch (Throwable ex) {
 			MakeNTMGreatAgain.LOG.error("炼油厂配方注入失败（HBM 内部结构可能随版本变化），请反馈日志", ex);
 		}
+	}
+
+	/* ---------------- 矿物词典：锌粉 ---------------- */
+
+	/**
+	 * 锌粉矿辞名。HBM 的材质系统按 {@code MaterialShapes.DUST.name() + 材质名} 拼名字，
+	 * 所以材质 Zinc 的粉末就是 {@code dustZinc}；本附属的 powder_zinc_isp 也注册在这条下面。
+	 */
+	public static final String ZINC_DUST_OD = "dustZinc";
+
+	/**
+	 * 把 HBM 自带的锌粉并进 {@link #ZINC_DUST_OD}（幂等，可反复调用）。
+	 *
+	 * <p>航天版 HBM 有 {@code com.hbm.items.ModItems.powder_zinc}（材质 Zinc 自动生成），
+	 * 与附属的 {@code powder_zinc_isp} 是<b>两个不同的物品</b>。附属所有吃锌的配方统一按矿辞
+	 * dustZinc 匹配，两种锌粉就都能下进机器。</p>
+	 *
+	 * <p>航天版一般自己就会把锌粉注册成 dustZinc；这里再查一遍只是兜底（HBM 各版本材质名
+	 * 不一定相同），已经注册过则什么都不做。</p>
+	 */
+	public static void ensureZincDust() {
+		ensureOreDict(ZINC_DUST_OD, hbmItem("powder_zinc"));
+	}
+
+	/** 反射取 com.hbm.items.ModItems 的字段，取不到（该版本没有这个物品）返回 null */
+	public static ItemStack hbmItem(String fieldName) {
+		try {
+			Field field = com.hbm.items.ModItems.class.getField(fieldName);
+			Object value = field.get(null);
+			return value instanceof Item ? new ItemStack((Item) value, 1) : null;
+		} catch (Throwable ignored) {
+			return null;
+		}
+	}
+
+	/** 栈还没进该矿辞才登记：OreDictionary 自己不去重，重复条目会让同一物品在 NEI 里出现多次 */
+	private static void ensureOreDict(String name, ItemStack stack) {
+		if (stack == null) return;
+
+		for (int id : OreDictionary.getOreIDs(stack)) {
+			if (name.equals(OreDictionary.getOreName(id))) return;
+		}
+
+		OreDictionary.registerOre(name, stack);
+		MakeNTMGreatAgain.LOG.info("HBM 自带的" + stack.getUnlocalizedName() + " 未登记矿物词典 "
+				+ name + "，已由附属补登记（两种锌粉现在通用）");
 	}
 }

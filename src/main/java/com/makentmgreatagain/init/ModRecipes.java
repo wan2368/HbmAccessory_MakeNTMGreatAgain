@@ -45,6 +45,8 @@ import static com.hbm.inventory.OreDictManager.TH232;
 
 import com.hbm.inventory.recipes.ChemicalPlantRecipes;
 import com.hbm.inventory.recipes.OutgasserRecipes;
+import com.hbm.inventory.recipes.ParticleAcceleratorRecipes;
+import com.hbm.inventory.recipes.ParticleAcceleratorRecipes.ParticleAcceleratorRecipe;
 import com.hbm.inventory.recipes.CombinationRecipes;
 import com.hbm.inventory.recipes.CrystallizerRecipes;
 import com.hbm.inventory.recipes.MixerRecipes;
@@ -201,12 +203,16 @@ public class ModRecipes {
 		addBatteryArrayStructureRecipes();
 		// 地核线（附属两表：催化化工厂 + 大型离心机）
 		addCoreLineAddonRecipes();
+		// 气凝胶线（大型催化化工厂：气凝胶锭 / 氦气凝锭）
+		addAerogelRecipes();
 		// 流体冷却机
 		addFluidCoolerRecipe();
 		// 排液管
 		addMachineDrainRecipe();
 		// 大型离心机
 		addLargeCentrifugeAssemblyRecipe();
+		// 工业发酵器
+		addIndustrialFermenterAssemblyRecipe();
 		// 电锅炉（移植原版工作台配方）
 		addElectricBoilerRecipe();
 
@@ -237,8 +243,14 @@ public class ModRecipes {
 		addXenTransceiverRecipes();
 		addAtomicDeliveryCraftingRecipes();
 
+		// 附属 12 种 RTG 靶丸无序合成（对标原版 MineralRecipes）+ 12 种枯竭靶丸工作台直接拆解
+		addAddonRTGPelletCraftingRecipes();
+		// 高级自动工作台工作台有序合成
+		addAdvancedAutocrafterRecipe();
+
 		// 大型离心机：灰尘、铁粉、铀粉、水、重砂精矿、铂族精矿、氯气、盐酸、四氯化钛、钛粉、锆粉、铍粉、小撮钕粉、小撮镧粉、铈粉、钍粉、铀粉、金粉、铋粉、铋粒、硫粉、粗铂液、镉粉、铜粉、硫酸锌溶液、铂粉、硫酸、氢氧化钴、石膏、盐水、白砷、硫酸钠
 		LargeCentrifugeRecipes.registerRecipes();
+		addDepletedRTGPelletCentrifugeRecipes();
 
         MakeNTMGreatAgain.LOG.info("ModRecipes: vanilla recipes registered.");
     }
@@ -266,6 +278,13 @@ public class ModRecipes {
 			"GGG",
 			'G', new ItemStack(com.hbm.blocks.ModBlocks.glass_boron),
 			'T', new ItemStack(ModItems.ingot_threx));
+
+		// 铒玻璃板：6 铒玻璃 → 16 铒玻璃板（铒玻璃本体必须由装配机制作）
+		GameRegistry.addShapedRecipe(
+			new ItemStack(ModBlocks.glass_erbium_pane, 16),
+			"GGG",
+			"GGG",
+			'G', new ItemStack(ModBlocks.glass_erbium));
 
 		// Threx 台阶（3 砖 → 6 台阶；2 台阶合回 1 砖）
 		GameRegistry.addShapedRecipe(
@@ -305,6 +324,17 @@ public class ModRecipes {
 			"TT",
 			"TT",
 			'T', new ItemStack(ModBlocks.threx_tile));
+	}
+
+	/** 铒玻璃（必须装配机制作，按名判重）：4 铒板 + 8 铅玻璃 → 8 铒玻璃 */
+	public static void addErbiumGlassAssemblyRecipe() {
+		if(hasGenericRecipe(AssemblyMachineRecipes.INSTANCE, "makentmgreatagain.erbiumGlass")) return;
+		RecipeRegistrar.add(AssemblyMachineRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.erbiumGlass")
+			.setup(100, 2_000)
+			.outputItems(new ItemStack(ModBlocks.glass_erbium, 8))
+			.inputItems(
+				new ComparableStack(ModItems.plate_erbium, 4),
+				new ComparableStack(com.hbm.blocks.ModBlocks.glass_lead, 8)));
 	}
 
 	/** Threx 容器壁与 Threx 外壳（装配机配方，按名判重） */
@@ -615,6 +645,37 @@ public class ModRecipes {
 		}
 
 		addCoreCentrifugeRecipes(melt, ferro, pgm, slag);
+	}
+
+	/**
+	 * 气凝胶线（大型催化化工厂独占配方）：
+	 * <ul>
+	 *   <li>铂催化剂：硅晶圆 + 800mB 氯气 + 2000mB 乙醇(1PU) → 气凝胶锭 + 1000mB 盐酸，600t，600k HE/t</li>
+	 *   <li>CMB 催化剂：气凝胶锭 + 8000mB 氦-3 → 氦气凝锭，300t，250k HE/t</li>
+	 * </ul>
+	 */
+	public static void addAerogelRecipes() {
+		FluidType hcl = HBMCompat.hcl();
+		if(!LargeChemicalFactoryRecipes.hasExclusive("makentmgreatagain.aerogel.synth")) {
+			HeatChemicalRecipe aerogel = new HeatChemicalRecipe("makentmgreatagain.aerogel.synth", 0, 2);
+			aerogel.setup(600, 600_000L);
+			aerogel.inputItems(new ComparableStack(com.hbm.items.ModItems.billet_silicon, 1));
+			aerogel.inputFluids(
+				new FluidStack(Fluids.CHLORINE, 800),
+				new FluidStack(Fluids.ETHANOL, 2_000, 1));
+			aerogel.outputItems(new ItemStack(ModItems.ingot_aerogel, 1));
+			if(hcl != Fluids.NONE) aerogel.outputFluids(new FluidStack(hcl, 1_000));
+			LargeChemicalFactoryRecipes.registerExclusive(aerogel);
+		}
+
+		if(!LargeChemicalFactoryRecipes.hasExclusive("makentmgreatagain.aerogel.helium")) {
+			HeatChemicalRecipe heAerogel = new HeatChemicalRecipe("makentmgreatagain.aerogel.helium", 0, 3);
+			heAerogel.setup(300, 250_000L);
+			heAerogel.inputItems(new ComparableStack(ModItems.ingot_aerogel, 1));
+			heAerogel.inputFluids(new FluidStack(Fluids.HELIUM3, 8_000));
+			heAerogel.outputItems(new ItemStack(ModItems.ingot_helium, 1));
+			LargeChemicalFactoryRecipes.registerExclusive(heAerogel);
+		}
 	}
 
 	/**
@@ -1852,6 +1913,30 @@ public class ModRecipes {
 		MakeNTMGreatAgain.LOG.info("Added assembly recipe: large thermal power station (normal / expensive)");
 	}
 
+	/** 工业发酵器（装配机，双模式）：正常 16电木/聚合物锭+8铸造钢板+16铜板+4马达+8加热线圈；昂贵 16电木/聚合物锭+8焊接钢板+32铜板+8马达+8加热线圈+3铆接固定钢板 */
+	public static void addIndustrialFermenterAssemblyRecipe() {
+		if(ModBlocks.machine_industrial_fermenter == null) return;
+		if(hasGenericRecipe(AssemblyMachineRecipes.INSTANCE, "makentmgreatagain.industrialFermenter")) return;
+		RecipeRegistrar.add(AssemblyMachineRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.industrialFermenter")
+			.setup(300, 1_500)
+			.outputItems(new ItemStack(ModBlocks.machine_industrial_fermenter))
+			.inputItems(
+				new OreDictStack(ANY_PLASTIC.ingot(), 16),
+				new OreDictStack(STEEL.plateCast(), 8),
+				new OreDictStack(CU.plate(), 16),
+				new ComparableStack(com.hbm.items.ModItems.motor, 4),
+				new ComparableStack(com.hbm.items.ModItems.coil_tungsten, 8))
+			.inputItemsEx(
+				new OreDictStack(ANY_PLASTIC.ingot(), 16),
+				new OreDictStack(STEEL.plateWelded(), 8),
+				new OreDictStack(CU.plate(), 32),
+				new ComparableStack(com.hbm.items.ModItems.motor, 8),
+				new ComparableStack(com.hbm.items.ModItems.coil_tungsten, 8),
+				new ComparableStack(com.hbm.items.ModItems.item_expensive, 3, EnumExpensiveType.STEEL_PLATING)));
+
+		MakeNTMGreatAgain.LOG.info("Added assembly recipe: industrial fermenter (normal / expensive)");
+	}
+
 	/** 化学工厂：石油/煤/褐煤焦炭 + 2000mb氢气 + 2000mb水 → 4000mb合成气（仅限这三种焦炭） */
 	public static void addCokeSyngasRecipes() {
 		addCokeSyngas("makentmgreatagain.syngas.petcoke", new ComparableStack(com.hbm.items.ModItems.coke, 1, com.hbm.items.ItemEnums.EnumCokeType.PETROLEUM));
@@ -2272,22 +2357,24 @@ public class ModRecipes {
 							 new ItemStack(com.hbm.items.ModItems.sulfur, 1)));
 		}
 
-		// 铅锌烧结块、二氧化硫
+		// 铅锌烧结块、锌粉、二氧化硫
 		if(!LargeChemicalFactoryRecipes.hasExclusive("makentmgreatagain.leadzinc.roast")) {
 			LargeChemicalFactoryRecipes.registerExclusive(new HeatChemicalRecipe("makentmgreatagain.leadzinc.roast", 250_000)
 				.setupNamed(600, 3_000)
 				.inputItems(new ComparableStack(ModItems.leadzinc_concentrate, 2))
 				.inputFluids(new FluidStack(Fluids.OXYGEN, 500))
-				.outputItems(new ItemStack(ModItems.leadzinc_sinter, 2))
+				.outputItems(new ItemStack(ModItems.leadzinc_sinter, 2),
+							 new ItemStack(ModItems.powder_zinc_isp, 2))
 				.outputFluids(new FluidStack(so2, 600)));
 		}
 
-		// 含镉浸出液、硫酸锌溶液
+		// 锌粉、含镉浸出液、硫酸锌溶液
 		if(!hasChemRecipe("makentmgreatagain.leadzinc.leach")) {
 			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.leadzinc.leach")
 				.setupNamed(500, 2_500)
 				.inputItems(new ComparableStack(ModItems.bp_blue_powder, 2))
 				.inputFluids(new FluidStack(Fluids.SULFURIC_ACID, 500), new FluidStack(nitrobenzene, 500))
+				.outputItems(new ItemStack(ModItems.powder_zinc_isp, 5))
 				.outputFluids(new FluidStack(cdLiq, 500), new FluidStack(znSol, 500)));
 		}
 
@@ -2321,7 +2408,8 @@ public class ModRecipes {
 		if(!hasChemRecipe("makentmgreatagain.leadzinc.cementation")) {
 			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.leadzinc.cementation")
 				.setupNamed(400, 1_500)
-				.inputItems(new ComparableStack(ModItems.powder_zinc_isp, 1))
+				// 锌粉按矿辞 dustZinc 匹配：航天版 HBM 自带的 powder_zinc 与附属的 powder_zinc_isp 通用
+				.inputItems(new OreDictStack(HBMCompat.ZINC_DUST_OD, 1))
 				.inputFluids(new FluidStack(cdLiq, 500))
 				.outputItems(new ItemStack(com.hbm.items.ModItems.powder_cadmium, 2))
 				.outputFluids(new FluidStack(znSol, 300)));
@@ -2335,13 +2423,14 @@ public class ModRecipes {
 				.outputFluids(new FluidStack(na2so3, 1_000)));
 		}
 
-		// 白砷、含镉浸出液、硫酸锌溶液
+		// 白砷、锌粉、含镉浸出液、硫酸锌溶液
 		if(!LargeChemicalFactoryRecipes.hasExclusive("makentmgreatagain.leadzinc.dearsenify")) {
 			LargeChemicalFactoryRecipes.registerExclusive(new HeatChemicalRecipe("makentmgreatagain.leadzinc.dearsenify", 200_000)
 				.setupNamed(800, 4_000)
 				.inputItems(new ComparableStack(ModItems.bp_blue_powder, 2))
 				.inputFluids(new FluidStack(Fluids.SULFURIC_ACID, 500), new FluidStack(na2so3, 500), new FluidStack(aniline, 250))
-				.outputItems(new ItemStack(ModItems.arsenic_trioxide, 3))
+				.outputItems(new ItemStack(ModItems.arsenic_trioxide, 3),
+							 new ItemStack(ModItems.powder_zinc_isp, 4))
 				.outputFluids(new FluidStack(cdLiq, 500), new FluidStack(znSol, 400)));
 		}
 
@@ -2512,21 +2601,13 @@ public class ModRecipes {
 		}
 
 		// 砷浸出渣、硫粉、金硫代硫酸溶液
+		// 输入走矿辞 oreRefractoryGold：主世界与 Duna 两块矿注册在同一个矿辞里
+		// （ModBlocks.java:348 / :379），一条配方就能吃两种矿，NEI 里也只出现一页，
+		// 不会再出现「同一套材料产物、只有矿块图标不同」的重复配方。
 		if(!LargeChemicalFactoryRecipes.hasExclusive("makentmgreatagain.gold.leach")) {
 			LargeChemicalFactoryRecipes.registerExclusive(new HeatChemicalRecipe("makentmgreatagain.gold.leach", 120_000)
-				.setupNamed(2_400, 3_000)
-				.inputItems(new ComparableStack(ModBlocks.ore_refractory_gold, 1), new OreDictStack(CU.dust(), 1))
-				.inputFluids(new FluidStack(thio, 1_000), new FluidStack(Fluids.OXYGEN, 500))
-				.outputItems(new ItemStack(ModItems.arsenical_residue, 1),
-							 new ItemStack(com.hbm.items.ModItems.sulfur, 2))
-				.outputFluids(new FluidStack(auThio, 1_000)));
-		}
-
-		// Duna 变体：ComparableStack 精确匹配方块，同参数另登记一条，产物与主世界完全一致
-		if(ModBlocks.ore_refractory_gold_duna != null && !LargeChemicalFactoryRecipes.hasExclusive("makentmgreatagain.gold.leachDuna")) {
-			LargeChemicalFactoryRecipes.registerExclusive(new HeatChemicalRecipe("makentmgreatagain.gold.leachDuna", 120_000)
-				.setupNamed(2_400, 3_000)
-				.inputItems(new ComparableStack(ModBlocks.ore_refractory_gold_duna, 1), new OreDictStack(CU.dust(), 1))
+				.setupNamed(700, 3_000)
+				.inputItems(new OreDictStack("oreRefractoryGold", 1), new OreDictStack(CU.dust(), 1))
 				.inputFluids(new FluidStack(thio, 1_000), new FluidStack(Fluids.OXYGEN, 500))
 				.outputItems(new ItemStack(ModItems.arsenical_residue, 1),
 							 new ItemStack(com.hbm.items.ModItems.sulfur, 2))
@@ -2537,7 +2618,7 @@ public class ModRecipes {
 		if(!hasChemRecipe("makentmgreatagain.gold.cementation")) {
 			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.gold.cementation")
 				.setupNamed(600, 2_500)
-				.inputItems(new ComparableStack(ModItems.powder_zinc_isp, 1))
+				.inputItems(new OreDictStack(HBMCompat.ZINC_DUST_OD, 1))   // 锌粉同上，吃 dustZinc
 				// inputFluids 是赋值语义，多流体必须放进同一次调用
 				.inputFluids(new FluidStack(auThio, 500), new FluidStack(Fluids.GAS_COKER, 2_000))
 				.outputItems(new ItemStack(com.hbm.items.ModItems.powder_gold, 4),
@@ -2587,6 +2668,55 @@ public class ModRecipes {
 			new FluidStack(so2, 1_400));
 
 		MakeNTMGreatAgain.LOG.info("Added combination furnace recipe: 1 sulfur dust -> 1400 SO2");
+	}
+
+	/** 复式炼焦炉（前期水银兜底）：1 红石 → 10 mB 水银；1 红石块 → 90 mB 水银 */
+	public static void addRedstoneCombinationMercuryRecipes() {
+		ItemStack redstone = new ItemStack(Items.redstone);
+		ItemStack redstoneBlock = new ItemStack(Blocks.redstone_block);
+		boolean hasDust = false;
+		boolean hasBlock = false;
+		for(Object keyObj : CombinationRecipes.recipes.keySet()) {
+			if(keyObj instanceof AStack) {
+				AStack a = (AStack) keyObj;
+				if(a.matchesRecipe(redstone, true)) hasDust = true;
+				if(a.matchesRecipe(redstoneBlock, true)) hasBlock = true;
+			} else if(keyObj instanceof String) {
+				String s = (String) keyObj;
+				if("dustRedstone".equals(s)) hasDust = true;
+				if("blockRedstone".equals(s)) hasBlock = true;
+			}
+		}
+		if(!hasDust) {
+			CompatRecipeRegistry.registerCombination(
+				new ComparableStack(Items.redstone),
+				null,
+				new FluidStack(Fluids.MERCURY, 10));
+		}
+		if(!hasBlock) {
+			CompatRecipeRegistry.registerCombination(
+				new ComparableStack(Blocks.redstone_block),
+				null,
+				new FluidStack(Fluids.MERCURY, 90));
+		}
+	}
+
+	/** 粒子加速器：超光速粒子胶囊 + 暗物质胶囊 → 快子胶囊（动量 60,000） */
+	public static void addTachyonCapsuleParticleAcceleratorRecipe() {
+		if(ModItems.tachyon_capsule == null) return;
+		for(ParticleAcceleratorRecipe r : ParticleAcceleratorRecipes.recipes) {
+			if(r != null && r.output1 != null && r.output1.getItem() == ModItems.tachyon_capsule) {
+				return;
+			}
+		}
+		ParticleAcceleratorRecipes.recipes.add(new ParticleAcceleratorRecipe(
+			new ComparableStack(com.hbm.items.ModItems.particle_tachyon),
+			new ComparableStack(com.hbm.items.ModItems.particle_dark),
+			60000,
+			new ItemStack(ModItems.tachyon_capsule),
+			null
+		));
+		MakeNTMGreatAgain.LOG.info("Added Particle Accelerator recipe: particle_tachyon + particle_dark (60000) -> tachyon_capsule");
 	}
 
 	/** 二氧化硫 */
@@ -4055,7 +4185,7 @@ public class ModRecipes {
 		MakeNTMGreatAgain.LOG.info("Added deep-sea crystallizer recipes: thorium / cobalt crystal");
 	}
 
-	/** 钍精矿、混合稀土氢氧化物、盐水、小撮钕粉、灰尘、铒粉、粗铂液、金粉、氢氧化钴 */
+	/** 钍精矿、混合稀土氢氧化物、盐水、小撮钕粉、小撮镧粉、铒富集粉、灰尘、铒粉、粗铂液、金粉、氢氧化钴 */
 	public static void addDeepSeaPUREXRecipes() {
 		FluidType tbpkero = addonFluid(ModFluids.TBP_KERO);
 		FluidType coLiquor = addonFluid(ModFluids.COBALT_LIQUOR);
@@ -4084,24 +4214,26 @@ public class ModRecipes {
 				.outputItems(new ItemStack(ModItems.thorium_concentrate, 2)));
 		}
 
-		// 混合稀土氢氧化物、盐水（稀土改直接沉淀：稀土混粉+碱液，不再经母液）
+		// 混合稀土氢氧化物、盐水（稀土改直接沉淀：稀土混粉+碱液，不再经母液；1:1 沉淀，不再对半折）
 		if(brine != Fluids.NONE && !hasGenericRecipe(PUREXRecipes.INSTANCE, "makentmgreatagain.deepsea.d7")) {
 			RecipeRegistrar.add(PUREXRecipes.INSTANCE, (PUREXRecipe) new PUREXRecipe("makentmgreatagain.deepsea.d7")
-				.setup(300, 6_000)
+				.setup(200, 6_000)
 				.inputItems(new ComparableStack(ModItems.rare_earth_mix, 4))
 				.inputFluids(new FluidStack(Fluids.LYE, 500))
-				.outputItems(new ItemStack(ModItems.mixed_re_hydroxide, 2))
+				.outputItems(new ItemStack(ModItems.mixed_re_hydroxide, 4))
 				.outputFluids(new FluidStack(brine, 800)));
 		}
 
-		// 小撮钕粉、灰尘
+		// 小撮钕粉、小撮镧粉、铒富集粉、灰尘（稀土分离：一次把氢氧化物拆成钕/镧/铒三路）
 		if(hcl != Fluids.NONE && !hasGenericRecipe(PUREXRecipes.INSTANCE, "makentmgreatagain.deepsea.d8")) {
 			RecipeRegistrar.add(PUREXRecipes.INSTANCE, (PUREXRecipe) new PUREXRecipe("makentmgreatagain.deepsea.d8")
 				.setup(300, 6_000)
 				.inputItems(new ComparableStack(ModItems.mixed_re_hydroxide, 2))
-				.inputFluids(new FluidStack(hcl, 200))
-				.outputItems(new ItemStack(com.hbm.items.ModItems.powder_neodymium_tiny, 1),
-							 new ItemStack(com.hbm.items.ModItems.dust, 2)));
+				.inputFluids(new FluidStack(hcl, 250))
+				.outputItems(new ItemStack(com.hbm.items.ModItems.powder_neodymium_tiny, 6),
+							 new ItemStack(com.hbm.items.ModItems.powder_lanthanium_tiny, 4),
+							 new ItemStack(ModItems.erbium_enriched_powder, 2),
+							 new ItemStack(com.hbm.items.ModItems.dust, 1)));
 		}
 
 		// 铒粉、小撮钕粉、灰尘
@@ -4219,7 +4351,7 @@ public class ModRecipes {
 		step("metalShredder",        MNGAMetals::addShredderRecipes);
 		step("metalBolts",           MNGAMetals::addBoltRecipes);
 		step("metalBlocks",          MNGAMetals::addBlockRecipes);
-		step("metalSolidify",        MNGAMetals::addSolidificationRecipe);
+		step("metalSolidifyCleanup", MNGAMetals::removeLegacyHeliumSolidificationRecipe);
 		step("metalLiquefy",         MNGAMetals::addLiquefactionRecipe);
 		step("heliumAlloy",          MNGAMetals::addHeliumAlloyRecipe);
 		step("advancedAlloy",        ModRecipes::addAdvancedAlloyRecipe);
@@ -4253,12 +4385,15 @@ public class ModRecipes {
 		step("nuclearExplosionGeneratorAssembly", ModRecipes::addNuclearExplosionGeneratorRecipe);
 		step("addFluidCoolerRecipe", ModRecipes::addFluidCoolerRecipe);
 		step("largeCentrifugeAssembly", ModRecipes::addLargeCentrifugeAssemblyRecipe);
+		step("industrialFermenterAssembly", ModRecipes::addIndustrialFermenterAssemblyRecipe);
 		// 核装药核心（gadget_core 同型球）：装配机配方，同样必须在 postInit 兜底注册
 		step("nukeCores", ModNukeCores::addRecipes);
 		// 钍232→钍燃料棒除气机配方删除（用户要求），兜底通路同样执行
 		step("removeThoriumFuelOutgasser", ModRecipes::removeThoriumFuelOutgasserRecipes);
 		// ===== 监听器已有、兜底缺失的补齐（玩家已有 JSON 时监听不触发，全靠这里）=====
 		step("bioOilChain",          ModRecipes::addBioOilChainRecipes);
+		step("redstoneCombMercury",  ModRecipes::addRedstoneCombinationMercuryRecipes);
+		step("tachyonCapsulePA",     ModRecipes::addTachyonCapsuleParticleAcceleratorRecipe);
 		step("cokeSyngas",           ModRecipes::addCokeSyngasRecipes);
 		step("scheeliteChemical",    com.makentmgreatagain.recipes.ScheeliteRecipes::addChemicalPlantRecipes);
 		step("scheeliteShredder",    com.makentmgreatagain.recipes.ScheeliteRecipes::addShredderRecipes);
@@ -4286,7 +4421,13 @@ public class ModRecipes {
 		step("stellaratorAssembly",       ModRecipes::addStellaratorRecipe);
 		step("plasmaHeaterAssembly",      ModRecipes::addPlasmaHeaterRecipe);
 		step("threxStructuralAssembly",   ModRecipes::addThrexStructuralAssemblyRecipes);
+		step("erbiumGlassAssembly",       ModRecipes::addErbiumGlassAssemblyRecipe);
 		step("brimstoneChemical",         ModRecipes::addBrimstoneChemicalRecipes);
+		step("erbiumPolarizedLens",       ModRecipes::addErbiumPolarizedLensRecipe);
+		step("erbiumTargetChemical",      ModRecipes::addErbiumTargetChemicalRecipes);
+		step("erbiumTargetOutgasser",     ModRecipes::addErbiumTargetOutgasserRecipes);
+		step("erbiumTargetAccelerator",   ModRecipes::addErbiumTargetAcceleratorRecipes);
+		step("erbiumTargetExposure",      ModRecipes::addErbiumTargetExposureRecipes);
 		step("electricBlastFurnaceAssembly", ModRecipes::addElectricBlastFurnaceRecipe);
 		step("parallelUpgradeAssembly",   ModRecipes::addParallelUpgradeAssemblyRecipes);
 		step("parallelUpgradePrecAss",    ModRecipes::addParallelUpgradePrecAssRecipes);
@@ -4379,6 +4520,13 @@ public class ModRecipes {
 		step("petroOrePyro",         ModRecipes::addPetroOrePyroRecipes);
 		step("petroOreChemical",     ModRecipes::addPetroOreChemicalRecipes);
 		step("petroOreCentrifuge",   ModRecipes::addPetroOreCentrifugeRecipes);
+		// 超重核废混液 → 六氟化Tc-388 → Tc-388 粉/锭/靶丸 终局核化工链
+		step("tc388Chemical",        ModRecipes::addTc388ChemicalRecipes);
+		step("tc388Pyro",            ModRecipes::addTc388PyroRecipe);
+		step("tc388Crystallizer",    ModRecipes::addTc388CrystallizerRecipe);
+		step("tc388Arc",             ModRecipes::addTc388ArcRecipe);
+		step("tc388Accelerator",     ModRecipes::addTc388ParticleAcceleratorRecipes);
+		step("depletedRTGCentrifuge", ModRecipes::addDepletedRTGPelletCentrifugeRecipes);
 
 		MakeNTMGreatAgain.LOG.info("postInit 兜底注入完成（若 config/hbmRecipes 存在玩家版配置，本次注入即为生效来源）");
 	}
@@ -4740,6 +4888,304 @@ public class ModRecipes {
 			'X', ModItems.crystal_xen_unstable));
 	}
 
+	/** 铒偏光镜片：仅限大型催化化工厂（35,000 TU），2×偏光玻璃片 + 2×铒板 + 500 mB 氢氟酸 → 2×铒偏光镜片 */
+	public static void addErbiumPolarizedLensRecipe() {
+		if(LargeChemicalFactoryRecipes.hasExclusive("makentmgreatagain.erbiumPolarizedLens")) return;
+		FluidType hf = addonFluid(ModFluids.HYDROFLUORIC_ACID);
+		if(hf == Fluids.NONE) return;
+
+		LargeChemicalFactoryRecipes.registerExclusive(
+			new HeatChemicalRecipe("makentmgreatagain.erbiumPolarizedLens", 35_000)
+				.setup(200, 10_000)
+				.inputItems(
+					new ComparableStack(com.hbm.items.ModItems.part_generic, 2, EnumPartType.GLASS_POLARIZED.ordinal()),
+					new ComparableStack(ModItems.plate_erbium, 2))
+				.inputFluids(new FluidStack(hf, 500))
+				.outputItems(new ItemStack(ModItems.erbium_polarized_lens, 2)));
+	}
+
+	/**
+	 * 铒中子靶双阶化工产线：
+	 * 一阶：制靶（化工厂）→ 活化（仿星器/核爆发生器/照射室/粒子加速器）→ 氢氟酸浸出（化工厂）→ 离心分离（大型离心机）
+	 * 二阶：Sa酸化制靶（大型催化化工厂 80k TU）→ 超活化（四通路）→ 氟化氧化浸出（大型催化化工厂 250k TU + 铂催化）
+	 *       → 萃取结晶（化工厂）→ 高温氢还原（大型催化化工厂 400k TU）→ 12×Sa326粉 + 4×Sa327粒
+	 */
+	public static void addErbiumTargetChemicalRecipes() {
+		if(ModItems.erbium_deuteride_target == null || ModItems.schrabidium_erbium_crystal == null) return;
+		FluidType hf = addonFluid(ModFluids.HYDROFLUORIC_ACID);
+		FluidType wasteAcid = addonFluid(ModFluids.WASTE_ACID);
+		FluidType leach = addonFluid(ModFluids.ACTIVATED_ERBIUM_LEACH);
+		FluidType liquor = addonFluid(ModFluids.SCHRABIDIUM_ERBIUM_LIQUOR);
+
+		// 一阶① 制靶（化工厂）：2×铒板 + 1×铸造钨板 + 4,000 mB 氘 → 2×氘化铒中子靶
+		if(!hasGenericRecipe(ChemicalPlantRecipes.INSTANCE, "makentmgreatagain.erbium.t1_target")) {
+			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.erbium.t1_target")
+				.setup(200, 4_000)
+				.inputItems(
+					new ComparableStack(ModItems.plate_erbium, 2),
+					new OreDictStack(W.plateCast(), 1))
+				.inputFluids(new FluidStack(Fluids.DEUTERIUM, 4_000))
+				.outputItems(new ItemStack(ModItems.erbium_deuteride_target, 2)));
+		}
+
+		// 一阶③ 氢氟酸浸出（化工厂）：2×活化铒靶 + 2,000 mB 氢氟酸 → 2,000 mB 活化铒浸出液 + 1×钨粉
+		if(hf != Fluids.NONE && leach != Fluids.NONE
+				&& !hasGenericRecipe(ChemicalPlantRecipes.INSTANCE, "makentmgreatagain.erbium.t1_leach")) {
+			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.erbium.t1_leach")
+				.setup(200, 5_000)
+				.inputItems(new ComparableStack(ModItems.activated_erbium_target, 2))
+				.inputFluids(new FluidStack(hf, 2_000))
+				.outputItems(new ItemStack(com.hbm.items.ModItems.powder_tungsten, 1))
+				.outputFluids(new FluidStack(leach, 2_000)));
+		}
+
+		// 二阶① 制靶（仅限大型催化化工厂，80,000 TU）：2×铒粉 + 1×焊接锝钢板/焊接镉钢板 + 4,000 mB Sa酸 → 2×Sa酸化铒靶
+		if(!LargeChemicalFactoryRecipes.hasExclusive("makentmgreatagain.erbium.t2_target")) {
+			LargeChemicalFactoryRecipes.registerExclusive(
+				new HeatChemicalRecipe("makentmgreatagain.erbium.t2_target", 80_000)
+					.setup(240, 12_000)
+					.inputItems(
+						new ComparableStack(ModItems.powder_erbium, 2),
+						new OreDictStack(ANY_RESISTANTALLOY.plateWelded(), 1))
+					.inputFluids(new FluidStack(Fluids.SCHRABIDIC, 4_000))
+					.outputItems(new ItemStack(ModItems.erbium_schrabidate_target, 2)));
+		}
+
+		// 二阶③ 高温氟化氧化浸出（仅限大型催化化工厂，250,000 TU + 铂合金催化转换器）：
+		// 2×超活化Sa酸化铒 + 2,000 mB 氢氟酸 + 1,000 mB 过氧化氢 → 2,000 mB 富Sa铒母液 + 1×铒粉
+		if(hf != Fluids.NONE && liquor != Fluids.NONE
+				&& !LargeChemicalFactoryRecipes.hasExclusive("makentmgreatagain.erbium.t2_leach")) {
+			LargeChemicalFactoryRecipes.registerExclusive(
+				new HeatChemicalRecipe("makentmgreatagain.erbium.t2_leach", 250_000, 2)
+					.setup(240, 25_000)
+					.inputItems(new ComparableStack(ModItems.super_activated_erbium_schrabidate, 2))
+					.inputFluids(
+						new FluidStack(hf, 2_000),
+						new FluidStack(Fluids.PEROXIDE, 1_000))
+					.outputItems(new ItemStack(ModItems.powder_erbium, 1))
+					.outputFluids(new FluidStack(liquor, 2_000)));
+		}
+
+		// 二阶④ 萃取结晶（化工厂）：2,000 mB 富Sa铒母液 + 500 mB 高性能溶剂 → 4×富Sa铒晶块 + 500 mB 废酸
+		if(liquor != Fluids.NONE && wasteAcid != Fluids.NONE
+				&& !hasGenericRecipe(ChemicalPlantRecipes.INSTANCE, "makentmgreatagain.erbium.t2_crystal")) {
+			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.erbium.t2_crystal")
+				.setup(200, 8_000)
+				.inputFluids(
+					new FluidStack(liquor, 2_000),
+					new FluidStack(Fluids.RADIOSOLVENT, 500))
+				.outputItems(new ItemStack(ModItems.schrabidium_erbium_crystal, 4))
+				.outputFluids(new FluidStack(wasteAcid, 500)));
+		}
+
+		// 二阶⑤ 高温液氢还原提纯（仅限大型催化化工厂，400,000 TU）：
+		// 2×富Sa铒晶块 + 4,000 mB 液氢 → 12×Sa326粉 + 4×Sa327粒
+		if(!LargeChemicalFactoryRecipes.hasExclusive("makentmgreatagain.erbium.t2_reduce")) {
+			LargeChemicalFactoryRecipes.registerExclusive(
+				new HeatChemicalRecipe("makentmgreatagain.erbium.t2_reduce", 400_000)
+					.setup(300, 30_000)
+					.inputItems(new ComparableStack(ModItems.schrabidium_erbium_crystal, 2))
+					.inputFluids(new FluidStack(Fluids.HYDROGEN, 4_000))
+					.outputItems(
+						new ItemStack(com.hbm.items.ModItems.powder_schrabidium, 12),
+						new ItemStack(com.hbm.items.ModItems.nugget_solinium, 4)));
+		}
+
+		// 二阶支线：富Sa铒母液磁化钨合成（仅限大型催化化工厂，350,000 TU + 铂合金催化转换器）：
+		// 1,000 mB 富Sa铒母液 + 500 mB 离子凝胶 + 4×钨粉 → 4×磁化钨锭 + 2×Sa酸铁粉
+		if(liquor != Fluids.NONE
+				&& !LargeChemicalFactoryRecipes.hasExclusive("makentmgreatagain.erbium.t2_magtungsten")) {
+			LargeChemicalFactoryRecipes.registerExclusive(
+				new HeatChemicalRecipe("makentmgreatagain.erbium.t2_magtungsten", 350_000, 2)
+					.setup(260, 28_000)
+					.inputItems(new ComparableStack(com.hbm.items.ModItems.powder_tungsten, 4))
+					.inputFluids(
+						new FluidStack(liquor, 1_000),
+						new FluidStack(Fluids.IONGEL, 500))
+					.outputItems(
+						new ItemStack(com.hbm.items.ModItems.ingot_magnetized_tungsten, 4),
+						new ItemStack(com.hbm.items.ModItems.powder_schrabidate, 2)));
+		}
+
+		// 三阶（星辉-富勒烯线）① 制靶（仅限大型催化化工厂，120,000 TU）：
+		// 2×铒板 + 1×焊接CMB钢板 + 2,000 mB 富勒烯溶液 + 1,000 mB 离子凝胶 → 2×富勒烯铒中子靶
+		if(ModItems.erbium_fullerene_target != null
+				&& !LargeChemicalFactoryRecipes.hasExclusive("makentmgreatagain.erbium.t3_target")) {
+			LargeChemicalFactoryRecipes.registerExclusive(
+				new HeatChemicalRecipe("makentmgreatagain.erbium.t3_target", 120_000)
+					.setup(240, 15_000)
+					.inputItems(
+						new ComparableStack(ModItems.plate_erbium, 2),
+						new OreDictStack(CMB.plateWelded(), 1))
+					.inputFluids(
+						new FluidStack(Fluids.FULLERENE, 2_000),
+						new FluidStack(Fluids.IONGEL, 1_000))
+					.outputItems(new ItemStack(ModItems.erbium_fullerene_target, 2)));
+		}
+
+		// 三阶（星辉-富勒烯线）③ 高温氟化萃取（仅限大型催化化工厂，300,000 TU + 铂合金催化转换器）：
+		// 2×超活化富勒烯铒靶 + 2,000 mB 氢氟酸 + 1,000 mB 高性能溶剂 → 2,000 mB 星辉富勒烯萃液 + 1×铒粉 + 2×晶化富勒烯
+		FluidType fullereneExtract = addonFluid(ModFluids.ERBIUM_FULLERENE_EXTRACT);
+		if(ModItems.activated_erbium_fullerene_target != null && hf != Fluids.NONE && fullereneExtract != Fluids.NONE
+				&& !LargeChemicalFactoryRecipes.hasExclusive("makentmgreatagain.erbium.t3_extract")) {
+			LargeChemicalFactoryRecipes.registerExclusive(
+				new HeatChemicalRecipe("makentmgreatagain.erbium.t3_extract", 300_000, 2)
+					.setup(240, 25_000)
+					.inputItems(new ComparableStack(ModItems.activated_erbium_fullerene_target, 2))
+					.inputFluids(
+						new FluidStack(hf, 2_000),
+						new FluidStack(Fluids.RADIOSOLVENT, 1_000))
+					.outputItems(
+						new ItemStack(ModItems.powder_erbium, 1),
+						new ItemStack(com.hbm.items.ModItems.ingot_cft, 2))
+					.outputFluids(new FluidStack(fullereneExtract, 2_000)));
+		}
+	}
+
+	/** 铒中子靶 RBMK 辐照通道 / 聚变增殖毯（Outgasser）活化配方：吃中子通量，不需要粒子胶囊，无需仿星器与核爆发生器 */
+	public static void addErbiumTargetOutgasserRecipes() {
+		if(ModItems.erbium_deuteride_target != null && ModItems.activated_erbium_target != null) {
+			ComparableStack t1 = new ComparableStack(ModItems.erbium_deuteride_target);
+			if(!OutgasserRecipes.recipes.containsKey(t1)) {
+				OutgasserRecipes.recipes.put(t1, new OutgasserRecipes.OutgasserRecipe(
+					new ItemStack(ModItems.activated_erbium_target),
+					new FluidStack(Fluids.HELIUM3, 1_000)));
+			}
+		}
+		if(ModItems.erbium_schrabidate_target != null && ModItems.super_activated_erbium_schrabidate != null) {
+			ComparableStack t2 = new ComparableStack(ModItems.erbium_schrabidate_target);
+			if(!OutgasserRecipes.recipes.containsKey(t2)) {
+				OutgasserRecipes.recipes.put(t2, new OutgasserRecipes.OutgasserRecipe(
+					new ItemStack(ModItems.super_activated_erbium_schrabidate),
+					new FluidStack(Fluids.SAS3, 1_000)));
+			}
+		}
+		if(ModItems.erbium_fullerene_target != null && ModItems.activated_erbium_fullerene_target != null) {
+			ComparableStack t3 = new ComparableStack(ModItems.erbium_fullerene_target);
+			if(!OutgasserRecipes.recipes.containsKey(t3)) {
+				OutgasserRecipes.recipes.put(t3, new OutgasserRecipes.OutgasserRecipe(
+					new ItemStack(ModItems.activated_erbium_fullerene_target),
+					null));
+			}
+		}
+	}
+
+	/** 铒中子靶粒子加速器活化配方：纯电力驱动，无需反应堆/仿星器/核爆发生器 */
+	public static void addErbiumTargetAcceleratorRecipes() {
+		if(ModItems.erbium_deuteride_target != null && ModItems.activated_erbium_target != null) {
+			boolean exists = false;
+			for(com.hbm.inventory.recipes.ParticleAcceleratorRecipes.ParticleAcceleratorRecipe r
+					: com.hbm.inventory.recipes.ParticleAcceleratorRecipes.recipes) {
+				if(r.output1 != null && r.output1.getItem() == ModItems.activated_erbium_target) {
+					exists = true;
+					break;
+				}
+			}
+			if(!exists) {
+				com.hbm.inventory.recipes.ParticleAcceleratorRecipes.recipes.add(
+					new com.hbm.inventory.recipes.ParticleAcceleratorRecipes.ParticleAcceleratorRecipe(
+						new ComparableStack(ModItems.erbium_deuteride_target),
+						new ComparableStack(com.hbm.items.ModItems.particle_hydrogen),
+						200,
+						new ItemStack(ModItems.activated_erbium_target),
+						new ItemStack(com.hbm.items.ModItems.particle_empty)));
+			}
+		}
+		if(ModItems.erbium_schrabidate_target != null && ModItems.super_activated_erbium_schrabidate != null) {
+			boolean exists = false;
+			for(com.hbm.inventory.recipes.ParticleAcceleratorRecipes.ParticleAcceleratorRecipe r
+					: com.hbm.inventory.recipes.ParticleAcceleratorRecipes.recipes) {
+				if(r.output1 != null && r.output1.getItem() == ModItems.super_activated_erbium_schrabidate) {
+					exists = true;
+					break;
+				}
+			}
+			if(!exists) {
+				com.hbm.inventory.recipes.ParticleAcceleratorRecipes.recipes.add(
+					new com.hbm.inventory.recipes.ParticleAcceleratorRecipes.ParticleAcceleratorRecipe(
+						new ComparableStack(ModItems.erbium_schrabidate_target),
+						new ComparableStack(com.hbm.items.ModItems.particle_lead),
+						500,
+						new ItemStack(ModItems.super_activated_erbium_schrabidate),
+						new ItemStack(com.hbm.items.ModItems.particle_empty)));
+			}
+		}
+		if(ModItems.erbium_fullerene_target != null && ModItems.activated_erbium_fullerene_target != null) {
+			boolean exists = false;
+			for(com.hbm.inventory.recipes.ParticleAcceleratorRecipes.ParticleAcceleratorRecipe r
+					: com.hbm.inventory.recipes.ParticleAcceleratorRecipes.recipes) {
+				if(r.output1 != null && r.output1.getItem() == ModItems.activated_erbium_fullerene_target) {
+					exists = true;
+					break;
+				}
+			}
+			if(!exists) {
+				com.hbm.inventory.recipes.ParticleAcceleratorRecipes.recipes.add(
+					new com.hbm.inventory.recipes.ParticleAcceleratorRecipes.ParticleAcceleratorRecipe(
+						new ComparableStack(ModItems.erbium_fullerene_target),
+						new ComparableStack(com.hbm.items.ModItems.particle_copper),
+						400,
+						new ItemStack(ModItems.activated_erbium_fullerene_target),
+						new ItemStack(com.hbm.items.ModItems.particle_empty)));
+			}
+		}
+	}
+
+	/** 铒中子靶辐照舱（ExposureChamber）活化配方：1 颗粒子胶囊批量转化 8 个靶 */
+	public static void addErbiumTargetExposureRecipes() {
+		if(ModItems.erbium_deuteride_target != null && ModItems.activated_erbium_target != null) {
+			boolean exists = false;
+			for(com.hbm.inventory.recipes.ExposureChamberRecipes.ExposureChamberRecipe r
+					: com.hbm.inventory.recipes.ExposureChamberRecipes.recipes) {
+				if(r.output != null && r.output.getItem() == ModItems.activated_erbium_target) {
+					exists = true;
+					break;
+				}
+			}
+			if(!exists) {
+				com.hbm.inventory.recipes.ExposureChamberRecipes.recipes.add(
+					new com.hbm.inventory.recipes.ExposureChamberRecipes.ExposureChamberRecipe(
+						new ComparableStack(com.hbm.items.ModItems.particle_hydrogen),
+						new ComparableStack(ModItems.erbium_deuteride_target),
+						new ItemStack(ModItems.activated_erbium_target)));
+			}
+		}
+		if(ModItems.erbium_schrabidate_target != null && ModItems.super_activated_erbium_schrabidate != null) {
+			boolean exists = false;
+			for(com.hbm.inventory.recipes.ExposureChamberRecipes.ExposureChamberRecipe r
+					: com.hbm.inventory.recipes.ExposureChamberRecipes.recipes) {
+				if(r.output != null && r.output.getItem() == ModItems.super_activated_erbium_schrabidate) {
+					exists = true;
+					break;
+				}
+			}
+			if(!exists) {
+				com.hbm.inventory.recipes.ExposureChamberRecipes.recipes.add(
+					new com.hbm.inventory.recipes.ExposureChamberRecipes.ExposureChamberRecipe(
+						new ComparableStack(com.hbm.items.ModItems.particle_lead),
+						new ComparableStack(ModItems.erbium_schrabidate_target),
+						new ItemStack(ModItems.super_activated_erbium_schrabidate)));
+			}
+		}
+		if(ModItems.erbium_fullerene_target != null && ModItems.activated_erbium_fullerene_target != null) {
+			boolean exists = false;
+			for(com.hbm.inventory.recipes.ExposureChamberRecipes.ExposureChamberRecipe r
+					: com.hbm.inventory.recipes.ExposureChamberRecipes.recipes) {
+				if(r.output != null && r.output.getItem() == ModItems.activated_erbium_fullerene_target) {
+					exists = true;
+					break;
+				}
+			}
+			if(!exists) {
+				com.hbm.inventory.recipes.ExposureChamberRecipes.recipes.add(
+					new com.hbm.inventory.recipes.ExposureChamberRecipes.ExposureChamberRecipe(
+						new ComparableStack(com.hbm.items.ModItems.particle_copper),
+						new ComparableStack(ModItems.erbium_fullerene_target),
+						new ItemStack(ModItems.activated_erbium_fullerene_target)));
+			}
+		}
+	}
+
 	/** 投送探头、中继节点和绑定器的工作台配方。 */
 	private static void addAtomicDeliveryCraftingRecipes() {
 		ItemStack lens = new ItemStack(com.hbm.items.ModItems.part_generic, 1, EnumPartType.GLASS_POLARIZED.ordinal());
@@ -4747,9 +5193,16 @@ public class ModRecipes {
 			"XBX", "HVH", "XBX",
 			'X', W.plateCast(), 'V', ModItems.crystal_xen_unstable,
 			'H', com.hbm.items.ModItems.motor_desh, 'B', lens));
+		GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(ModBlocks.fluid_probe, 32),
+			"XBX", "PVP", "XBX",
+			'X', W.plateCast(), 'V', ModItems.crystal_xen_unstable,
+			'P', com.hbm.blocks.ModBlocks.fluid_duct_neo, 'B', lens));
 		GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(ModBlocks.delivery_relay, 8),
 			"XBX", "BVB", "XBX",
 			'X', W.plateCast(), 'V', ModItems.crystal_xen_unstable, 'B', lens));
+		GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(ModBlocks.delivery_relay_adv, 8),
+			"XBX", "BVB", "XBX",
+			'X', W.plateCast(), 'V', ModItems.crystal_xen_unstable, 'B', ModItems.erbium_polarized_lens));
 		GameRegistry.addRecipe(new ShapelessOreRecipe(new ItemStack(ModItems.atomic_linker),
 			new ItemStack(com.hbm.items.ModItems.circuit, 1, EnumCircuitType.BASIC.ordinal()),
 			com.hbm.items.ModItems.screwdriver_desh));
@@ -5077,6 +5530,240 @@ public class ModRecipes {
 					new ComparableStack(ModItems.ingot_erbium, 16),
 					new ComparableStack(ModItems.ingot_helium, 16)),
 				new ItemStack(ModItems.upgrade_parallel_3), 25, reclaim);
+		}
+	}
+
+	// =====================================================================================
+	//  超重核废混液 → 六氟化Tc-388 → Tc-388 粉/锭/靶丸 多用途终局核化工产线
+	// =====================================================================================
+
+	/** 化工厂：超重核废混液萃取 / 终局裂解 / 六氟化Tc-388 & Tc-388 粉多用途合成 */
+	public static void addTc388ChemicalRecipes() {
+		FluidType waste = addonFluid(ModFluids.TRANSURANIC_WASTE_MIX);
+		FluidType tcf6  = addonFluid(ModFluids.TC388_HEXAFLUORIDE);
+		FluidType hf    = addonFluid(ModFluids.HYDROFLUORIC_ACID);
+		if(waste == Fluids.NONE || tcf6 == Fluids.NONE) return;
+		FluidType acid = (hf != Fluids.NONE) ? hf : Fluids.PEROXIDE;
+
+		// 路 1：超重核废混液 + 氢氟酸 → 六氟化Tc-388 + 钋-210 粉 + 铋粒
+		if(!hasGenericRecipe(ChemicalPlantRecipes.INSTANCE, "makentmgreatagain.chem.tc388_extract")) {
+			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.tc388_extract")
+				.setup(200, 50_000)
+				.inputFluids(new FluidStack(waste, 4_000), new FluidStack(acid, 2_000))
+				.outputFluids(new FluidStack(tcf6, 1_000))
+				.outputItems(
+					new ItemStack(com.hbm.items.ModItems.powder_polonium, 1),
+					new ItemStack(com.hbm.items.ModItems.nugget_bismuth, 2)));
+		}
+
+		// 路 2：超重核废混液 + 过氧化氢 → 狱火碎片 + 砹粉 + 少量六氟化Tx-388（不含 DNT）
+		if(!hasGenericRecipe(ChemicalPlantRecipes.INSTANCE, "makentmgreatagain.chem.tc388_crack")) {
+			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.tc388_crack")
+				.setup(300, 100_000)
+				.inputFluids(new FluidStack(waste, 8_000), new FluidStack(Fluids.PEROXIDE, 2_000))
+				.outputFluids(new FluidStack(tcf6, 500))
+				.outputItems(
+					new ItemStack(com.hbm.items.ModItems.egg_balefire_shard, 1),
+					new ItemStack(com.hbm.items.ModItems.powder_astatine, 2)));
+		}
+	}
+
+	/** 热解炉：六氟化Tc-388 + 锂粉高温还原 → Tc-388 粉 ×2 */
+	public static void addTc388PyroRecipe() {
+		FluidType tcf6 = addonFluid(ModFluids.TC388_HEXAFLUORIDE);
+		if(tcf6 == Fluids.NONE || ModItems.powder_tc388 == null) return;
+		for(PyroOvenRecipes.PyroOvenRecipe rec : PyroOvenRecipes.recipes) {
+			if(rec.outputItem != null && rec.outputItem.getItem() == ModItems.powder_tc388) return;
+		}
+		CompatRecipeRegistry.registerPyro(
+			new FluidStack(tcf6, 2_000),
+			new ComparableStack(com.hbm.items.ModItems.powder_lithium, 4),
+			null,
+			new ItemStack(ModItems.powder_tc388, 2),
+			240);
+	}
+
+	/** 结晶器：铋粒晶种 + 六氟化Tc-388 → Tc-388 粉 */
+	public static void addTc388CrystallizerRecipe() {
+		FluidType tcf6 = addonFluid(ModFluids.TC388_HEXAFLUORIDE);
+		if(tcf6 == Fluids.NONE || ModItems.powder_tc388 == null) return;
+		CrystallizerRecipes.CrystallizerRecipe recipe =
+			new CrystallizerRecipes.CrystallizerRecipe(new ItemStack(ModItems.powder_tc388, 1), 200);
+		CrystallizerRecipes.registerRecipe(
+			new ComparableStack(com.hbm.items.ModItems.nugget_bismuth),
+			recipe,
+			new FluidStack(tcf6, 1_000));
+	}
+
+	/** 电弧炉：Tc-388 粉 → Tc-388 锭 */
+	public static void addTc388ArcRecipe() {
+		if(ModItems.powder_tc388 == null || ModItems.ingot_tc388 == null) return;
+		ArcFurnaceRecipes.register(
+			new ComparableStack(ModItems.powder_tc388),
+			new ArcFurnaceRecipes.ArcFurnaceRecipe().solid(new ItemStack(ModItems.ingot_tc388)));
+	}
+
+	/** 粒子加速器：Tc-388 粉增产快子胶囊（1→4）与暗物质胶囊（1→2） */
+	public static void addTc388ParticleAcceleratorRecipes() {
+		if(ModItems.powder_tc388 == null || ModItems.tachyon_capsule == null) return;
+		boolean hasTachyonBoost = false;
+		boolean hasDarkBoost = false;
+		for(ParticleAcceleratorRecipe r : ParticleAcceleratorRecipes.recipes) {
+			if(r == null || r.input1 == null) continue;
+			if(r.input1.matchesRecipe(new ItemStack(ModItems.powder_tc388), true)) {
+				if(r.output1 != null && r.output1.getItem() == ModItems.tachyon_capsule) hasTachyonBoost = true;
+				if(r.output1 != null && r.output1.getItem() == com.hbm.items.ModItems.particle_dark) hasDarkBoost = true;
+			}
+		}
+		if(!hasTachyonBoost) {
+			ParticleAcceleratorRecipes.recipes.add(new ParticleAcceleratorRecipe(
+				new ComparableStack(ModItems.powder_tc388),
+				new ComparableStack(com.hbm.items.ModItems.particle_tachyon),
+				45000,
+				new ItemStack(ModItems.tachyon_capsule, 4),
+				null
+			));
+		}
+		if(!hasDarkBoost) {
+			ParticleAcceleratorRecipes.recipes.add(new ParticleAcceleratorRecipe(
+				new ComparableStack(ModItems.powder_tc388),
+				new ComparableStack(com.hbm.items.ModItems.particle_empty),
+				80000,
+				new ItemStack(com.hbm.items.ModItems.particle_dark, 2),
+				null
+			));
+		}
+	}
+
+	/**
+	 * 工作台无序合成：全部 12 种附属 RTG 靶丸（对标原版 MineralRecipes，亲民造价）
+	 * 以及 12 种附属枯竭靶丸的无序拆解（退回铁板外壳 + 产出主核素；送进离心机/大型离心机可提取更丰富的副产）。
+	 */
+	public static void addAddonRTGPelletCraftingRecipes() {
+		// ---- 8 种 RTG 靶丸工作台无序合成（均只需 1 块铁板 + 1~2 个对应核素原料） ----
+		addShapelessRTG(ModItems.pellet_tc388, ModItems.ingot_tc388, ModItems.ingot_tc388);
+		addShapelessRTG(ModItems.pellet_rtg_u233, com.hbm.items.ModItems.ingot_u233, com.hbm.items.ModItems.ingot_u233);
+		addShapelessRTG(ModItems.pellet_rtg_u235, com.hbm.items.ModItems.ingot_u235, com.hbm.items.ModItems.ingot_u235);
+		addShapelessRTG(ModItems.pellet_rtg_pu239, com.hbm.items.ModItems.ingot_pu239, com.hbm.items.ModItems.ingot_pu239);
+		addShapelessRTG(ModItems.pellet_rtg_pu241, com.hbm.items.ModItems.ingot_pu241, com.hbm.items.ModItems.ingot_pu241);
+		addShapelessRTG(ModItems.pellet_rtg_am242, com.hbm.items.ModItems.ingot_am242, com.hbm.items.ModItems.ingot_am242);
+		addShapelessRTG(ModItems.pellet_rtg_sa327, com.hbm.items.ModItems.ingot_solinium);
+		addShapelessRTG(ModItems.pellet_rtg_balefire, com.hbm.items.ModItems.egg_balefire_shard, com.hbm.items.ModItems.egg_balefire_shard);
+
+		// ---- 8 种枯竭靶丸工作台无序拆解（退回铁板外壳，NEI 立即可查） ----
+		if(ModItems.pellet_rtg_depleted_addon == null) return;
+		Item dep = ModItems.pellet_rtg_depleted_addon;
+		GameRegistry.addShapelessRecipe(new ItemStack(com.hbm.items.ModItems.ingot_actinium, 1),
+			new Object[] { new ItemStack(dep, 1, com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_TC388) });
+		GameRegistry.addShapelessRecipe(new ItemStack(com.hbm.items.ModItems.powder_actinium, 1),
+			new Object[] { new ItemStack(dep, 1, com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_U233) });
+		GameRegistry.addShapelessRecipe(new ItemStack(com.hbm.items.ModItems.powder_actinium, 2),
+			new Object[] { new ItemStack(dep, 1, com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_U235) });
+		GameRegistry.addShapelessRecipe(new ItemStack(com.hbm.items.ModItems.nugget_u235, 3),
+			new Object[] { new ItemStack(dep, 1, com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_PU239) });
+		GameRegistry.addShapelessRecipe(new ItemStack(com.hbm.items.ModItems.nugget_am241, 3),
+			new Object[] { new ItemStack(dep, 1, com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_PU241) });
+		GameRegistry.addShapelessRecipe(new ItemStack(com.hbm.items.ModItems.nugget_pu238, 4),
+			new Object[] { new ItemStack(dep, 1, com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_AM242) });
+		GameRegistry.addShapelessRecipe(new ItemStack(com.hbm.items.ModItems.powder_astatine, 2),
+			new Object[] { new ItemStack(dep, 1, com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_SA327) });
+		GameRegistry.addShapelessRecipe(new ItemStack(com.hbm.items.ModItems.powder_astatine, 3),
+			new Object[] { new ItemStack(dep, 1, com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_BALEFIRE) });
+	}
+
+	private static void addShapelessRTG(Item outPellet, Object... mainInputs) {
+		if(outPellet == null) return;
+		Object[] ingredients = new Object[mainInputs.length + 1];
+		System.arraycopy(mainInputs, 0, ingredients, 0, mainInputs.length);
+		ingredients[mainInputs.length] = IRON.plate();
+		GameRegistry.addRecipe(new ShapelessOreRecipe(new ItemStack(outPellet, 1), ingredients));
+	}
+
+	/**
+	 * 高级自动工作台工作台有序合成：
+	 * ABA / CGC / ABA（A=铸造钨板，B=集成电路板，C=Desh马达，G=自动工作台）。
+	 */
+	public static void addAdvancedAutocrafterRecipe() {
+		if(ModBlocks.machine_advanced_autocrafter == null) return;
+		GameRegistry.addRecipe(new ShapedOreRecipe(
+			new ItemStack(ModBlocks.machine_advanced_autocrafter, 1),
+			"ABA",
+			"CGC",
+			"ABA",
+			'A', new ItemStack(com.hbm.items.ModItems.plate_cast, 1, Mats.MAT_TUNGSTEN.id),
+			'B', new ItemStack(com.hbm.items.ModItems.circuit, 1, EnumCircuitType.BASIC.ordinal()),
+			'C', com.hbm.items.ModItems.motor_desh,
+			'G', com.hbm.blocks.ModBlocks.machine_autocrafter
+		));
+	}
+
+	/** 离心机 + 大型离心机：12 种附属枯竭 RTG 靶丸深度拆解提取（可提取 锕-227、铯、砹、铋、钋、双中子素等高价值产物） */
+	public static void addDepletedRTGPelletCentrifugeRecipes() {
+		if(ModItems.pellet_rtg_depleted_addon == null) return;
+		Item dep = ModItems.pellet_rtg_depleted_addon;
+
+		// 0: 枯竭 Tx-388 → 锕-227锭 + 砹粉×2 + 铯粉×2 + 钋-210粉×2（不含 DNT）
+		putDepletedCentrifuge(dep, com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_TC388, new ItemStack[] {
+			new ItemStack(com.hbm.items.ModItems.ingot_actinium, 1),
+			new ItemStack(com.hbm.items.ModItems.powder_astatine, 2),
+			new ItemStack(com.hbm.items.ModItems.powder_caesium, 2),
+			new ItemStack(com.hbm.items.ModItems.powder_polonium, 2)
+		});
+		// 1: 枯竭 铀-233 → 锕-227粉 + 铋粒×3 + 铁板 + 钍-232粒×12
+		putDepletedCentrifuge(dep, com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_U233, new ItemStack[] {
+			new ItemStack(com.hbm.items.ModItems.powder_actinium, 1),
+			new ItemStack(com.hbm.items.ModItems.nugget_bismuth, 3),
+			new ItemStack(com.hbm.items.ModItems.plate_iron, 1),
+			new ItemStack(com.hbm.items.ModItems.nugget_th232, 12)
+		});
+		// 4: 枯竭 铀-235（锕系母核）→ 锕-227粉×2 + 铯-137粉 + 铁板 + 小撮锕粉
+		putDepletedCentrifuge(dep, com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_U235, new ItemStack[] {
+			new ItemStack(com.hbm.items.ModItems.powder_actinium, 2),
+			new ItemStack(com.hbm.items.ModItems.powder_cs137, 1),
+			new ItemStack(com.hbm.items.ModItems.plate_iron, 1),
+			new ItemStack(com.hbm.items.ModItems.powder_actinium_tiny, 2)
+		});
+		// 5: 枯竭 钚-239 → 铀-235粒×3 + 锕-227粉 + 铁板 + 铋粒×2
+		putDepletedCentrifuge(dep, com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_PU239, new ItemStack[] {
+			new ItemStack(com.hbm.items.ModItems.nugget_u235, 3),
+			new ItemStack(com.hbm.items.ModItems.powder_actinium, 1),
+			new ItemStack(com.hbm.items.ModItems.plate_iron, 1),
+			new ItemStack(com.hbm.items.ModItems.nugget_bismuth, 2)
+		});
+		// 6: 枯竭 钚-241 → 镅-241粒×3 + 镎粒×3 + 铯粉 + 铁板
+		putDepletedCentrifuge(dep, com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_PU241, new ItemStack[] {
+			new ItemStack(com.hbm.items.ModItems.nugget_am241, 3),
+			new ItemStack(com.hbm.items.ModItems.nugget_neptunium, 3),
+			new ItemStack(com.hbm.items.ModItems.powder_caesium, 1),
+			new ItemStack(com.hbm.items.ModItems.plate_iron, 1)
+		});
+		// 7: 枯竭 镅-242 → 钚-238粒×4 + 铯-137粉 + 锕-227粉 + 铁板
+		putDepletedCentrifuge(dep, com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_AM242, new ItemStack[] {
+			new ItemStack(com.hbm.items.ModItems.nugget_pu238, 4),
+			new ItemStack(com.hbm.items.ModItems.powder_cs137, 1),
+			new ItemStack(com.hbm.items.ModItems.powder_actinium, 1),
+			new ItemStack(com.hbm.items.ModItems.plate_iron, 1)
+		});
+		// 6: 枯竭 Sa-327 → 砹粉×2 + 锕-227锭 + Sa-327粒×8 + 铁板
+		putDepletedCentrifuge(dep, com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_SA327, new ItemStack[] {
+			new ItemStack(com.hbm.items.ModItems.powder_astatine, 2),
+			new ItemStack(com.hbm.items.ModItems.ingot_actinium, 1),
+			new ItemStack(com.hbm.items.ModItems.nugget_solinium, 8),
+			new ItemStack(com.hbm.items.ModItems.plate_iron, 1)
+		});
+		// 7: 枯竭 野火 → 砹粉×3 + 钋-210粉×2 + 锕-227锭 + 野火蛋碎片×3
+		putDepletedCentrifuge(dep, com.makentmgreatagain.items.ItemAddonRTGPelletDepleted.META_BALEFIRE, new ItemStack[] {
+			new ItemStack(com.hbm.items.ModItems.powder_astatine, 3),
+			new ItemStack(com.hbm.items.ModItems.powder_polonium, 2),
+			new ItemStack(com.hbm.items.ModItems.ingot_actinium, 1),
+			new ItemStack(com.hbm.items.ModItems.egg_balefire_shard, 3)
+		});
+	}
+
+	private static void putDepletedCentrifuge(Item dep, int meta, ItemStack[] outputs) {
+		ComparableStack key = new ComparableStack(dep, 1, meta);
+		if(!CentrifugeRecipes.recipes.containsKey(key)) {
+			CentrifugeRecipes.recipes.put(key, outputs);
 		}
 	}
 }

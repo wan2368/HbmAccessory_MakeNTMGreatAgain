@@ -201,9 +201,9 @@ public final class ModConfig {
     public static final int     DEF_ALIEN_HIVE_DIM          = 0;
     /**
      * 比 HBM 小虫巢稀有多少倍。小虫巢是「每 hiveSpawn 区块一个」（默认 256），
-     * 这里 20 → 平均 5120 区块一个，正好是小虫巢的 1/20。
+     * 这里 35 → 平均 8960 区块一个，正好是小虫巢的 1/35。
      */
-    public static final int     DEF_ALIEN_HIVE_RARITY_MULT  = 20;
+    public static final int     DEF_ALIEN_HIVE_RARITY_MULT  = 35;
     /** 直接指定「每 N 区块一个」。-1 = 跟随 HBM 配置（hiveSpawn × 倍数）。 */
     public static final int     DEF_ALIEN_HIVE_DENOMINATOR  = -1;
     /** 高度偏移。0 = 结构几何中心落在地表（与小虫巢同口径）；负值往下埋。 */

@@ -5,6 +5,8 @@ import java.util.Random;
 
 import com.hbm.handler.radiation.ChunkRadiationManager;
 import com.makentmgreatagain.ModCreativeTabs;
+import com.makentmgreatagain.client.CloudChamberParticleFX;
+import com.makentmgreatagain.init.ModAchievements;
 import com.makentmgreatagain.init.ModItems;
 
 import cpw.mods.fml.relauncher.Side;
@@ -12,7 +14,6 @@ import cpw.mods.fml.relauncher.SideOnly;
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.particle.EntityFX;
 import net.minecraft.client.renderer.texture.IIconRegister;
 import net.minecraft.creativetab.CreativeTabs;
 import net.minecraft.entity.player.EntityPlayer;
@@ -171,6 +172,9 @@ public class BlockXenCrystal extends Block {
 			world.setBlockMetadataWithNotify(x, y, z, META_MATURE, 2);
 			world.removeTileEntity(x, y, z);
 			world.playSoundEffect(x + 0.5D, y + 0.5D, z + 0.5D, "mob.endermen.portal", 0.8F, 1.2F);
+
+			// 在 600 伦琴以上的环境里长到临熟、再用亚稳态喂熟 → 「温室」
+			ModAchievements.unlock(player, ModAchievements.greenhouse);
 		}
 		return true;
 	}
@@ -366,49 +370,6 @@ public class BlockXenCrystal extends Block {
 		@Override
 		public void onDataPacket(NetworkManager net, S35PacketUpdateTileEntity pkt) {
 			this.syncedRad = pkt.func_148857_g().getFloat("SyncedRad");
-		}
-	}
-
-	/**
-	 * 威尔逊云室高亮蓝色电离径迹粒子（全亮渲染，暗处依然清晰可见）。
-	 */
-	@SideOnly(Side.CLIENT)
-	public static class CloudChamberParticleFX extends EntityFX {
-		public CloudChamberParticleFX(World world, double x, double y, double z,
-				double vx, double vy, double vz, int maxAge) {
-			super(world, x, y, z, 0.0D, 0.0D, 0.0D);
-			this.motionX = vx;
-			this.motionY = vy;
-			this.motionZ = vz;
-			this.noClip = true;
-			this.particleScale = 0.35F + world.rand.nextFloat() * 0.15F;
-			this.particleMaxAge = Math.max(4, maxAge);
-			this.particleRed = 0.25F;
-			this.particleGreen = 0.85F;
-			this.particleBlue = 1.00F;
-			this.particleAlpha = 0.95F;
-			this.setParticleTextureIndex(0);
-		}
-
-		@Override
-		public int getBrightnessForRender(float partialTicks) {
-			return 15728880;
-		}
-
-		@Override
-		public void onUpdate() {
-			this.prevPosX = this.posX;
-			this.prevPosY = this.posY;
-			this.prevPosZ = this.posZ;
-			if(this.particleAge++ >= this.particleMaxAge) {
-				this.setDead();
-				return;
-			}
-			this.moveEntity(this.motionX, this.motionY, this.motionZ);
-			this.motionX *= 0.94D;
-			this.motionY *= 0.94D;
-			this.motionZ *= 0.94D;
-			this.particleAlpha = Math.max(0.0F, 0.95F * (1.0F - (float) this.particleAge / (float) this.particleMaxAge));
 		}
 	}
 

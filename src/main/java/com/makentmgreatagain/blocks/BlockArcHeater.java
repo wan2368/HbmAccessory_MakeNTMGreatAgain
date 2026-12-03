@@ -38,15 +38,16 @@ public class BlockArcHeater extends BlockDummyable implements ILookOverlay, IToo
 	public BlockArcHeater() {
 		super(Material.iron);
 
-		// 4×3×2 的完整碰撞/选中框，坐标以核心格（接线箱那格）中心为基准
-		this.bounding.add(AxisAlignedBB.getBoundingBox(-3.5D, 0D, -1.5D, 0.5D, 2D, 1.5D));
+		// 4×3×2 的完整碰撞/选中框（标准朝向 dir 指向玩家，机体朝 -dir 延伸 3 格）
+		this.bounding.add(AxisAlignedBB.getBoundingBox(-0.5D, 0D, -1.5D, 3.5D, 2D, 1.5D));
 	}
 
 	@Override
 	public int[] getDimensions() {
-		// {上, 下, 模型+X, 模型-X, 模型-Z, 模型+Z}：
-		// 核心格在接线箱上，机体朝模型 -X 方向延伸 3 格，左右各 1 格 = 4×3×2
-		return new int[] {1, 0, 0, 3, 1, 1};
+		// {上, 下, 北(-Z), 南(+Z), 西(-X), 东(+X)}（以 dir=SOUTH 指向玩家为基准）：
+		// 核心格在接线箱上，机体朝远离玩家的 -dir 方向延伸 3 格，左右各 1 格 = 4×3×2
+		// 不覆写 getDirModified，确保所有版本 HBM 的 drawPlacementHighlight 预览与实际放置完全一致
+		return new int[] {1, 0, 3, 0, 1, 1};
 	}
 
 	@Override
@@ -54,10 +55,12 @@ public class BlockArcHeater extends BlockDummyable implements ILookOverlay, IToo
 		return 0;
 	}
 
-	/** 放置时整体再转 180°，让接线箱（模型 +X）朝向玩家 */
 	@Override
-	protected ForgeDirection getDirModified(ForgeDirection dir) {
-		return dir.getOpposite();
+	public double[][] getAABBExtras() {
+		// 放置预览时高亮顶面 3×3 导热区（橙色平板）
+		return new double[][] {
+			{2.0D, 2.0D, -0.5D, -3.5D, -1.5D, 1.5D, 1}
+		};
 	}
 
 	@Override
@@ -73,9 +76,9 @@ public class BlockArcHeater extends BlockDummyable implements ILookOverlay, IToo
 
 	@Override
 	public int[][] getAllPorts(ForgeDirection dir) {
-		// 核心格就是接线箱那一格，插座面朝模型 +X（= -dir）
+		// 核心格就是接线箱那一格，插座面朝玩家方向（+dir）
 		return rotatePorts(new int[][] {
-			{0, 0, 0, ForgeDirection.NORTH.ordinal()}
+			{0, 0, 0, ForgeDirection.SOUTH.ordinal()}
 		}, dir);
 	}
 
@@ -109,6 +112,7 @@ public class BlockArcHeater extends BlockDummyable implements ILookOverlay, IToo
 	}
 
 	@Override
+	@cpw.mods.fml.relauncher.SideOnly(cpw.mods.fml.relauncher.Side.CLIENT)
 	public void printHook(Pre event, World world, int x, int y, int z) {
 
 		int[] pos = this.findCore(world, x, y, z);

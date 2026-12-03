@@ -25,12 +25,12 @@ public class RenderDeliveryRelay extends TileEntitySpecialRenderer {
 		applyFacingRotation(relay.getFacing());
 		GL11.glTranslated(0.0D, -0.5D, 0.0D);
 
-		renderRelayModel();
+		renderRelayModel(relay.isAdvanced());
 		GL11.glPopMatrix();
 	}
 
-	private void renderRelayModel() {
-		bindTexture(AddonModels.delivery_relay_tex);
+	private void renderRelayModel(boolean advanced) {
+		bindTexture(advanced ? AddonModels.delivery_relay_adv_tex : AddonModels.delivery_relay_tex);
 		IModelCustom model = AddonModels.deliveryRelayModel();
 		GL11.glColor4f(1F, 1F, 1F, 1F);
 		GL11.glDisable(GL11.GL_CULL_FACE);
@@ -64,6 +64,10 @@ public class RenderDeliveryRelay extends TileEntitySpecialRenderer {
 	}
 
 	public IItemRenderer getItemRenderer() {
+		return getItemRenderer(false);
+	}
+
+	public IItemRenderer getItemRenderer(final boolean advanced) {
 		return new IItemRenderer() {
 			@Override public boolean handleRenderType(ItemStack item, ItemRenderType type) { return true; }
 			@Override public boolean shouldUseRenderHelper(ItemRenderType type, ItemStack item, ItemRendererHelper helper) { return true; }
@@ -78,7 +82,7 @@ public class RenderDeliveryRelay extends TileEntitySpecialRenderer {
 				} else {
 					GL11.glTranslated(0.0D, -0.35D, 0.0D);
 				}
-				renderRelayModel();
+				renderRelayModel(advanced);
 				GL11.glPopMatrix();
 			}
 		};

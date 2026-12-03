@@ -14,6 +14,8 @@ public class TileEntityBatteryArrayShell extends TileEntity implements api.hbm.e
 
 	public Block orig;
 	public int coreX, coreY, coreZ;
+	/** 爆炸摧毁标记：由 BlockBatteryArrayShell#onBlockExploded 置位，阻止 breakBlock 把原方块放回原地 */
+	public transient boolean destroyedByExplosion = false;
 
 	/**
 	 * 线缆连接判定第二层（{@code Library.canConnect} 查完 Block 再查 TE）。
@@ -29,14 +31,11 @@ public class TileEntityBatteryArrayShell extends TileEntity implements api.hbm.e
 	public void updateEntity() {
 		if(worldObj.isRemote) return;
 		if(worldObj.getTotalWorldTime() % 20 != 0 || orig == null) return;
+		// 先检查控制器区块是否已加载，防止跨区块矩阵每 20t 强加载控制器区块
+		if(!worldObj.blockExists(coreX, coreY, coreZ)) return;
 
 		TileEntity core = worldObj.getTileEntity(coreX, coreY, coreZ);
-		boolean gone;
-		if(core instanceof TileEntityBatteryArray) {
-			gone = !((TileEntityBatteryArray) core).assembled;
-		} else {
-			gone = worldObj.getChunkProvider().chunkExists(coreX >> 4, coreZ >> 4);
-		}
+		boolean gone = !(core instanceof TileEntityBatteryArray) || !((TileEntityBatteryArray) core).assembled;
 		if(gone) {
 			this.getBlockType().breakBlock(worldObj, xCoord, yCoord, zCoord, this.getBlockType(), this.getBlockMetadata());
 		}
@@ -45,7 +44,14 @@ public class TileEntityBatteryArrayShell extends TileEntity implements api.hbm.e
 	@Override
 	public void readFromNBT(NBTTagCompound nbt) {
 		super.readFromNBT(nbt);
-		orig = Block.getBlockById(nbt.getInteger("orig"));
+		orig = null;
+		if(nbt.hasKey("origName")) {
+			orig = Block.getBlockFromName(nbt.getString("origName"));
+		}
+		// 兼容旧存档的数字 ID
+		if(orig == null && nbt.hasKey("orig")) {
+			orig = Block.getBlockById(nbt.getInteger("orig"));
+		}
 		if(orig == Blocks.air) orig = null;
 		coreX = nbt.getInteger("cX");
 		coreY = nbt.getInteger("cY");
@@ -55,7 +61,13 @@ public class TileEntityBatteryArrayShell extends TileEntity implements api.hbm.e
 	@Override
 	public void writeToNBT(NBTTagCompound nbt) {
 		super.writeToNBT(nbt);
-		if(orig != null) nbt.setInteger("orig", Block.getIdFromBlock(orig));
+		if(orig != null) {
+			String regName = Block.blockRegistry.getNameForObject(orig);
+			if(regName != null && !regName.isEmpty()) {
+				nbt.setString("origName", regName);
+			}
+			nbt.setInteger("orig", Block.getIdFromBlock(orig));
+		}
 		nbt.setInteger("cX", coreX);
 		nbt.setInteger("cY", coreY);
 		nbt.setInteger("cZ", coreZ);

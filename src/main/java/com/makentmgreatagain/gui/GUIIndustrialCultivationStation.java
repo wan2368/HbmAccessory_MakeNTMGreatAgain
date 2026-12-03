@@ -82,8 +82,8 @@ public class GUIIndustrialCultivationStation extends GuiInfoContainer {
 			if(isInRect(mouseX, mouseY, bx, by - 1, BAR_W, BAR_H + 2)) {
 				int pct = Math.round(te.getSlotGrowthRatio(i) * 100.0F);
 				List<String> tip = new ArrayList<String>();
-				tip.add("种植位 #" + (i + 1));
-				tip.add("生长进度: " + EnumChatFormatting.GREEN + pct + "%");
+				tip.add(I18n.format("mnga.cultivation.slot", i + 1));
+				tip.add(I18n.format("mnga.cultivation.growth", EnumChatFormatting.GREEN + String.valueOf(pct) + "%"));
 				this.func_146283_a(tip, mouseX, mouseY);
 				break;
 			}
@@ -92,9 +92,10 @@ public class GUIIndustrialCultivationStation extends GuiInfoContainer {
 		// 肥料储备条悬停提示：仅显示储备与当前生效增速
 		if(isInRect(mouseX, mouseY, FERT_BAR_X, FERT_BAR_Y - 1, FERT_BAR_W, FERT_BAR_H + 2)) {
 			List<String> tip = new ArrayList<String>();
-			tip.add(EnumChatFormatting.GOLD + "肥料缓冲");
+			tip.add(EnumChatFormatting.GOLD + I18n.format("mnga.cultivation.fert_buffer"));
 			String effect = te.fertilizerBuffer >= TileEntityIndustrialCultivationStation.FERTILIZER_PER_HARVEST
-					? String.format("x%.1f / +%d", te.fertilizerSpeed, te.fertilizerBonus) : "待机";
+					? String.format("x%.1f / +%d", te.fertilizerSpeed, te.fertilizerBonus)
+					: I18n.format("mnga.cultivation.standby");
 			tip.add(te.fertilizerBuffer + " / " + TileEntityIndustrialCultivationStation.MAX_FERTILIZER + "  " + EnumChatFormatting.GREEN + effect);
 			this.func_146283_a(tip, mouseX, mouseY);
 		}
@@ -104,10 +105,10 @@ public class GUIIndustrialCultivationStation extends GuiInfoContainer {
 				&& mc.thePlayer.inventory.getItemStack() == null
 				&& isInRect(mouseX, mouseY, FERT_SLOT_X, FERT_SLOT_Y, 16, 16)) {
 			List<String> tip = new ArrayList<String>();
-			tip.add(EnumChatFormatting.YELLOW + "肥料槽（支持分级加速与增产）");
-			tip.add(EnumChatFormatting.GRAY + "灰烬 (x1.3) / 骨粉 & 生物质 (x1.5)");
-			tip.add(EnumChatFormatting.GRAY + "压缩生物质 (x2.0) / 白磷 & 磷晶体 (x2.2)");
-			tip.add(EnumChatFormatting.GRAY + "HBM 化肥 (x3.0, 额外 +2 产物)");
+			tip.add(EnumChatFormatting.YELLOW + I18n.format("mnga.cultivation.fert_slot.title"));
+			tip.add(EnumChatFormatting.GRAY + I18n.format("mnga.cultivation.fert_slot.tier1"));
+			tip.add(EnumChatFormatting.GRAY + I18n.format("mnga.cultivation.fert_slot.tier2"));
+			tip.add(EnumChatFormatting.GRAY + I18n.format("mnga.cultivation.fert_slot.tier3"));
 			this.func_146283_a(tip, mouseX, mouseY);
 		}
 	}

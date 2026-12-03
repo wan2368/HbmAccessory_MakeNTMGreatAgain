@@ -145,6 +145,9 @@ public class ClientProxy extends CommonProxy {
         // 核爆屏幕抖动：相机设置事件里加随机偏移
         MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.render.ClientScreenShake());
 
+        // 投送探头目标格标红闪烁高亮（GUI 连接列表点击已连接目标时触发 3 秒）
+        MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.client.ProbeHighlightRenderer());
+
         // 核装药核心的 hover 数据：按住 Shift 显示中子通量 / 耗电量 / 液态钠
         MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.client.NukeCoreTooltip());
 
@@ -259,19 +262,35 @@ public class ClientProxy extends CommonProxy {
                 Item.getItemFromBlock(ModBlocks.xen_item_transceiver),
                 xenTransceiverRenderer.itemRenderer(AddonModels.xen_item_transceiver_tex));
 
-        // 原子投送探头：6方向贴面云台 + 短脉冲原子光束
+        // 物品投送探头：6方向贴面云台 + 短脉冲原子光束
         com.makentmgreatagain.client.RenderAtomicProbe atomicProbeRenderer = new com.makentmgreatagain.client.RenderAtomicProbe();
         ClientRegistry.bindTileEntitySpecialRenderer(com.makentmgreatagain.tileentity.TileEntityAtomicProbe.class, atomicProbeRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.atomic_probe),
                 atomicProbeRenderer.getItemRenderer());
 
-        // 投送中继节点：6方向贴面全向光学中继器
+        // 流体投送探头：冷蓝云台 + 深海青蓝光束
+        com.makentmgreatagain.client.RenderFluidProbe fluidProbeRenderer = new com.makentmgreatagain.client.RenderFluidProbe();
+        ClientRegistry.bindTileEntitySpecialRenderer(com.makentmgreatagain.tileentity.TileEntityFluidProbe.class, fluidProbeRenderer);
+        MinecraftForgeClient.registerItemRenderer(
+                Item.getItemFromBlock(ModBlocks.fluid_probe),
+                fluidProbeRenderer.getItemRenderer());
+
+        // 铒玻璃板 CT 连接纹理渲染器
+        cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(new com.makentmgreatagain.client.RenderErbiumGlassPaneCT());
+        // 高压电铁丝网 & 端点供电柱
+        cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(new com.makentmgreatagain.client.RenderElectricFence());
+        cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(new com.makentmgreatagain.client.RenderElectricFencePost());
+
+        // 投送中继节点（普通 32 格 + 高级 128 格）：6方向贴面全向光学中继器
         com.makentmgreatagain.client.RenderDeliveryRelay deliveryRelayRenderer = new com.makentmgreatagain.client.RenderDeliveryRelay();
         ClientRegistry.bindTileEntitySpecialRenderer(com.makentmgreatagain.tileentity.TileEntityDeliveryRelay.class, deliveryRelayRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.delivery_relay),
-                deliveryRelayRenderer.getItemRenderer());
+                deliveryRelayRenderer.getItemRenderer(false));
+        MinecraftForgeClient.registerItemRenderer(
+                Item.getItemFromBlock(ModBlocks.delivery_relay_adv),
+                deliveryRelayRenderer.getItemRenderer(true));
 
         // 混合催化分馏塔：5×5×6 八棱柱，底部 8 个检修口
         RenderHybridCatalyticFractionTower fractionTowerRenderer = new RenderHybridCatalyticFractionTower();
@@ -293,6 +312,13 @@ public class ClientProxy extends CommonProxy {
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.machine_large_catalytic_chemical_factory),
                 chemfacRenderer.getRenderer());
+
+        // 快子诱导核跃迁系统：5×3×3 机体 + 自发光快子视窗与靶丸
+        com.makentmgreatagain.client.RenderTachyonTransitionSystem tachyonRenderer = new com.makentmgreatagain.client.RenderTachyonTransitionSystem();
+        ClientRegistry.bindTileEntitySpecialRenderer(com.makentmgreatagain.tileentity.TileEntityTachyonTransitionSystem.class, tachyonRenderer);
+        MinecraftForgeClient.registerItemRenderer(
+                Item.getItemFromBlock(ModBlocks.machine_tachyon_transition_system),
+                tachyonRenderer.getRenderer());
 
         // 电力高炉：5×5×7 机体
         RenderElectricBlastFurnace ebfRenderer = new RenderElectricBlastFurnace();
@@ -418,6 +444,14 @@ public class ClientProxy extends CommonProxy {
         ClientRegistry.bindTileEntitySpecialRenderer(TileEntityPipeAnchorAdvanced.class, advancedAnchorRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.pipe_anchor_advanced), advancedAnchorRenderer.getRenderer());
+
+        // 工业发酵器：5×3×4 多方块（含动态液体视窗渲染）
+        com.makentmgreatagain.client.RenderIndustrialFermenter fermenterRenderer =
+                new com.makentmgreatagain.client.RenderIndustrialFermenter();
+        ClientRegistry.bindTileEntitySpecialRenderer(
+                com.makentmgreatagain.tileentity.TileEntityIndustrialFermenter.class, fermenterRenderer);
+        MinecraftForgeClient.registerItemRenderer(
+                Item.getItemFromBlock(ModBlocks.machine_industrial_fermenter), fermenterRenderer.getRenderer());
     }
 
     /**
@@ -580,6 +614,74 @@ public class ClientProxy extends CommonProxy {
             }
         }
 
+        if(id == MakeNTMGreatAgain.GUI_FLUID_PROBE) {
+            TileEntity te = world.getTileEntity(x, y, z);
+            if(te instanceof com.makentmgreatagain.tileentity.TileEntityFluidProbe) {
+                return new com.makentmgreatagain.gui.GUIFluidProbe(player.inventory,
+                        (com.makentmgreatagain.tileentity.TileEntityFluidProbe) te);
+            }
+        }
+        if(id == MakeNTMGreatAgain.GUI_ADVANCED_AUTOCRAFTER) {
+            TileEntity te = world.getTileEntity(x, y, z);
+            if(te instanceof com.makentmgreatagain.tileentity.TileEntityAdvancedAutocrafter) {
+                return new com.makentmgreatagain.gui.GUIAdvancedAutocrafter(player.inventory,
+                        (com.makentmgreatagain.tileentity.TileEntityAdvancedAutocrafter) te);
+            }
+        }
+        if(id == MakeNTMGreatAgain.GUI_TACHYON_TRANSITION_SYSTEM) {
+            TileEntity te = world.getTileEntity(x, y, z);
+            if(te instanceof com.makentmgreatagain.tileentity.TileEntityTachyonTransitionSystem) {
+                return new com.makentmgreatagain.gui.GUITachyonTransitionSystem(player.inventory,
+                        (com.makentmgreatagain.tileentity.TileEntityTachyonTransitionSystem) te);
+            }
+        }
+        if(id == MakeNTMGreatAgain.GUI_INDUSTRIAL_FERMENTER) {
+            TileEntity te = world.getTileEntity(x, y, z);
+            if(te instanceof com.makentmgreatagain.tileentity.TileEntityIndustrialFermenter) {
+                return new com.makentmgreatagain.gui.GUIIndustrialFermenter(player.inventory,
+                        (com.makentmgreatagain.tileentity.TileEntityIndustrialFermenter) te);
+            }
+        }
+
         return null;
+    }
+
+    @Override
+    public void applyHoverJetpackModeAck(int mode) {
+        EntityPlayer player = Minecraft.getMinecraft().thePlayer;
+        if (player == null) return;
+
+        net.minecraft.item.ItemStack chest = player.getCurrentArmor(2);
+
+        if (chest != null && chest.getItem() instanceof com.makentmgreatagain.items.ItemHoverJetPack) {
+            com.makentmgreatagain.items.ItemHoverJetPack.setMode(chest, mode);
+            return;
+        }
+        if (chest != null && com.hbm.handler.ArmorModHandler.hasMods(chest)) {
+            net.minecraft.item.ItemStack[] mods = com.hbm.handler.ArmorModHandler.pryMods(chest);
+            net.minecraft.item.ItemStack jet = mods == null ? null : mods[com.hbm.handler.ArmorModHandler.plate_only];
+            if (jet != null && jet.getItem() instanceof com.makentmgreatagain.items.ItemHoverJetPack) {
+                com.makentmgreatagain.items.ItemHoverJetPack.setMode(jet, mode);
+                com.hbm.handler.ArmorModHandler.applyMod(chest, jet);
+                return;
+            }
+        }
+        for (net.minecraft.item.ItemStack s : player.inventory.mainInventory) {
+            if (s != null && s.getItem() instanceof com.makentmgreatagain.items.ItemHoverJetPack) {
+                com.makentmgreatagain.items.ItemHoverJetPack.setMode(s, mode);
+                break;
+            }
+        }
+    }
+
+    @Override
+    public boolean isAchievementUnlockedClient(net.minecraft.stats.Achievement ach) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc == null) return true;
+        net.minecraft.client.entity.EntityClientPlayerMP player = mc.thePlayer;
+        if (player == null) return true;
+        net.minecraft.stats.StatFileWriter stats = player.getStatFileWriter();
+        if (stats == null) return true;
+        return stats.hasAchievementUnlocked(ach);
     }
 }

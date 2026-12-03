@@ -95,8 +95,8 @@ if errorlevel 1 goto :FAILED
 
 echo.
 echo start %T0%    end %TIME%
-if exist "build\libs\MakeNTMGreatAgain-*.jar" (
-  for %%f in ("build\libs\MakeNTMGreatAgain-*.jar") do echo output: %%f   [%%~zf bytes]
+if exist "build\libs\HBM-MNGAx*.jar" (
+  for %%f in ("build\libs\HBM-MNGAx*.jar") do echo output: %%f   [%%~zf bytes]
 ) else (
   echo output: NOT FOUND - check build\pack.log
 )

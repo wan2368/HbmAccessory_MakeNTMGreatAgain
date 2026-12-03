@@ -17,6 +17,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.IIcon;
 import net.minecraft.util.MathHelper;
+import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
 
 /**
@@ -117,11 +118,14 @@ public class BlockAddonBattery extends Block implements ITooltipProvider, IBatte
      */
     @Override
     public void addInformation(ItemStack stack, EntityPlayer player, List list, boolean ext) {
-        list.add(EnumChatFormatting.GOLD + "容量: " + BobMathUtil.getShortNumber(spec.capacity) + " HE");
-        list.add(EnumChatFormatting.GOLD + "充电速率: " + BobMathUtil.getShortNumber(spec.chargeSpeed) + " HE/t");
-        list.add(EnumChatFormatting.GOLD + "放电速率: " + BobMathUtil.getShortNumber(spec.dischargeSpeed) + " HE/t");
-        list.add(EnumChatFormatting.GRAY + "堆叠只增加整组容量，不增加充放电；");
-        list.add(EnumChatFormatting.GRAY + "整组充放电按组内最低的那块电池计算。");
+        list.add(EnumChatFormatting.GOLD + StatCollector.translateToLocalFormatted(
+                "mnga.battery_cell.capacity", BobMathUtil.getShortNumber(spec.capacity)));
+        list.add(EnumChatFormatting.GOLD + StatCollector.translateToLocalFormatted(
+                "mnga.battery_cell.charge", BobMathUtil.getShortNumber(spec.chargeSpeed)));
+        list.add(EnumChatFormatting.GOLD + StatCollector.translateToLocalFormatted(
+                "mnga.battery_cell.discharge", BobMathUtil.getShortNumber(spec.dischargeSpeed)));
+        list.add(EnumChatFormatting.GRAY + StatCollector.translateToLocal("mnga.battery_cell.desc1"));
+        list.add(EnumChatFormatting.GRAY + StatCollector.translateToLocal("mnga.battery_cell.desc2"));
     }
 
     /** 便捷判定：是不是电池元件（多方块统计时用）。 */

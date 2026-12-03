@@ -90,9 +90,9 @@ public class RenderLargeCatalyticChemicalFactory extends TileEntitySpecialRender
 		return new ItemRenderBase() {
 			@Override
 			public void renderInventory() {
-				// 8×8×4 按原版图标尺度缩到 16 像素见方
-				GL11.glTranslated(0, -1.75, 0);
-				GL11.glScaled(1.9, 1.9, 1.9);
+				// 8×8×4 按原版图标尺度缩到 16 像素见方（相对原 1.9 缩小 15%）
+				GL11.glTranslated(0, -1.5, 0);
+				GL11.glScaled(1.615, 1.615, 1.615);
 			}
 
 			@Override

@@ -85,6 +85,7 @@ public class BlockEnvironmentPump extends BlockDummyable implements ITooltipProv
 	}
 
 	@Override
+	@SideOnly(Side.CLIENT)
 	public void printHook(Pre event, World world, int x, int y, int z) {
 
 		int[] pos = this.findCore(world, x, y, z);

@@ -15,6 +15,7 @@ import net.minecraft.tileentity.TileEntityChest;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.Vec3;
 import net.minecraftforge.common.util.ForgeDirection;
+import net.minecraftforge.oredict.OreDictionary;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -33,6 +34,7 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 	public static final double DEFAULT_MAX_RANGE = 32.0D;
 	public static final int FIRE_DURATION = 8;
 	public static final int FILTER_SLOTS = 9;
+	public static final int MAX_NBT_FILTERS = 256;
 	public static final int MAX_TARGETS = 16;
 	public static final int DEFAULT_MAX_SEND = 64;
 	public static final int HARD_MAX_SEND = 256; // 最大 4 组
@@ -60,15 +62,24 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 	/** 接收端库存上限：0 = 无限制；>0 时目标容器已有同类物品 >= 上限则拒收。 */
 	public int stockLimit = 0;
 	public boolean whitelist = true;
+	public boolean matchMeta = true;
+	public boolean matchNbt = false;
+	public boolean matchOreDict = false;
 	public boolean batchMode = false;
 	public boolean roundRobin = false;
 
-	// 8 格幽灵过滤样本
+	// 9 格快捷幽灵过滤样本 + 内部 NBT 扩展过滤库（搜索批量添加，最多 256 项）
 	public final ItemStack[] filters = new ItemStack[FILTER_SLOTS];
+	public final List<ItemStack> nbtFilters = new ArrayList<ItemStack>();
 
-	// 绑定的接收端列表
+	// 绑定的接收端列表（有序：索引越小优先级越高；targetUids 与 targets 1:1 对齐，防打掉原位重放后复活旧连接）
+	public long probeUid = 0L;
 	public final List<int[]> targets = new ArrayList<int[]>();
+	public final List<Long> targetUids = new ArrayList<Long>();
+	// 接收端偏好的发送端顺序（有序：索引越小越优先接收）
+	public final List<int[]> preferredSenders = new ArrayList<int[]>();
 	public int rrIndex = 0;
+	private transient boolean checkingPriority = false;
 
 	// 当前锁定的目标接收端 + 中间经过的中继节点路径（同步给客户端用于云台对准与多段激光渲染）
 	public boolean hasActiveTarget = false;
@@ -96,6 +107,7 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 	public int beamHoldTicks = 0;
 	private int pollTimer = 0;
 	private int backoffTicks = 0;
+	private transient boolean hostWasEmpty = false;
 
 	// 接收端当前锁定的发送端（多源并发时切入 omniReceiveMode 全向接收模式）
 	public boolean hasActiveSender = false;
@@ -199,6 +211,30 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 		if(state != STATE_IDLE) {
 			setState(STATE_IDLE);
 		}
+		if(!preferredSenders.isEmpty() && (worldObj.getTotalWorldTime() % 100L == 0L)) {
+			pruneStalePreferredSenders();
+		}
+	}
+
+	private void pruneStalePreferredSenders() {
+		if(worldObj == null || preferredSenders.isEmpty()) return;
+		boolean removed = false;
+		for(int i = preferredSenders.size() - 1; i >= 0; i--) {
+			int[] p = preferredSenders.get(i);
+			if(!worldObj.blockExists(p[0], p[1], p[2])) continue;
+			TileEntity te = worldObj.getTileEntity(p[0], p[1], p[2]);
+			boolean valid = (te instanceof TileEntityAtomicProbe)
+					&& !((TileEntityAtomicProbe) te).isReceiver
+					&& ((TileEntityAtomicProbe) te).isBoundTo(xCoord, yCoord, zCoord);
+			if(!valid) {
+				preferredSenders.remove(i);
+				removed = true;
+			}
+		}
+		if(removed) {
+			markDirty();
+			syncState();
+		}
 	}
 
 	/**
@@ -254,7 +290,7 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 			}
 		}
 
-		// 正在初次对准锁定（支持直连或经中继节点多跳）
+		// 初次启动或切换目标时：同步云台平滑转向动画，等待对准完成再正式发射搬运
 		if(state == STATE_ALIGNING) {
 			TileEntityAtomicProbe receiver = getLoadedReceiver(activeTargetX, activeTargetY, activeTargetZ);
 			if(receiver == null || pendingSample == null || pendingCount <= 0) {
@@ -281,17 +317,48 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 					pollTimer = (pollInterval == 1) ? 0 : pollInterval;
 					return;
 				}
-				setState(STATE_FIRING);
+				this.state = STATE_FIRING;
 				executeDirectTransfer(receiver);
+				syncState();
 			}
 			return;
 		}
 
-		// 1t 极速档：零退避、零延迟，每 tick 直接扫描并传输；其他档位沿用性能友好节拍
+		// 1t 极速档：零退避、零延迟；其他档位空闲时每 4t 错峰极轻量判空，一旦有货立刻唤醒直发
 		if(pollInterval > 1 && pollTimer > 0) {
 			pollTimer--;
+			if(hostWasEmpty && (((worldObj.getTotalWorldTime() + ((xCoord * 31L) ^ (yCoord * 17L) ^ zCoord)) & 3L) == 0L)) {
+				if(hostHasAnyItem()) {
+					hostWasEmpty = false;
+					pollTimer = 0;
+					backoffTicks = 0;
+				} else {
+					return;
+				}
+			} else {
+				return;
+			}
+		}
+
+		// 清理已被拆除或原位重放（UID 变化）的失效目标
+		if(pruneStaleTargets() && targets.isEmpty()) {
+			clearActivePlan();
+			setState(STATE_UNBOUND);
 			return;
 		}
+
+		// 源容器为空时跳过所有路由/目标/过滤重扫描，交由上方 4t 错峰快检监听新物品入箱
+		if(!hostHasAnyItem()) {
+			boolean hadBeam = beamHoldTicks > 0;
+			beamHoldTicks = 0;
+			hostWasEmpty = true;
+			backoffTicks = 0;
+			pollTimer = (pollInterval == 1) ? 0 : Math.max(20, pollInterval);
+			setState(STATE_IDLE);
+			if(hadBeam) syncState();
+			return;
+		}
+		hostWasEmpty = false;
 
 		int count = targets.size();
 		if(rrIndex >= count) rrIndex = 0;
@@ -319,6 +386,7 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 			}
 
 			hasReachableTarget = true;
+			if(receiver.isSenderBlockedByHigherPriority(this)) continue;
 			TransferPlan plan = planTransferTo(receiver);
 			if(plan == null) continue;
 
@@ -348,12 +416,20 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 			notifyReceiverHop(receiver, activeRouteRelays, hold);
 
 			if(sameTargetLocked) {
-				setState(STATE_FIRING);
+				boolean stateChanged = (this.state != STATE_FIRING);
+				this.state = STATE_FIRING;
 				executeDirectTransfer(receiver);
+				if(stateChanged || routeChanged) {
+					syncState();
+				}
 			} else {
-				alignTicks = 6;
-				setState(STATE_ALIGNING);
-				if(routeChanged) syncState();
+				// 初次启动或换目标：给云台 5t（0.25s）平滑转头时间，与动画同步发货
+				alignTicks = 5;
+				boolean stateChanged = (this.state != STATE_ALIGNING);
+				this.state = STATE_ALIGNING;
+				if(stateChanged || routeChanged) {
+					syncState();
+				}
 			}
 			foundAnyWork = true;
 			break;
@@ -541,16 +617,46 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 
 	// ==================== 宿主容器读写 ====================
 
+	/** 极轻量源容器判空：扫到首个非空槽位即返回，不拷贝 ItemStack、不查过滤与对端。 */
+	private boolean hostHasAnyItem() {
+		IInventory inv = getHostInventory();
+		if(inv == null) return false;
+		if(singleInventoryHasAnyItem(inv)) return true;
+		IInventory second = getSecondChest(inv);
+		return second != null && singleInventoryHasAnyItem(second);
+	}
+
+	private static boolean singleInventoryHasAnyItem(IInventory inv) {
+		int size = inv.getSizeInventory();
+		for(int i = 0; i < size; i++) {
+			ItemStack s = inv.getStackInSlot(i);
+			if(s != null && s.stackSize > 0) return true;
+		}
+		return false;
+	}
+
 	private IInventory getHostInventory() {
+		if(worldObj == null) return null;
 		ForgeDirection attach = getAttachDir();
-		TileEntity te = worldObj.getTileEntity(xCoord + attach.offsetX, yCoord + attach.offsetY, zCoord + attach.offsetZ);
+		int hx = xCoord + attach.offsetX;
+		int hy = yCoord + attach.offsetY;
+		int hz = zCoord + attach.offsetZ;
+		if(!worldObj.blockExists(hx, hy, hz)) return null;
+		TileEntity te = worldObj.getTileEntity(hx, hy, hz);
 		if(te instanceof TileEntityAtomicProbe) return null;
 		return (te instanceof IInventory) ? (IInventory) te : null;
 	}
 
 	private IInventory getSecondChest(IInventory primary) {
-		if(!(primary instanceof TileEntityChest)) return null;
+		if(!(primary instanceof TileEntityChest) || worldObj == null) return null;
 		TileEntityChest c = (TileEntityChest) primary;
+		// 仅在 4 个水平邻格均已加载时才查双箱，避免区块边界处的箱子强拉相邻未加载区块
+		if(!worldObj.blockExists(c.xCoord - 1, c.yCoord, c.zCoord)
+				|| !worldObj.blockExists(c.xCoord + 1, c.yCoord, c.zCoord)
+				|| !worldObj.blockExists(c.xCoord, c.yCoord, c.zCoord - 1)
+				|| !worldObj.blockExists(c.xCoord, c.yCoord, c.zCoord + 1)) {
+			return null;
+		}
 		c.checkForAdjacentChests();
 		if(c.adjacentChestXNeg != null) return c.adjacentChestXNeg;
 		if(c.adjacentChestXPos != null) return c.adjacentChestXPos;
@@ -575,7 +681,17 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 		for(int i = 0; i < filters.length; i++) {
 			if(filters[i] != null) {
 				hasAny = true;
-				if(areItemsSameType(filters[i], stack)) {
+				if(matchesFilterEntry(stack, filters[i])) {
+					matched = true;
+					break;
+				}
+			}
+		}
+		if(!matched && !nbtFilters.isEmpty()) {
+			hasAny = true;
+			for(int i = 0; i < nbtFilters.size(); i++) {
+				ItemStack nf = nbtFilters.get(i);
+				if(nf != null && matchesFilterEntry(stack, nf)) {
 					matched = true;
 					break;
 				}
@@ -583,6 +699,71 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 		}
 		if(!hasAny) return true;
 		return whitelist ? matched : !matched;
+	}
+
+	/** 按当前探头的 Meta / NBT / 矿辞 开关判定候选物品是否命中一条过滤样本。 */
+	public boolean matchesFilterEntry(ItemStack candidate, ItemStack filter) {
+		if(candidate == null || filter == null) return false;
+		if(matchOreDict && sharesOreDict(candidate, filter)) {
+			return true;
+		}
+		if(candidate.getItem() != filter.getItem()) return false;
+		if(matchMeta && candidate.getItemDamage() != filter.getItemDamage()) return false;
+		if(matchNbt && !ItemStack.areItemStackTagsEqual(candidate, filter)) return false;
+		return true;
+	}
+
+	public static boolean sharesOreDict(ItemStack a, ItemStack b) {
+		if(a == null || b == null) return false;
+		int[] idsA = OreDictionary.getOreIDs(a);
+		if(idsA == null || idsA.length == 0) return false;
+		int[] idsB = OreDictionary.getOreIDs(b);
+		if(idsB == null || idsB.length == 0) return false;
+		for(int i = 0; i < idsA.length; i++) {
+			for(int j = 0; j < idsB.length; j++) {
+				if(idsA[i] == idsB[j]) return true;
+			}
+		}
+		return false;
+	}
+
+	/** 内部过滤库精确去重键（始终按 物品 + Meta + NBT 区分，避免同名不同子类型互相覆盖）。 */
+	public static boolean sameFilterIdentity(ItemStack a, ItemStack b) {
+		if(a == null || b == null) return false;
+		return a.getItem() == b.getItem()
+				&& a.getItemDamage() == b.getItemDamage()
+				&& ItemStack.areItemStackTagsEqual(a, b);
+	}
+
+	public boolean containsNbtFilter(ItemStack sample) {
+		if(sample == null) return false;
+		for(int i = 0; i < nbtFilters.size(); i++) {
+			if(sameFilterIdentity(nbtFilters.get(i), sample)) return true;
+		}
+		return false;
+	}
+
+	public boolean toggleNbtFilter(ItemStack sample) {
+		if(sample == null) return false;
+		for(int i = 0; i < nbtFilters.size(); i++) {
+			if(sameFilterIdentity(nbtFilters.get(i), sample)) {
+				nbtFilters.remove(i);
+				return true;
+			}
+		}
+		if(nbtFilters.size() >= MAX_NBT_FILTERS) return false;
+		ItemStack copy = sample.copy();
+		copy.stackSize = 1;
+		nbtFilters.add(copy);
+		return true;
+	}
+
+	public boolean addNbtFilterIfAbsent(ItemStack sample) {
+		if(sample == null || containsNbtFilter(sample) || nbtFilters.size() >= MAX_NBT_FILTERS) return false;
+		ItemStack copy = sample.copy();
+		copy.stackSize = 1;
+		nbtFilters.add(copy);
+		return true;
 	}
 
 	private int countExtractableInHost(ItemStack sample) {
@@ -673,9 +854,10 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 		if(host == null) return 0;
 
 		int cap = requested;
-		if(stockLimit > 0) {
+		int effectiveLimit = getEffectiveStockLimit(sample);
+		if(effectiveLimit > 0) {
 			int existing = countInHost(sample);
-			cap = Math.min(cap, Math.max(0, stockLimit - existing));
+			cap = Math.min(cap, Math.max(0, effectiveLimit - existing));
 			if(cap <= 0) return 0;
 		}
 
@@ -688,6 +870,18 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 			}
 		}
 		return Math.min(cap, space);
+	}
+
+	/** 接收端上限模式开启时，按过滤槽中匹配样本的堆叠数作为该物品的库存上限（未开启则无上限）。 */
+	private int getEffectiveStockLimit(ItemStack sample) {
+		if(!isReceiver || !batchMode) return 0;
+		for(int i = 0; i < filters.length; i++) {
+			ItemStack f = filters[i];
+			if(f != null && f.stackSize > 0 && matchesFilterEntry(sample, f)) {
+				return f.stackSize;
+			}
+		}
+		return 0;
 	}
 
 	private static int computeInsertSpaceSingle(IInventory inv, int sideOnHost, ItemStack sample, int maxNeeded) {
@@ -859,7 +1053,8 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 			// 有中继路径时对准第一跳节点核心，否则直连对准接收端
 			if(!activeRouteRelays.isEmpty()) {
 				int[] first = activeRouteRelays.get(0);
-				TileEntity te = worldObj.getTileEntity(first[0], first[1], first[2]);
+				TileEntity te = worldObj.blockExists(first[0], first[1], first[2])
+						? worldObj.getTileEntity(first[0], first[1], first[2]) : null;
 				if(te instanceof TileEntityDeliveryRelay) {
 					Vec3 p = ((TileEntityDeliveryRelay) te).getCoreWorldPos();
 					tx = p.xCoord; ty = p.yCoord; tz = p.zCoord;
@@ -867,7 +1062,8 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 					tx = first[0] + 0.5D; ty = first[1] + 0.5D; tz = first[2] + 0.5D;
 				}
 			} else {
-				TileEntity te = worldObj.getTileEntity(activeTargetX, activeTargetY, activeTargetZ);
+				TileEntity te = worldObj.blockExists(activeTargetX, activeTargetY, activeTargetZ)
+						? worldObj.getTileEntity(activeTargetX, activeTargetY, activeTargetZ) : null;
 				if(te instanceof TileEntityAtomicProbe) {
 					Vec3 p = ((TileEntityAtomicProbe) te).getBeamEndpointWorldPos();
 					tx = p.xCoord; ty = p.yCoord; tz = p.zCoord;
@@ -877,7 +1073,8 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 			}
 		} else if(isReceiver && hasActiveSender) {
 			hasAim = true;
-			TileEntity te = worldObj.getTileEntity(activeSenderX, activeSenderY, activeSenderZ);
+			TileEntity te = worldObj.blockExists(activeSenderX, activeSenderY, activeSenderZ)
+					? worldObj.getTileEntity(activeSenderX, activeSenderY, activeSenderZ) : null;
 			if(te instanceof TileEntityDeliveryRelay) {
 				Vec3 p = ((TileEntityDeliveryRelay) te).getCoreWorldPos();
 				tx = p.xCoord; ty = p.yCoord; tz = p.zCoord;
@@ -908,8 +1105,8 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 
 		float dy = wrapDegrees(targetYaw - yaw);
 		float dp = targetPitch - pitch;
-		// 提高云台伺服转速：对准/投送期间 45°/t（最多 4 tick 转完 180°），回正 24°/t
-		float maxStep = (state == STATE_ALIGNING || state == STATE_FIRING || hasAim) ? 45F : 24F;
+		// 平滑机械云台伺服：对准/投送期间 32°/t（与 5t 对准延迟匹配），回正 18°/t
+		float maxStep = (state == STATE_ALIGNING || state == STATE_FIRING || hasAim) ? 32F : 18F;
 		yaw = wrapDegrees(yaw + clamp(dy, -maxStep, maxStep));
 		pitch += clamp(dp, -maxStep, maxStep);
 		clientAligned = hasAim
@@ -942,17 +1139,173 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 
 	// ==================== 多目标绑定与 GUI 控制 ====================
 
-	public boolean isBoundTo(int tx, int ty, int tz) {
-		for(int[] p : targets) {
-			if(p[0] == tx && p[1] == ty && p[2] == tz) return true;
+	public long getProbeUid() {
+		if(probeUid == 0L) {
+			long v = java.util.UUID.randomUUID().getMostSignificantBits() ^ System.nanoTime();
+			probeUid = (v == 0L) ? 1L : v;
+			markDirty();
+		}
+		return probeUid;
+	}
+
+	private boolean pruneStaleTargets() {
+		if(worldObj == null || targets.isEmpty()) return false;
+		boolean removedAny = false;
+		for(int i = targets.size() - 1; i >= 0; i--) {
+			int[] p = targets.get(i);
+			if(!worldObj.blockExists(p[0], p[1], p[2])) continue;
+			TileEntity te = worldObj.getTileEntity(p[0], p[1], p[2]);
+			long expectedUid = i < targetUids.size() ? targetUids.get(i) : 0L;
+			boolean stale = !(te instanceof TileEntityAtomicProbe)
+					|| (expectedUid != 0L && ((TileEntityAtomicProbe) te).getProbeUid() != expectedUid);
+			if(stale) {
+				targets.remove(i);
+				if(i < targetUids.size()) targetUids.remove(i);
+				if(hasActiveTarget && activeTargetX == p[0] && activeTargetY == p[1] && activeTargetZ == p[2]) {
+					hasActiveTarget = false;
+					lockHoldTicks = 0;
+					clearActivePlan();
+				}
+				removedAny = true;
+			}
+		}
+		if(removedAny) {
+			if(targets.isEmpty() && !isReceiver) setState(STATE_UNBOUND);
+			markDirty();
+			syncState();
+		}
+		return removedAny;
+	}
+
+	/** 探头方块被破坏时调用：立刻断开当前世界所有已加载发送端指向该坐标的连接。 */
+	@SuppressWarnings("unchecked")
+	public static void unlinkBrokenProbe(net.minecraft.world.World world, int x, int y, int z) {
+		if(world == null || world.isRemote) return;
+		List<TileEntity> loaded = new ArrayList<TileEntity>(world.loadedTileEntityList);
+		for(TileEntity te : loaded) {
+			if(te instanceof TileEntityAtomicProbe) {
+				TileEntityAtomicProbe sender = (TileEntityAtomicProbe) te;
+				if(sender.isBoundTo(x, y, z)) {
+					sender.removeTarget(x, y, z);
+				}
+			}
+		}
+	}
+
+	public int getTargetIndex(int tx, int ty, int tz) {
+		for(int i = 0; i < targets.size(); i++) {
+			int[] p = targets.get(i);
+			if(p[0] == tx && p[1] == ty && p[2] == tz) return i;
+		}
+		return -1;
+	}
+
+	public int getPreferredSenderIndex(int sx, int sy, int sz) {
+		for(int i = 0; i < preferredSenders.size(); i++) {
+			int[] p = preferredSenders.get(i);
+			if(p[0] == sx && p[1] == sy && p[2] == sz) return i;
+		}
+		return -1;
+	}
+
+	public void ensurePreferredSender(int sx, int sy, int sz) {
+		if(getPreferredSenderIndex(sx, sy, sz) >= 0) return;
+		preferredSenders.add(new int[] { sx, sy, sz });
+		markDirty();
+		syncState();
+	}
+
+	public void removePreferredSender(int sx, int sy, int sz) {
+		int idx = getPreferredSenderIndex(sx, sy, sz);
+		if(idx >= 0) {
+			preferredSenders.remove(idx);
+			markDirty();
+			syncState();
+		}
+	}
+
+	public boolean moveTarget(int tx, int ty, int tz, int delta) {
+		int idx = getTargetIndex(tx, ty, tz);
+		if(idx < 0) return false;
+		int dst = idx + delta;
+		if(dst < 0 || dst >= targets.size()) return false;
+		int[] tmpPos = targets.get(idx);
+		targets.set(idx, targets.get(dst));
+		targets.set(dst, tmpPos);
+		while(targetUids.size() < targets.size()) targetUids.add(0L);
+		long tmpUid = targetUids.get(idx);
+		targetUids.set(idx, targetUids.get(dst));
+		targetUids.set(dst, tmpUid);
+		markDirty();
+		syncState();
+		return true;
+	}
+
+	public boolean movePreferredSender(int sx, int sy, int sz, int delta) {
+		ensurePreferredSender(sx, sy, sz);
+		int idx = getPreferredSenderIndex(sx, sy, sz);
+		if(idx < 0) return false;
+		int dst = idx + delta;
+		if(dst < 0 || dst >= preferredSenders.size()) return false;
+		int[] tmp = preferredSenders.get(idx);
+		preferredSenders.set(idx, preferredSenders.get(dst));
+		preferredSenders.set(dst, tmp);
+		markDirty();
+		syncState();
+		return true;
+	}
+
+	/**
+	 * 接收端优先级调度：若存在排在 {@code sender} 之前（更靠上）的已连接发送端且其当前可达并有货发往本接收端，
+	 * 则让当前发送端本 tick 礼让，实现「谁在上面就优先收谁的」；若上位无货/离线，则下位自动补位不卡死。
+	 */
+	public boolean isSenderBlockedByHigherPriority(TileEntityAtomicProbe sender) {
+		if(!isReceiver || sender == null || worldObj == null || checkingPriority) return false;
+		int myIdx = getPreferredSenderIndex(sender.xCoord, sender.yCoord, sender.zCoord);
+		if(myIdx < 0) {
+			ensurePreferredSender(sender.xCoord, sender.yCoord, sender.zCoord);
+			myIdx = getPreferredSenderIndex(sender.xCoord, sender.yCoord, sender.zCoord);
+		}
+		if(myIdx <= 0) return false;
+		checkingPriority = true;
+		try {
+			for(int i = 0; i < myIdx; i++) {
+				int[] sp = preferredSenders.get(i);
+				if(!worldObj.blockExists(sp[0], sp[1], sp[2])) continue;
+				TileEntity te = worldObj.getTileEntity(sp[0], sp[1], sp[2]);
+				if(!(te instanceof TileEntityAtomicProbe)) continue;
+				TileEntityAtomicProbe higher = (TileEntityAtomicProbe) te;
+				if(higher == sender || higher.isReceiver) continue;
+				if(!higher.isBoundTo(xCoord, yCoord, zCoord)) continue;
+				if(higher.getCachedRoute(this) == null) continue;
+				if(higher.planTransferTo(this) != null) {
+					return true;
+				}
+			}
+		} finally {
+			checkingPriority = false;
 		}
 		return false;
+	}
+
+	public boolean isBoundTo(int tx, int ty, int tz) {
+		return getTargetIndex(tx, ty, tz) >= 0;
 	}
 
 	public boolean addTarget(int tx, int ty, int tz) {
 		if(isBoundTo(tx, ty, tz) || targets.size() >= MAX_TARGETS) return false;
 		this.isReceiver = false;
+		long uid = 0L;
+		if(worldObj != null && worldObj.blockExists(tx, ty, tz)) {
+			TileEntity te = worldObj.getTileEntity(tx, ty, tz);
+			if(te instanceof TileEntityAtomicProbe) {
+				TileEntityAtomicProbe recv = (TileEntityAtomicProbe) te;
+				uid = recv.getProbeUid();
+				recv.ensurePreferredSender(xCoord, yCoord, zCoord);
+			}
+		}
 		targets.add(new int[] { tx, ty, tz });
+		targetUids.add(uid);
 		this.pollTimer = 0;
 		this.backoffTicks = 0;
 		setState(STATE_IDLE);
@@ -966,6 +1319,13 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 			int[] p = targets.get(i);
 			if(p[0] == tx && p[1] == ty && p[2] == tz) {
 				targets.remove(i);
+				if(i < targetUids.size()) targetUids.remove(i);
+				if(worldObj != null && worldObj.blockExists(tx, ty, tz)) {
+					TileEntity te = worldObj.getTileEntity(tx, ty, tz);
+					if(te instanceof TileEntityAtomicProbe) {
+						((TileEntityAtomicProbe) te).removePreferredSender(xCoord, yCoord, zCoord);
+					}
+				}
 				if(hasActiveTarget && activeTargetX == tx && activeTargetY == ty && activeTargetZ == tz) {
 					hasActiveTarget = false;
 					lockHoldTicks = 0;
@@ -981,7 +1341,18 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 	}
 
 	public void clearTargets() {
+		if(worldObj != null) {
+			for(int[] p : targets) {
+				if(worldObj.blockExists(p[0], p[1], p[2])) {
+					TileEntity te = worldObj.getTileEntity(p[0], p[1], p[2]);
+					if(te instanceof TileEntityAtomicProbe) {
+						((TileEntityAtomicProbe) te).removePreferredSender(xCoord, yCoord, zCoord);
+					}
+				}
+			}
+		}
 		targets.clear();
+		targetUids.clear();
 		hasActiveTarget = false;
 		lockHoldTicks = 0;
 		rrIndex = 0;
@@ -1028,6 +1399,15 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 		if(data.hasKey("toggleWhitelist")) {
 			this.whitelist = !this.whitelist;
 		}
+		if(data.hasKey("toggleMatchMeta")) {
+			this.matchMeta = !this.matchMeta;
+		}
+		if(data.hasKey("toggleMatchNbt")) {
+			this.matchNbt = !this.matchNbt;
+		}
+		if(data.hasKey("toggleMatchOreDict")) {
+			this.matchOreDict = !this.matchOreDict;
+		}
 		if(data.hasKey("toggleBatchMode")) {
 			this.batchMode = !this.batchMode;
 		}
@@ -1060,24 +1440,64 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 			clearTargets();
 			return;
 		}
-		// GUI 连接管理页直接勾选/取消连接某个指定探头
+		// GUI 连接管理页直接勾选/取消连接某个指定探头（即使目标在未加载区块，也允许发送端直接断开旧绑定）
 		if(data.hasKey("toggleLinkX")) {
 			int lx = data.getInteger("toggleLinkX");
 			int ly = data.getInteger("toggleLinkY");
 			int lz = data.getInteger("toggleLinkZ");
-			if(worldObj.blockExists(lx, ly, lz)) {
+			if(!this.isReceiver && this.isBoundTo(lx, ly, lz)) {
+				this.removeTarget(lx, ly, lz);
+			} else if(worldObj.blockExists(lx, ly, lz)) {
 				TileEntity otherTe = worldObj.getTileEntity(lx, ly, lz);
 				if(otherTe instanceof TileEntityAtomicProbe && otherTe != this) {
 					TileEntityAtomicProbe other = (TileEntityAtomicProbe) otherTe;
 					if(!this.isReceiver && other.isReceiver) {
-						if(this.isBoundTo(lx, ly, lz)) this.removeTarget(lx, ly, lz);
-						else this.addTarget(lx, ly, lz);
+						this.addTarget(lx, ly, lz);
 					} else if(this.isReceiver && !other.isReceiver) {
 						if(other.isBoundTo(xCoord, yCoord, zCoord)) other.removeTarget(xCoord, yCoord, zCoord);
 						else other.addTarget(xCoord, yCoord, zCoord);
 					}
 				}
 			}
+		}
+		// 调整已连接对端的优先级顺序（发送端调 targets，接收端调 preferredSenders；谁在上面就优先发/收谁）
+		if(data.hasKey("moveLinkX")) {
+			int mx = data.getInteger("moveLinkX");
+			int my = data.getInteger("moveLinkY");
+			int mz = data.getInteger("moveLinkZ");
+			int dir = data.getInteger("moveDir");
+			if(dir != 0) {
+				if(!this.isReceiver) {
+					this.moveTarget(mx, my, mz, dir < 0 ? -1 : 1);
+				} else {
+					this.movePreferredSender(mx, my, mz, dir < 0 ? -1 : 1);
+				}
+			}
+		}
+		// 内部 NBT 过滤库：单项勾选/取消、批量全选、批量反选、清空
+		if(data.hasKey("toggleNbtFilter")) {
+			ItemStack sample = ItemStack.loadItemStackFromNBT(data.getCompoundTag("toggleNbtFilter"));
+			if(sample != null) toggleNbtFilter(sample);
+		}
+		if(data.hasKey("batchAddNbtFilters")) {
+			NBTTagList list = data.getTagList("batchAddNbtFilters", 10);
+			for(int i = 0; i < list.tagCount(); i++) {
+				ItemStack sample = ItemStack.loadItemStackFromNBT(list.getCompoundTagAt(i));
+				if(sample != null) addNbtFilterIfAbsent(sample);
+			}
+		}
+		if(data.hasKey("batchToggleNbtFilters")) {
+			NBTTagList list = data.getTagList("batchToggleNbtFilters", 10);
+			for(int i = 0; i < list.tagCount(); i++) {
+				ItemStack sample = ItemStack.loadItemStackFromNBT(list.getCompoundTagAt(i));
+				if(sample != null) toggleNbtFilter(sample);
+			}
+		}
+		if(data.hasKey("clearAllFilters")) {
+			for(int i = 0; i < filters.length; i++) filters[i] = null;
+			nbtFilters.clear();
+		} else if(data.hasKey("clearNbtFilters")) {
+			nbtFilters.clear();
 		}
 		if(data.hasKey("setFilterSlot")) {
 			int idx = data.getInteger("setFilterSlot");
@@ -1149,6 +1569,7 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 	}
 
 	private void writeStateNBT(NBTTagCompound nbt) {
+		if(probeUid != 0L) nbt.setLong("probeUid", probeUid);
 		nbt.setString("probeName", probeName == null ? "" : probeName);
 		nbt.setBoolean("isReceiver", isReceiver);
 		nbt.setInteger("pollInterval", pollInterval);
@@ -1156,6 +1577,9 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 		nbt.setInteger("maxSendPerPulse", maxSendPerPulse);
 		nbt.setInteger("stockLimit", stockLimit);
 		nbt.setBoolean("whitelist", whitelist);
+		nbt.setBoolean("matchMeta", matchMeta);
+		nbt.setBoolean("matchNbt", matchNbt);
+		nbt.setBoolean("matchOreDict", matchOreDict);
 		nbt.setBoolean("batchMode", batchMode);
 		nbt.setBoolean("roundRobin", roundRobin);
 		nbt.setInteger("rrIndex", rrIndex);
@@ -1176,11 +1600,14 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 		nbt.setInteger("activeSenderZ", activeSenderZ);
 
 		NBTTagList tList = new NBTTagList();
-		for(int[] p : targets) {
+		for(int i = 0; i < targets.size(); i++) {
+			int[] p = targets.get(i);
 			NBTTagCompound tTag = new NBTTagCompound();
 			tTag.setInteger("x", p[0]);
 			tTag.setInteger("y", p[1]);
 			tTag.setInteger("z", p[2]);
+			long uid = i < targetUids.size() ? targetUids.get(i) : 0L;
+			if(uid != 0L) tTag.setLong("uid", uid);
 			tList.appendTag(tTag);
 		}
 		nbt.setTag("targets", tList);
@@ -1204,10 +1631,33 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 				fList.appendTag(fTag);
 			}
 		}
+		NBTTagList psList = new NBTTagList();
+		for(int i = 0; i < preferredSenders.size(); i++) {
+			int[] p = preferredSenders.get(i);
+			NBTTagCompound pTag = new NBTTagCompound();
+			pTag.setInteger("x", p[0]);
+			pTag.setInteger("y", p[1]);
+			pTag.setInteger("z", p[2]);
+			psList.appendTag(pTag);
+		}
+		nbt.setTag("preferredSenders", psList);
+
+		NBTTagList nfList = new NBTTagList();
+		for(int i = 0; i < nbtFilters.size(); i++) {
+			ItemStack nf = nbtFilters.get(i);
+			if(nf != null) {
+				NBTTagCompound nfTag = new NBTTagCompound();
+				nf.writeToNBT(nfTag);
+				nfList.appendTag(nfTag);
+			}
+		}
+		nbt.setTag("nbtFilters", nfList);
+
 		nbt.setTag("filters", fList);
 	}
 
 	private void readStateNBT(NBTTagCompound nbt) {
+		probeUid = nbt.getLong("probeUid");
 		probeName = nbt.getString("probeName");
 		isReceiver = nbt.getBoolean("isReceiver");
 		pollInterval = nbt.hasKey("pollInterval") ? Math.max(1, nbt.getInteger("pollInterval")) : 20;
@@ -1217,6 +1667,9 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 				: DEFAULT_MAX_SEND;
 		stockLimit = Math.max(0, nbt.getInteger("stockLimit"));
 		whitelist = !nbt.hasKey("whitelist") || nbt.getBoolean("whitelist");
+		matchMeta = !nbt.hasKey("matchMeta") || nbt.getBoolean("matchMeta");
+		matchNbt = nbt.getBoolean("matchNbt");
+		matchOreDict = nbt.getBoolean("matchOreDict");
 		batchMode = nbt.getBoolean("batchMode");
 		roundRobin = nbt.getBoolean("roundRobin");
 		rrIndex = Math.max(0, nbt.getInteger("rrIndex"));
@@ -1237,10 +1690,12 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 		activeSenderZ = nbt.getInteger("activeSenderZ");
 
 		targets.clear();
+		targetUids.clear();
 		NBTTagList tList = nbt.getTagList("targets", 10);
 		for(int i = 0; i < tList.tagCount(); i++) {
 			NBTTagCompound tTag = tList.getCompoundTagAt(i);
 			targets.add(new int[] { tTag.getInteger("x"), tTag.getInteger("y"), tTag.getInteger("z") });
+			targetUids.add(tTag.getLong("uid"));
 		}
 
 		activeRouteRelays.clear();
@@ -1248,6 +1703,23 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 		for(int i = 0; i < rList.tagCount(); i++) {
 			NBTTagCompound rTag = rList.getCompoundTagAt(i);
 			activeRouteRelays.add(new int[] { rTag.getInteger("x"), rTag.getInteger("y"), rTag.getInteger("z") });
+		}
+
+		preferredSenders.clear();
+		NBTTagList psList = nbt.getTagList("preferredSenders", 10);
+		for(int i = 0; i < psList.tagCount(); i++) {
+			NBTTagCompound pTag = psList.getCompoundTagAt(i);
+			preferredSenders.add(new int[] { pTag.getInteger("x"), pTag.getInteger("y"), pTag.getInteger("z") });
+		}
+
+		nbtFilters.clear();
+		NBTTagList nfList = nbt.getTagList("nbtFilters", 10);
+		for(int i = 0; i < nfList.tagCount() && nbtFilters.size() < MAX_NBT_FILTERS; i++) {
+			ItemStack nf = ItemStack.loadItemStackFromNBT(nfList.getCompoundTagAt(i));
+			if(nf != null) {
+				nf.stackSize = 1;
+				nbtFilters.add(nf);
+			}
 		}
 
 		for(int i = 0; i < filters.length; i++) filters[i] = null;

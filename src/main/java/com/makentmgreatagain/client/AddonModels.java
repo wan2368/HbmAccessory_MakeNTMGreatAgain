@@ -157,9 +157,61 @@ public class AddonModels {
 		return riserPipe;
 	}
 
-	/** 混合催化分馏塔：5×5×6，八棱柱塔身 + 底部 8 个检修口 */
-	public static final ResourceLocation hybrid_catalytic_fraction_tower_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/hybrid_catalytic_fraction_tower.png");
+	/** 混合催化分馏塔：4×9×32 双塔催化重整装置，按材质分组、42 张原像素贴图 */
+	public static class HcftPart {
+		public final String group;
+		public final ResourceLocation texture;
+
+		public HcftPart(String group, String texName) {
+			this.group = group;
+			this.texture = new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/hcft/" + texName);
+		}
+	}
+
+	public static final HcftPart[] hcft_parts = {
+			new HcftPart("acidizerLadder", "acidizerladder.png"),
+			new HcftPart("bankAlloy", "bankalloy.png"),
+			new HcftPart("bankLower", "banklower.png"),
+			new HcftPart("bankPaint", "bankpaint.png"),
+			new HcftPart("bankPlate", "bankplate.png"),
+			new HcftPart("bankShoulder", "bankshoulder.png"),
+			new HcftPart("bearingLid", "bearinglid.png"),
+			new HcftPart("blindFlangeBlue7", "blindflangeblue7.png"),
+			new HcftPart("blindFlangeBlue8", "blindflangeblue8.png"),
+			new HcftPart("blindFlangeOrange6", "blindflangeorange6.png"),
+			new HcftPart("blindFlangeOrange7", "blindflangeorange7.png"),
+			new HcftPart("blindFlangeOrange8", "blindflangeorange8.png"),
+			new HcftPart("drumEdge", "drumedge.png"),
+			new HcftPart("drumSkin", "drumskin.png"),
+			new HcftPart("footCasting", "footcasting.png"),
+			new HcftPart("frameBrace", "framebrace.png"),
+			new HcftPart("framePost", "framepost.png"),
+			new HcftPart("frameRail", "framerail.png"),
+			new HcftPart("gaugeDrum", "gaugedrum.png"),
+			new HcftPart("gaugeRear", "gaugerear.png"),
+			new HcftPart("gaugeReceiver", "gaugereceiver.png"),
+			new HcftPart("grate", "grate.png"),
+			new HcftPart("ladderMC", "laddermc.png"),
+			new HcftPart("machineDeck", "machinedeck.png"),
+			new HcftPart("machinePort", "machineport.png"),
+			new HcftPart("machineUnderside", "machineunderside.png"),
+			new HcftPart("machineWall", "machinewall.png"),
+			new HcftPart("pipeLight", "pipelight.png"),
+			new HcftPart("railPanel", "railpanel.png"),
+			new HcftPart("reformerNative", "reformernative.png"),
+			new HcftPart("seatPadSide", "seatpadside.png"),
+			new HcftPart("seatPadTop", "seatpadtop.png"),
+			new HcftPart("steel", "steel.png"),
+			new HcftPart("steelDark", "steeldark.png"),
+			new HcftPart("steelEdge", "steeledge.png"),
+			new HcftPart("towerBlue5", "towerblue5.png"),
+			new HcftPart("towerNozzleBlue", "towernozzleblue.png"),
+			new HcftPart("towerNozzleOrange", "towernozzleorange.png"),
+			new HcftPart("towerOrange5", "towerorange5.png"),
+			new HcftPart("towerRimBlue", "towerrimblue.png"),
+			new HcftPart("towerRimOrange", "towerrimorange.png"),
+			new HcftPart("tubeCarbon", "tubecarbon.png")
+	};
 	private static IModelCustom hybridCatalyticFractionTower = null;
 
 	public static IModelCustom hybridCatalyticFractionTowerModel() {
@@ -198,6 +250,7 @@ public class AddonModels {
 			new NegPart("deepblack", "tex16_rubber.png", 0.095F, 0.108F, 0.118F),
 			new NegPart("edge", "tex16_milled.png", 0.533F, 0.564F, 0.537F),
 			new NegPart("fuelAtlas", "fuel_surface.png", 1.000F, 1.000F, 1.000F),
+			new NegPart("guardWire", "tex16_guardwire.png", 1.000F, 1.000F, 1.000F),
 			new NegPart("gun", "tex16_rubber.png", 0.170F, 0.216F, 0.227F),
 			new NegPart("gunblue", "tex16_gunblue.png", 0.277F, 0.307F, 0.385F),
 			new NegPart("icfLiner", "tex16_icfliner.png", 1.000F, 1.000F, 1.000F),
@@ -450,6 +503,9 @@ public class AddonModels {
 	/** 投送中继节点：1×1×1 16px/格 6面贴面光学中继节点（Body / Core / LED） */
 	public static final ResourceLocation delivery_relay_tex =
 			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/delivery_relay.png");
+	/** 高级投送中继节点（128 格，铒偏光翡翠绿光学核心） */
+	public static final ResourceLocation delivery_relay_adv_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/delivery_relay_adv.png");
 
 	private static IModelCustom deliveryRelay = null;
 
@@ -458,5 +514,31 @@ public class AddonModels {
 			deliveryRelay = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/delivery_relay.obj")).asVBO();
 		}
 		return deliveryRelay;
+	}
+
+	/** 快子诱导核跃迁系统：5×3×3 HBM 风格多方块模型（Body / Viewport / Pellet）与 128×128 紧凑 UV 图集 */
+	public static final ResourceLocation tachyon_transition_system_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/tachyon_transition_system.png");
+
+	private static IModelCustom tachyonTransitionSystem = null;
+
+	public static IModelCustom tachyonTransitionSystemModel() {
+		if(tachyonTransitionSystem == null) {
+			tachyonTransitionSystem = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/tachyon_transition_system.obj")).asVBO();
+		}
+		return tachyonTransitionSystem;
+	}
+
+	/** 工业发酵器：5×3×4 HBM 风格多方块模型（Body / Fluid / Glass）与 256×224 UV 图集 */
+	public static final ResourceLocation industrial_fermenter_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/industrial_fermenter.png");
+
+	private static IModelCustom industrialFermenter = null;
+
+	public static IModelCustom industrialFermenterModel() {
+		if(industrialFermenter == null) {
+			industrialFermenter = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/industrial_fermenter.obj")).asVBO();
+		}
+		return industrialFermenter;
 	}
 }

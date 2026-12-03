@@ -110,22 +110,22 @@ public class GUIBatteryArray extends GuiInfoContainer {
 	@Override
 	protected void drawGuiContainerForegroundLayer(int i, int j) {
 		// 标题：电池矩阵，水平居中，行高 5
-		String title = "电池矩阵";
+		String title = I18n.format("mnga.battery_array.gui.title");
 		this.fontRendererObj.drawString(title,
 				(this.xSize - this.fontRendererObj.getStringWidth(title)) / 2, 5, 4210752);
 		this.fontRendererObj.drawString(I18n.format("container.inventory"), 8, this.ySize - 96 + 2, 4210752);
 
 		// ---- 左侧四行信息：统一字号、亮绿色 ----
 		String state;
-		if(array.delta > 0) state = "充电中...";
-		else if(array.delta < 0) state = "放电中...";
-		else state = "待机";
+		if(array.delta > 0) state = I18n.format("mnga.battery_array.gui.state.charging");
+		else if(array.delta < 0) state = I18n.format("mnga.battery_array.gui.state.discharging");
+		else state = I18n.format("mnga.battery_array.gui.state.standby");
 
 		String[] lines = {
-			"总储电量:" + BobMathUtil.getShortNumber(array.getPower()) + "HE",
-			"充电:" + BobMathUtil.getShortNumber(array.getStructCharge()) + "HE/t",
-			"放电:" + BobMathUtil.getShortNumber(array.getStructDischarge()) + "HE/t",
-			"当前状态:" + state
+			I18n.format("mnga.battery_array.gui.stored", BobMathUtil.getShortNumber(array.getPower())),
+			I18n.format("mnga.battery_array.gui.charge", BobMathUtil.getShortNumber(array.getStructCharge())),
+			I18n.format("mnga.battery_array.gui.discharge", BobMathUtil.getShortNumber(array.getStructDischarge())),
+			I18n.format("mnga.battery_array.gui.status", state)
 		};
 
 		// 缩放比例必须恒定，不能随实时数值宽度变：
@@ -145,7 +145,12 @@ public class GUIBatteryArray extends GuiInfoContainer {
 	 * 不读实时电量，保证 scale 恒定、字号不跳。
 	 */
 	private int infoBaseWidth() {
-		String[] skeletons = { "总储电量:HE", "充电:HE/t", "放电:HE/t", "当前状态:待机" };
+		String[] skeletons = {
+			I18n.format("mnga.battery_array.gui.stored", ""),
+			I18n.format("mnga.battery_array.gui.charge", ""),
+			I18n.format("mnga.battery_array.gui.discharge", ""),
+			I18n.format("mnga.battery_array.gui.status", I18n.format("mnga.battery_array.gui.state.standby"))
+		};
 		int widest = 1;
 		for(String s : skeletons) widest = Math.max(widest, this.fontRendererObj.getStringWidth(s));
 		// 数值预留位按常见短串估，字号更大更 readable；极端长串（如 999.9k）

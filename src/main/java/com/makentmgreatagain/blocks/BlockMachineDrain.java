@@ -98,6 +98,7 @@ public class BlockMachineDrain extends BlockContainer implements ILookOverlay {
 	}
 
 	@Override
+	@cpw.mods.fml.relauncher.SideOnly(cpw.mods.fml.relauncher.Side.CLIENT)
 	public void printHook(Pre event, World world, int x, int y, int z) {
 
 		TileEntity te = world.getTileEntity(x, y, z);
@@ -111,6 +112,12 @@ public class BlockMachineDrain extends BlockContainer implements ILookOverlay {
 			text.add(EnumChatFormatting.AQUA + "流量上限: " + EnumChatFormatting.YELLOW + drain.flowLimit + " mB/t"
 					+ EnumChatFormatting.GRAY + " (" + drain.minFlow + "~" + drain.maxFlow + ")  "
 					+ EnumChatFormatting.AQUA + "压强: " + EnumChatFormatting.YELLOW + drain.tank.getPressure() + " PU");
+			if(drain.overflowMode) {
+				text.add(EnumChatFormatting.GREEN + "模式: 溢流" + EnumChatFormatting.GRAY + " (水位 ≥ "
+						+ EnumChatFormatting.YELLOW + drain.overflowThreshold + "%" + EnumChatFormatting.GRAY + " 排余液)");
+			} else {
+				text.add(EnumChatFormatting.GRAY + "模式: 常排");
+			}
 		}
 		ILookOverlay.printGeneric(event, I18nUtil.resolveKey(getUnlocalizedName() + ".name"), 0xffff00, 0x404000, text);
 	}

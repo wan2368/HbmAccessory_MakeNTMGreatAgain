@@ -15,7 +15,10 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ChatComponentText;
+import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.EnumChatFormatting;
+import net.minecraft.util.IChatComponent;
+import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
 
 /**
@@ -72,8 +75,9 @@ public class ItemWirelessConnector extends ItemArmorMod {
 
 		TileEntity te = world.getTileEntity(x, y, z);
 		if(!(te instanceof TileEntityWirelessStation)) {
-			player.addChatMessage(new ChatComponentText(
-				EnumChatFormatting.GRAY + "对准无线充电站才能配对。"));
+			ChatComponentTranslation msg = new ChatComponentTranslation("mnga.wireless.pair.need_station");
+			msg.getChatStyle().setColor(EnumChatFormatting.GRAY);
+			player.addChatMessage(msg);
 			return true;
 		}
 
@@ -91,10 +95,13 @@ public class ItemWirelessConnector extends ItemArmorMod {
 		tag.setInteger(KEY_Z, z);
 		tag.setString(KEY_UID, station.getUid());
 
-		player.addChatMessage(new ChatComponentText(
-			EnumChatFormatting.GREEN + "已配对：" + EnumChatFormatting.WHITE
-			+ world.provider.getDimensionName()
-			+ EnumChatFormatting.GRAY + " (" + x + ", " + y + ", " + z + ")"));
+		IChatComponent dimComp = new ChatComponentText(world.provider.getDimensionName());
+		dimComp.getChatStyle().setColor(EnumChatFormatting.WHITE);
+		IChatComponent posComp = new ChatComponentText(" (" + x + ", " + y + ", " + z + ")");
+		posComp.getChatStyle().setColor(EnumChatFormatting.GRAY);
+		ChatComponentTranslation paired = new ChatComponentTranslation("mnga.wireless.pair.success", dimComp, posComp);
+		paired.getChatStyle().setColor(EnumChatFormatting.GREEN);
+		player.addChatMessage(paired);
 
 		return true;
 	}
@@ -146,13 +153,16 @@ public class ItemWirelessConnector extends ItemArmorMod {
 		NBTTagCompound tag = stack.stackTagCompound;
 
 		if(tag == null || !tag.hasKey(KEY_UID)) {
-			list.add(EnumChatFormatting.GRAY + "未配对：手持右键无线充电站");
+			list.add(EnumChatFormatting.GRAY + StatCollector.translateToLocal("mnga.wireless.connector.unbound"));
 			return;
 		}
 
-		String dim = tag.getInteger(KEY_DIM) == 0 ? "主世界" : "维度 " + tag.getInteger(KEY_DIM);
-		list.add(EnumChatFormatting.AQUA + "已配对：" + EnumChatFormatting.GRAY + dim
-			+ " (" + tag.getInteger(KEY_X) + ", " + tag.getInteger(KEY_Y) + ", "
-			+ tag.getInteger(KEY_Z) + ")");
+		int dimId = tag.getInteger(KEY_DIM);
+		String dim = dimId == 0
+				? StatCollector.translateToLocal("mnga.wireless.dim.overworld")
+				: StatCollector.translateToLocalFormatted("mnga.wireless.dim.other", dimId);
+		list.add(EnumChatFormatting.AQUA + StatCollector.translateToLocalFormatted("mnga.wireless.connector.bound",
+				EnumChatFormatting.GRAY + dim,
+				tag.getInteger(KEY_X), tag.getInteger(KEY_Y), tag.getInteger(KEY_Z)));
 	}
 }

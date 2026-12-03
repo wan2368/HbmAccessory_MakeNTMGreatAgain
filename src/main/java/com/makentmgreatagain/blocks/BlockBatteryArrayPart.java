@@ -9,6 +9,7 @@ import net.minecraft.block.material.Material;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
+import net.minecraft.util.StatCollector;
 
 /**
  * 电池组摆放阶段的外壳 / 端口零件方块（普通方块，无 TE）。
@@ -38,10 +39,10 @@ public class BlockBatteryArrayPart extends Block implements ITooltipProvider {
 	@Override
 	public void addInformation(ItemStack stack, EntityPlayer player, List list, boolean ext) {
 		if(isPort) {
-			list.add(EnumChatFormatting.GOLD + "电力接口：成型后接电缆充放电。");
-			list.add(EnumChatFormatting.RED + "不能放在棱或角上！");
-			list.add(EnumChatFormatting.GRAY + "请嵌在某个面的中央区域，");
-			list.add(EnumChatFormatting.GRAY + "否则成型会失败、线缆也会接错面。");
+			list.add(EnumChatFormatting.GOLD + StatCollector.translateToLocal("mnga.battery_array.port.desc1"));
+			list.add(EnumChatFormatting.RED + StatCollector.translateToLocal("mnga.battery_array.port.desc2"));
+			list.add(EnumChatFormatting.GRAY + StatCollector.translateToLocal("mnga.battery_array.port.desc3"));
+			list.add(EnumChatFormatting.GRAY + StatCollector.translateToLocal("mnga.battery_array.port.desc4"));
 		}
 	}
 }

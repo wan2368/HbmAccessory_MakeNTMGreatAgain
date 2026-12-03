@@ -29,11 +29,12 @@ public class RenderArcHeater extends TileEntitySpecialRenderer implements IItemR
 		GL11.glTranslated(x + 0.5D, y, z + 0.5D);
 		GL11.glEnable(GL11.GL_LIGHTING);
 
+		// 标准朝向（无 getDirModified 翻转）：dir 指向玩家（接线箱方向），机体朝 -dir 延伸
 		switch(tile.getBlockMetadata() - BlockDummyable.offset) {
-		case 3: GL11.glRotatef(90, 0F, 1F, 0F); break;
-		case 5: GL11.glRotatef(180, 0F, 1F, 0F); break;
-		case 2: GL11.glRotatef(270, 0F, 1F, 0F); break;
-		case 4: GL11.glRotatef(0, 0F, 1F, 0F); break;
+		case 3: GL11.glRotatef(270, 0F, 1F, 0F); break; // SOUTH：机身朝 NORTH(-Z)
+		case 5: GL11.glRotatef(0,   0F, 1F, 0F); break; // EAST： 机身朝 WEST(-X)
+		case 2: GL11.glRotatef(90,  0F, 1F, 0F); break; // NORTH：机身朝 SOUTH(+Z)
+		case 4: GL11.glRotatef(180, 0F, 1F, 0F); break; // WEST： 机身朝 EAST(+X)
 		}
 
 		// 先旋转再平移；核心格就在接线箱那一格，模型原点在它 -X 方向 2 格处

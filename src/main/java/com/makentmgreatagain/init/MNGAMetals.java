@@ -239,7 +239,7 @@ public class MNGAMetals {
 		MAT_HELICOPTER = com.makentmgreatagain.compat.HBMVersionCompat.markMetal(Mats.makeSmeltable(ID_HELICOPTER, Mats.df("Helicopter"),
 				0xF2DE7E, 0x4C4022, 0xC0A84E)); // 亮 0xF2DE7E / 暗 0x4C4022 / 液态 0xC0A84E
 		MAT_ERBIUM = com.makentmgreatagain.compat.HBMVersionCompat.markMetal(Mats.makeSmeltable(ID_ERBIUM, Mats.df("Erbium"),
-				0x5CB866, 0x1C3A1C, 0x408644));
+				0xF2B6C8, 0x5C2C3B, 0xD98CA3)); // 亮 0xF2B6C8 / 暗 0x5C2C3B / 液态 0xD98CA3（淡粉色）
 		MAT_PLATINUM = com.makentmgreatagain.compat.HBMVersionCompat.markMetal(Mats.makeSmeltable(ID_PLATINUM, Mats.df("Platinum"),
 				0xEEF4FF, 0x425068, 0x8E9CB6));
 
@@ -479,18 +479,15 @@ public class MNGAMetals {
 	private static boolean crucibleAlloyAdded = false;
 
 	/**
-	 * <b>固化机（Solidifier）</b>：2000 mB 氦-3 → 1 个氦气凝锭。
-	 *
-	 * <p>HBM 的固化配方表是 {@code SolidificationRecipes.recipes}，键是<b>流体类型</b>、
-	 * 值是 {@code (毫桶数, 产物 ItemStack)} 一对。表里是「一个流体最多一个产物」，
-	 * 原版没有 {@code HELIUM3} 条目，所以直接 put 不会覆盖任何东西。</p>
-	 *
-	 * <p>2000 mB 是刻意定的：原版金属是 100 mB/锭，但氦是气体，量给小了不科幻。</p>
+	 * 清理旧版固化机氦-3 → 氦气凝锭配方（现已改由大型催化化工厂 + CMB 催化剂以气凝胶锭合成）。
+	 * 显式按产物检查后移除，避免老存档 JSON 缓存残留该条目。
 	 */
-	public static void addSolidificationRecipe() {
-		SolidificationRecipes.recipes.put(Fluids.HELIUM3,
-				new Pair<Integer, ItemStack>(2000, new ItemStack(ModItems.ingot_helium, 1)));
-		MakeNTMGreatAgain.LOG.info("MNGAMetals: solidifier 2000 mB HELIUM3 -> 1 ingot_helium");
+	public static void removeLegacyHeliumSolidificationRecipe() {
+		Pair<Integer, ItemStack> existing = SolidificationRecipes.recipes.get(Fluids.HELIUM3);
+		if(existing != null && existing.getValue() != null && existing.getValue().getItem() == ModItems.ingot_helium) {
+			SolidificationRecipes.recipes.remove(Fluids.HELIUM3);
+			MakeNTMGreatAgain.LOG.info("MNGAMetals: removed legacy solidifier HELIUM3 -> ingot_helium recipe");
+		}
 	}
 
 	/**

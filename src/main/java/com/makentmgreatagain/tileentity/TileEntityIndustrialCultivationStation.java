@@ -22,6 +22,7 @@ import com.hbm.tileentity.TileEntityMachineBase;
 import com.hbm.tileentity.IUpgradeInfoProvider;
 import com.hbm.tileentity.TilePort.PortDef;
 import com.makentmgreatagain.blocks.BlockIndustrialCultivationStation;
+import com.makentmgreatagain.init.ModAchievements;
 
 import api.hbm.energymk2.IBatteryItem;
 import api.hbm.energymk2.IEnergyReceiverMK2;
@@ -636,6 +637,12 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 					}
 					growthProgress[i] = 0;
 					this.markDirty();
+
+					// 收下一朵向日葵 → 「日光灯」：种植站靠 GrowLights，根本晒不到太阳
+					if(isVanillaSunflower(crop)) {
+						ModAchievements.unlockNearby(this.worldObj, this.xCoord, this.yCoord, this.zCoord, 16D,
+								ModAchievements.fluorescent);
+					}
 				}
 				continue;
 			}

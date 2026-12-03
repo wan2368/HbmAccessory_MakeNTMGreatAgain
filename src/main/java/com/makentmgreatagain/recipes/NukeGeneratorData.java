@@ -144,6 +144,14 @@ public final class NukeGeneratorData {
 		breed(ModItems.ingot_solinium,    ModItems.ingot_gh336,    32_000,  80_000);
 		breed(ModItems.ingot_gh336,       ModItems.ingot_australium, 45_000, 100_000);
 		breed(ModItems.billet_australium_lesser, ModItems.ingot_euphemium, 100_000, 1_000_000);
+
+		// 铒中子靶活化（breed 内部会将通量 ×0.5：一阶 6k/20k；二阶 24k/80k；富勒烯靶 20k/60k）
+		breed(com.makentmgreatagain.init.ModItems.erbium_deuteride_target,
+				com.makentmgreatagain.init.ModItems.activated_erbium_target, 12_000, 40_000);
+		breed(com.makentmgreatagain.init.ModItems.erbium_schrabidate_target,
+				com.makentmgreatagain.init.ModItems.super_activated_erbium_schrabidate, 48_000, 160_000);
+		breed(com.makentmgreatagain.init.ModItems.erbium_fullerene_target,
+				com.makentmgreatagain.init.ModItems.activated_erbium_fullerene_target, 40_000, 120_000);
 	}
 
 	private static void core(String id, int power, int sodium, int flux) {

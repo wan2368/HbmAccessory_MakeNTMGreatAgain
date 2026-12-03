@@ -103,6 +103,7 @@ public class HydrogenFusionRecipe extends FusionRecipe {
 
 	/** NEI 右侧的小字：只显示启动耗时与能量消耗，不再轮播点火能量 / 循环耗时 */
 	@Override
+	@cpw.mods.fml.relauncher.SideOnly(cpw.mods.fml.relauncher.Side.CLIENT)
 	public void printNEIExtras() {
 
 		int side = 164;

@@ -22,8 +22,9 @@ import com.hbm.inventory.fluid.trait.FT_Heatable.HeatingType;
  *   <li><b>缺配对</b>：四氟甲烷（{@code PERFLUOROMETHYL}）只登记了「加热 → 热四氟甲烷」，
  *       没有「冷却 → 冷四氟甲烷（{@code PERFLUOROMETHYL_COLD}）」。而冷四氟甲烷在 HBM
  *       里是真实存在的深冷介质（-150°C，靠 PA 反推回常温），本机把它补成可冷却产物。</li>
- *   <li><b>效率为 0</b>：液态钠、铅、重水、钍盐只登记了 PWR / ICF 效率，
- *       {@code HEATEXCHANGER} 是 0。这里一律按 100% 兜底，否则它们进不了换热器。</li>
+ *   <li><b>效率为 0</b>：液态钠、重水、钍盐只登记了 PWR / ICF 效率，
+ *       {@code HEATEXCHANGER} 是 0。这里一律按 100% 兜底，否则它们进不了换热器。
+ *       （注：液态铅 {@code LEAD} 刻意禁止作为被加热源，避免绕过 PWR 直接产出高温液态铅。）</li>
  * </ol>
  *
  * <p>所以本表在开机时（postInit）扫描一次 {@link Fluids#metaOrder}，
@@ -119,8 +120,10 @@ public class FluidCoolerRecipes {
 				}
 			}
 
-			// ---- 冷却剂侧 ----
-			if(type.hasTrait(FT_Heatable.class)) {
+			// ---- 冷却剂侧（被加热源） ----
+			// 禁止液态铅在流体冷却机中被加热成高温液态铅，防止绕过 PWR 反应堆；
+			// 高温液态铅（LEAD_HOT）仍保留在上方被冷却侧，可正常冷却回液态铅。
+			if(type != Fluids.LEAD && type.hasTrait(FT_Heatable.class)) {
 				FT_Heatable trait = type.getTrait(FT_Heatable.class);
 				FT_Heatable.HeatingStep step = trait.getFirstStep();
 

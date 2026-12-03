@@ -67,6 +67,12 @@ public final class ModAchievements {
     public static Achievement helicopter_elements; // HeLiCoPtEr
     public static Achievement ruin_estate;        // 遗迹房地产
 
+    // ---- 核与光 ----
+    public static Achievement zero_roentgen;      // 0伦琴
+    public static Achievement fluorescent;        // 日光灯
+    public static Achievement glutton;            // 小馋猫
+    public static Achievement greenhouse;         // 温室
+
     /** 页面名：成就界面顶上那个可切换的标签就显示这几个字。 */
     public static final String PAGE_NAME = "MNGA";
 
@@ -90,8 +96,14 @@ public final class ModAchievements {
      */
     public static final int PUMP_STRIKE_STEPS = 20;
 
+    /** 「小馋猫」要吃遍的核心种数：{@code ModNukeCores.bindMeals()} 里正好 10 种可食用 */
+    public static final int GLUTTON_TARGET = 10;
+
     /** 玩家持久 NBT 里记录白钨矿累计挖掘数的键（见 {@link #addScheeliteMined}） */
     private static final String NBT_SCHEELITE_MINED = "mngaScheeliteMined";
+
+    /** 玩家持久 NBT 里记录吃过哪些核心的键（见 {@link #onCoreEaten}） */
+    private static final String NBT_EATEN_CORES = "mngaEatenCores";
 
     private static boolean initialized = false;
 
@@ -180,15 +192,33 @@ public final class ModAchievements {
         ruin_estate = ach("mnga_ruin_estate", 0, 7,
                 itemStack(net.minecraft.init.Items.bed), null).setSpecial();
 
+        // ── 核与光：四条独立树根（核爆、种植站、核心、X 晶体互不相干，不挂前置）──
+        // 「0伦琴」：可控核爆炸发生器第一次响。这台机器只放音效和震屏，一滴辐射都不产生。
+        zero_roentgen = ach("mnga_zero_roentgen", 0, 8,
+                itemStack(ModNukeCores.get("u235")), null).setSpecial();
+
+        // 「日光灯」：工业种植站收下一朵向日葵 —— 它靠 GrowLights 长，压根晒不到太阳。
+        fluorescent = ach("mnga_fluorescent", 1, 8,
+                new ItemStack(net.minecraft.init.Blocks.double_plant, 1, 0), null);
+
+        // 「小馋猫」：十种可食用核心各吃一遍（计数见 onCoreEaten）
+        glutton = ach("mnga_glutton", 2, 8,
+                itemStack(ModNukeCores.get("pu239")), null).setSpecial();
+
+        // 「温室」：把一颗临熟的 X 晶体喂到成熟，此前它得在 600 伦琴以上的环境里长
+        greenhouse = ach("mnga_greenhouse", 3, 8,
+                itemStack(ModItems.crystal_xen), null);
+
         // ── 页面：漏掉的成就会掉进默认的 "Minecraft" 页，新增时务必加到这里 ──
         AchievementPage.registerAchievementPage(new AchievementPage(PAGE_NAME,
                 scheelite_mined, scheelite_acid, tungsten_carbide, nothing_smelt, scheelite_300,
                 waste_acid, beryllium_conc, arsenic_cake, arsenic_nugget,
                 seawater, chlorine, lithium, zinc, hover, escape_abyss, fork_shock,
                 pump_overworked, sea_dredge, big_is_good, absolute_zero, helicopter,
-                pump_strike, helicopter_elements, ruin_estate));
+                pump_strike, helicopter_elements, ruin_estate,
+                zero_roentgen, fluorescent, glutton, greenhouse));
 
-        MakeNTMGreatAgain.LOG.info("[MNGA] 已注册成就页 " + PAGE_NAME + "，共 24 条");
+        MakeNTMGreatAgain.LOG.info("[MNGA] 已注册成就页 " + PAGE_NAME + "，共 28 条");
     }
 
     /**
@@ -247,6 +277,40 @@ public final class ModAchievements {
     public static int getScheeliteMined(EntityPlayer player) {
         return player.getEntityData().getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG)
                 .getInteger(NBT_SCHEELITE_MINED);
+    }
+
+    /**
+     * 记录"吃掉了一个可食用核心"，吃满 {@link #GLUTTON_TARGET} 种就解锁「小馋猫」。
+     *
+     * <p>调用点在 {@code ItemEdibleCore#onFoodEaten} 的「啃不动」分支之后，
+     * 所以曼巴那类不可食用、也没有配方的核心不会混进计数。</p>
+     *
+     * <p>{@code mngaEatenCores} 是一个以核心 id 为键的布尔表，外加一个 {@code kinds} 计数；
+     * 同一种吃第二遍直接返回，不会重复累加。存在 PlayerPersisted 里，死亡、换维度都不丢。</p>
+     */
+    public static void onCoreEaten(EntityPlayer player, String coreId) {
+
+        if(player == null || coreId == null || coreId.isEmpty()) return;
+
+        NBTTagCompound persisted = player.getEntityData().getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG);
+        NBTTagCompound eaten = persisted.getCompoundTag(NBT_EATEN_CORES);
+
+        if(eaten.getBoolean(coreId)) return;
+
+        eaten.setBoolean(coreId, true);
+        int kinds = eaten.getInteger("kinds") + 1;
+        eaten.setInteger("kinds", kinds);
+
+        persisted.setTag(NBT_EATEN_CORES, eaten);
+        player.getEntityData().setTag(EntityPlayer.PERSISTED_NBT_TAG, persisted);
+
+        if(kinds >= GLUTTON_TARGET) unlock(player, glutton);
+    }
+
+    /** 只读查询：当前玩家已经吃过几种可食用核心 */
+    public static int getEatenCoreKinds(EntityPlayer player) {
+        return player.getEntityData().getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG)
+                .getCompoundTag(NBT_EATEN_CORES).getInteger("kinds");
     }
 
     /* ---------------------------- 构造小工具 ---------------------------- */

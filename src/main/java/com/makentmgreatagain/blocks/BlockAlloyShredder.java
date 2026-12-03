@@ -34,11 +34,11 @@ public class BlockAlloyShredder extends BlockDummyable {
 	private IIcon iconLowerA;      // 前/后 下半（side_down）
 	@SideOnly(Side.CLIENT)
 	private IIcon iconLowerB;      // 左/右 下半（side2_down）
-	/** 顶/底 32×32 大图切成的 2×2 个 16×16 子块：[row][col]，row0=上排 */
+	/** 顶/底 32×32 大图切成的 2×2 个 16×16 子块：[row][col]，row0=上排（必须在 registerBlockIcons 中初始化，避免服务端构造器触发 NoSuchFieldError） */
 	@SideOnly(Side.CLIENT)
-	private IIcon[] iconTopSub = new IIcon[4];
+	private IIcon[] iconTopSub;
 	@SideOnly(Side.CLIENT)
-	private IIcon[] iconBottomSub = new IIcon[4];
+	private IIcon[] iconBottomSub;
 
 	public BlockAlloyShredder() {
 		super(Material.iron);
@@ -99,6 +99,8 @@ public class BlockAlloyShredder extends BlockDummyable {
 		this.iconLowerA = reg.registerIcon("makentmgreatagain:machines/machine_advanced_shredder_side_down");
 		this.iconLowerB = reg.registerIcon("makentmgreatagain:machines/machine_advanced_shredder_side2_down");
 		
+		this.iconTopSub = new IIcon[4];
+		this.iconBottomSub = new IIcon[4];
 		for(int i = 0; i < 4; i++) {
 			this.iconTopSub[i]    = new IconSub(this.iconTop,    i % 2, i / 2, TOP_FLIP_U[i], TOP_FLIP_V[i]);
 			this.iconBottomSub[i] = new IconSub(this.iconBottom, i % 2, i / 2, BOT_FLIP_U[i], BOT_FLIP_V[i]);

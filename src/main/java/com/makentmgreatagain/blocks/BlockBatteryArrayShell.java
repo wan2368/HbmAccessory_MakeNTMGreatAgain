@@ -1,5 +1,7 @@
 package com.makentmgreatagain.blocks;
 
+import java.util.Random;
+
 import com.hbm.render.block.ct.CT;
 import com.hbm.render.block.ct.CTStitchReceiver;
 import com.hbm.render.block.ct.IBlockCT;
@@ -13,8 +15,12 @@ import net.minecraft.block.Block;
 import net.minecraft.block.BlockContainer;
 import net.minecraft.block.material.Material;
 import net.minecraft.client.renderer.texture.IIconRegister;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.IIcon;
+import net.minecraft.util.MovingObjectPosition;
+import net.minecraft.world.Explosion;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
 
@@ -80,16 +86,73 @@ public class BlockBatteryArrayShell extends BlockContainer implements IBlockCT, 
 		return world.getBlockMetadata(x, y, z) == 1;
 	}
 
+	/** 成型壳自身永不掉落，防止挖掘或爆炸刷出非法外壳物品 */
+	@Override
+	public Item getItemDropped(int meta, Random rand, int fortune) {
+		return null;
+	}
+
+	@Override
+	public int quantityDropped(Random rand) {
+		return 0;
+	}
+
+	@Override
+	public boolean canDropFromExplosion(Explosion explosion) {
+		return false;
+	}
+
+	@Override
+	public ItemStack getPickBlock(MovingObjectPosition target, World world, int x, int y, int z) {
+		TileEntity t = world.getTileEntity(x, y, z);
+		if(t instanceof TileEntityBatteryArrayShell && ((TileEntityBatteryArrayShell) t).orig != null) {
+			return new ItemStack(((TileEntityBatteryArrayShell) t).orig);
+		}
+		return new ItemStack(ModBlocks.battery_array_casing);
+	}
+
+	/**
+	 * 爆炸摧毁：真正炸毁该格（不再在 breakBlock 中把原方块放回原地），
+	 * 按原方块概率掉落（不掉成型壳），并解体控制器使剩余结构还原为原零件。
+	 */
+	@Override
+	public void onBlockExploded(World world, int x, int y, int z, Explosion explosion) {
+		if(!world.isRemote) {
+			TileEntity t = world.getTileEntity(x, y, z);
+			if(t instanceof TileEntityBatteryArrayShell) {
+				TileEntityBatteryArrayShell shell = (TileEntityBatteryArrayShell) t;
+				shell.destroyedByExplosion = true;
+				Block orig = shell.orig;
+				if(world.blockExists(shell.coreX, shell.coreY, shell.coreZ)) {
+					TileEntity core = world.getTileEntity(shell.coreX, shell.coreY, shell.coreZ);
+					if(core instanceof TileEntityBatteryArray) {
+						((TileEntityBatteryArray) core).disassemble();
+					}
+				}
+				if(orig != null && orig.canDropFromExplosion(explosion)) {
+					float chance = explosion != null && explosion.explosionSize > 0F ? (1.0F / explosion.explosionSize) : 1.0F;
+					orig.dropBlockAsItemWithChance(world, x, y, z, 0, chance, 0);
+				}
+			}
+		}
+		super.onBlockExploded(world, x, y, z, explosion);
+	}
+
 	@Override
 	public void breakBlock(World world, int x, int y, int z, Block block, int meta) {
 		TileEntity t = world.getTileEntity(x, y, z);
 		if(t instanceof TileEntityBatteryArrayShell) {
 			TileEntityBatteryArrayShell shell = (TileEntityBatteryArrayShell) t;
+			boolean exploded = shell.destroyedByExplosion;
+			Block orig = shell.orig;
+			int cx = shell.coreX, cy = shell.coreY, cz = shell.coreZ;
 			world.removeTileEntity(x, y, z);
-			if(shell.orig != null) {
-				world.setBlock(x, y, z, shell.orig);
-				TileEntity core = world.getTileEntity(shell.coreX, shell.coreY, shell.coreZ);
-				if(core instanceof TileEntityBatteryArray) ((TileEntityBatteryArray) core).disassemble();
+			if(!exploded && orig != null) {
+				world.setBlock(x, y, z, orig);
+				if(world.blockExists(cx, cy, cz)) {
+					TileEntity core = world.getTileEntity(cx, cy, cz);
+					if(core instanceof TileEntityBatteryArray) ((TileEntityBatteryArray) core).disassemble();
+				}
 			}
 		} else {
 			world.removeTileEntity(x, y, z);

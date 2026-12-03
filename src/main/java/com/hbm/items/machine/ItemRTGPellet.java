@@ -174,8 +174,9 @@ public class ItemRTGPellet extends Item {
 		HashMap<ItemStack, ItemStack> map = new HashMap<ItemStack, ItemStack>();
 		
 		for(ItemRTGPellet pellet : pelletList) {
-			if(pellet.decayItem != null) {
-				map.put(new ItemStack(pellet), pellet.decayItem.copy());
+			ItemStack decay = pellet.getDecayItem();
+			if(decay != null) {
+				map.put(new ItemStack(pellet), decay);
 			}
 		}
 		

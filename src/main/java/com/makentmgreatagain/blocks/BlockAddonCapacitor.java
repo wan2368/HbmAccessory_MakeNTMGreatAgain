@@ -15,6 +15,7 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.IIcon;
+import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
 
 /**
@@ -102,12 +103,14 @@ public class BlockAddonCapacitor extends Block implements ITooltipProvider, IBat
     @Override
     public void addInformation(ItemStack stack, EntityPlayer player, List list, boolean ext) {
         if (spec.capacity > 0L) {
-            list.add(EnumChatFormatting.GOLD + "电容值: " + BobMathUtil.getShortNumber(spec.capacity) + " HE");
-            list.add(EnumChatFormatting.AQUA + "单块提速：充电 ×" + spec.chargeMult + " / 放电 ×" + spec.dischargeMult);
-            list.add(EnumChatFormatting.GRAY + "可堆叠，同级相加。");
+            list.add(EnumChatFormatting.GOLD + StatCollector.translateToLocalFormatted(
+                    "mnga.capacitor_cell.value", BobMathUtil.getShortNumber(spec.capacity)));
+            list.add(EnumChatFormatting.AQUA + StatCollector.translateToLocalFormatted(
+                    "mnga.capacitor_cell.boost", spec.chargeMult, spec.dischargeMult));
+            list.add(EnumChatFormatting.GRAY + StatCollector.translateToLocal("mnga.capacitor_cell.stackable"));
         } else {
-            list.add(EnumChatFormatting.GOLD + "电容值: 无（方向连接件）");
-            list.add(EnumChatFormatting.GRAY + "不提供提速，仅作连接/装饰件。");
+            list.add(EnumChatFormatting.GOLD + StatCollector.translateToLocal("mnga.capacitor_cell.none"));
+            list.add(EnumChatFormatting.GRAY + StatCollector.translateToLocal("mnga.capacitor_cell.none_desc"));
         }
     }
 

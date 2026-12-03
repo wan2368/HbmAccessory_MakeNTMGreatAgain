@@ -122,8 +122,8 @@ public final class HydrogenFusion {
     public static final int HB_PLASMA_OUT = 20;
     /** 能量消耗（HE/t） */
     public static final long HB_POWER = 300_000L;
-    /** 等离子体能量输出（TU/t） */
-    public static final long HB_HEAT = 75_000L;
+    /** 等离子体能量输出（TU/t）：40.0k → 400 mB/t 超临界蒸汽 → 4 GHE/t = 80 GHE/s */
+    public static final long HB_HEAT = 40_000L;
     /** 中子通量（flux/t）：p-B11 几乎无中子 */
     public static final double HB_FLUX = 1D;
     /** 约束力量（HE/t）：仿星器储电上限 = ×100 = 3.5G */
@@ -149,8 +149,8 @@ public final class HydrogenFusion {
     public static final int AMAT_PLASMA_OUT = 8;
     /** 能量消耗（HE/t） */
     public static final long AMAT_POWER = 800_000L;
-    /** 等离子体能量输出（TU/t） */
-    public static final long AMAT_HEAT = 120_000L;
+    /** 等离子体能量输出（TU/t）：50.0k → 500 mB/t 超临界蒸汽 → 5 GHE/t = 100 GHE/s */
+    public static final long AMAT_HEAT = 50_000L;
     /** 中子通量（flux/t） */
     public static final double AMAT_FLUX = 0D;
     /** 约束力量（HE/t）：仿星器储电上限 = ×100 = 5G */
@@ -171,8 +171,8 @@ public final class HydrogenFusion {
     public static final int PAMAT_PLASMA_OUT = 10;
     /** 能量消耗（HE/t）：1.5m */
     public static final long PAMAT_POWER = 1_500_000L;
-    /** 等离子体能量输出（TU/t）：450.0k */
-    public static final long PAMAT_HEAT = 450_000L;
+    /** 等离子体能量输出（TU/t）：100.0k → 1,000 mB/t 超临界蒸汽 → 10 GHE/t = 200 GHE/s */
+    public static final long PAMAT_HEAT = 100_000L;
     /** 中子通量（flux/t）：200.0 */
     public static final double PAMAT_FLUX = 200D;
     /** 约束力量（HE/t）：100.0M，储电上限 = ×100 = 10G */
@@ -196,8 +196,8 @@ public final class HydrogenFusion {
     public static final int ASCHRAB_PLASMA_OUT = 20;
     /** 能量消耗（HE/t）：1.0M */
     public static final long ASCHRAB_POWER = 1_000_000L;
-    /** 等离子体能量输出（TU/t）：240.0k */
-    public static final long ASCHRAB_HEAT = 240_000L;
+    /** 等离子体能量输出（TU/t）：60.0k → 600 mB/t 超临界蒸汽 → 6 GHE/t = 120 GHE/s */
+    public static final long ASCHRAB_HEAT = 60_000L;
     /** 中子通量（flux/t）：0.0 */
     public static final double ASCHRAB_FLUX = 0D;
     /** 约束力量（HE/t）：150.0M，储电上限 = ×100 = 15G */
@@ -215,8 +215,8 @@ public final class HydrogenFusion {
     /** 条件不足时读条收回时长：5 s */
     public static final int SHUTDOWN_TICKS = 100;
 
-    /** 氢-氢的输出热量（TU/t） */
-    public static final long HEAT = 100_000L;
+    /** 氢-氢的输出热量（TU/t）：5.0k → 50 mB/t 超临界蒸汽 → 500 MHE/t = 10 GHE/s */
+    public static final long HEAT = 5_000L;
 
     /** 氢-氢的约束力量（HE/t）：储电上限 = ×100 = 1G */
     public static final long CONFINEMENT = 10_000_000L;

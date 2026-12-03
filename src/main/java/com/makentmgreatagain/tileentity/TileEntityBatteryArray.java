@@ -67,6 +67,15 @@ public class TileEntityBatteryArray extends TileEntityBatteryBase {
 
 	@Override
 	public void updateEntity() {
+		if(!assembled) {
+			if(!worldObj.isRemote) {
+				// 未成型时不向 UniNodespace 注册空电力节点，仅保持客户端状态同步
+				if(this.node != null) rebuildNode();
+				this.networkPackNT(50);
+			}
+			return;
+		}
+
 		long prev = power;
 
 		// 基类已经用 getPortPos()/getConPos()（本类返回的是端口坐标）建好 PowerNode，
@@ -244,12 +253,16 @@ public class TileEntityBatteryArray extends TileEntityBatteryBase {
 	@Override
 	public void deserialize(io.netty.buffer.ByteBuf buf) {
 		super.deserialize(buf);
+		boolean prevAssembled = assembled;
 		assembled = buf.readBoolean();
 		power = buf.readLong();
 		maxPower = buf.readLong();
 		chargeRate = buf.readLong();
 		dischargeRate = buf.readLong();
 		delta = buf.readLong();
+		if(prevAssembled != assembled && worldObj != null) {
+			worldObj.markBlockForUpdate(xCoord, yCoord, zCoord);
+		}
 	}
 
 	@Override

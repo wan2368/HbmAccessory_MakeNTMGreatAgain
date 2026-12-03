@@ -5,6 +5,8 @@ import java.util.List;
 
 import com.hbm.extprop.HbmLivingProps;
 import com.hbm.handler.radiation.ChunkRadiationManager;
+import com.makentmgreatagain.init.ModAchievements;
+import com.makentmgreatagain.init.ModNukeCores;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -171,6 +173,9 @@ public class ItemEdibleCore extends ItemFood {
 			world.playSoundAtEntity(player, "random.break", 1F, 0.6F);
 			return;
 		}
+
+		// 十种可食用核心各吃一遍 → 「小馋猫」。啃不动的核心在上面已经 return，不会混进计数。
+		ModAchievements.onCoreEaten(player, ModNukeCores.getCoreId(stack));
 
 		List<PotionEffect> applied = this.effects;
 		if(this.alternative != null && !this.alternative.isEmpty()

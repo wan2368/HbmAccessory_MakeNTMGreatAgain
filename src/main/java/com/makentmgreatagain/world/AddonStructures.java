@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.WeakHashMap;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -17,14 +18,38 @@ import com.hbm.blocks.ModBlocks;
 import com.hbm.blocks.generic.BlockNTMSand.EnumSandType;
 import com.hbm.config.GeneralConfig;
 import com.hbm.config.MobConfig;
+import com.hbm.inventory.fluid.FluidType;
+import com.hbm.inventory.fluid.Fluids;
+import com.hbm.inventory.fluid.tank.FluidTank;
 import com.hbm.items.ModItems;
+import com.hbm.tileentity.machine.TileEntityHeatBoiler;
+import com.hbm.tileentity.machine.TileEntityMachineBlastFurnace;
+import com.hbm.tileentity.machine.TileEntityMachineIntake;
+import com.hbm.tileentity.network.TileEntityPipeBaseNT;
+import com.hbm.world.gen.nbt.INBTBlockTransformable;
 import com.hbm.world.gen.nbt.JigsawPiece;
 import com.hbm.world.gen.nbt.NBTStructure;
 import com.hbm.world.gen.nbt.SpawnCondition;
 import com.makentmgreatagain.MakeNTMGreatAgain;
 import com.makentmgreatagain.config.ModConfig;
 
+import cpw.mods.fml.common.eventhandler.EventPriority;
+import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import net.minecraft.block.Block;
+import net.minecraft.block.BlockButton;
+import net.minecraft.block.BlockDirectional;
+import net.minecraft.block.BlockDoor;
+import net.minecraft.block.BlockLadder;
+import net.minecraft.block.BlockLeavesBase;
+import net.minecraft.block.BlockLever;
+import net.minecraft.block.BlockLog;
+import net.minecraft.block.BlockRotatedPillar;
+import net.minecraft.block.BlockSign;
+import net.minecraft.block.BlockStairs;
+import net.minecraft.block.BlockTorch;
+import net.minecraft.block.BlockTrapDoor;
+import net.minecraft.block.BlockTripWireHook;
+import net.minecraft.block.BlockVine;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.inventory.IInventory;
@@ -45,7 +70,9 @@ import net.minecraft.world.gen.structure.StructureBoundingBox;
 import net.minecraft.world.gen.structure.StructureComponent;
 import net.minecraftforge.common.BiomeDictionary;
 import net.minecraftforge.common.BiomeDictionary.Type;
+import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.Constants.NBT;
+import net.minecraftforge.event.terraingen.PopulateChunkEvent;
 
 /**
  * 自然遗迹（NBT 结构）的注册与战利品填充。
@@ -324,10 +351,13 @@ public final class AddonStructures {
         registerAlienHive();
         registerSunsetSix();
 
-        // 新增三座主世界遗迹：核金字塔（平顶山）、地下核研究所（平原地下+柱顶探出）、大型发电站（丘陵）
+        // 新增三座主世界遗迹：核金字塔（平顶山）、地下核研究所（平原地下+柱顶探出）、大型发电站（完整平坦平原）
         registerPyramidNuclear();
         registerUndergroundNucle();
         registerLargePowerPlant();
+
+        // 注册区块填充完成后的结构完整性守护，清除所有后置自然世界生成（矿脉/泥土/砾石/地下湖/树木/草丛）对建筑内部的侵入
+        registerIntegrityGuard();
     }
 
     /** 地心实验室：下界、固定层位，带方块劣化与战利品随机化。 */
@@ -392,7 +422,7 @@ public final class AddonStructures {
     }
 
     // =====================================================================================
-    //  大型异虫巢（第二个结构，复刻 HBM 小虫巢的生成条件，概率 1/20）
+    //  大型异虫巢（第二个结构，复刻 HBM 小虫巢的生成条件，概率 1/35）
     // =====================================================================================
 
     /**
@@ -405,7 +435,7 @@ public final class AddonStructures {
      *   <li><b>前置开关</b>：HBM 的 {@code GeneralConfig.enableDungeons}（含「地图特性」）
      *       与 {@code MobConfig.enableHives}，可用 {@code structureAlienHiveFollowHbm} 关掉；</li>
      *   <li><b>密度</b>：每 {@code MobConfig.hiveSpawn × 倍数} 区块一座，
-     *       默认 256×20 = 5120，正好是小虫巢的 1/20；</li>
+     *       默认 256×35 = 8960，正好是小虫巢的 1/35；</li>
      *   <li><b>高度</b>：结构几何中心落在地表——小虫巢是 {@code y + j - 2}（j=0..4），
      *       中心正好在地表，这里用 {@link HiveStart} 复刻同一口径。</li>
      * </ul>
@@ -571,28 +601,24 @@ public final class AddonStructures {
         }
 
         // 唯一锚点（区块角点，16 对齐）→ 换算成区块坐标
+        // 不在规划阶段提前 world.getBlock 扫描未生成地形，交由 SunsetStart#pinToLava 在地形就绪后定位最佳掩埋层位
         int[] anchor = SunsetSixSite.anchor(world.getWorldInfo().getSeed(), world.provider.dimensionId);
-        if(cx != (anchor[0] >> 4) || cz != (anchor[1] >> 4)) return false;
-
-        // 岩浆浸没 + 上方覆盖：在锚点列上找一个能埋下整座结构的底座高度
-        return findSunsetBaseY(world, anchor[0], anchor[1]) >= 0;
+        return cx == (anchor[0] >> 4) && cz == (anchor[1] >> 4);
     }
 
     /**
-     * 在锚点列上找一个能「埋进岩浆且上方不暴露」的底座高度。
+     * 在锚点列上找一个能「埋进岩浆或实心地狱岩且上方不暴露」的底座高度。
      *
      * <p>从 {@code structureSunsetSixMinHeight} 到 {@code structureSunsetSixMaxHeight} 逐层试，
-     * 取第一个满足 {@link SunsetSixSite#isBuriedInLava} 的 y。找不到返回 -1（该世界本次不生成，
-     * 但锚点不变，等地形/岩浆变化后仍可能在同一格生成）。</p>
-     *
-     * <p>列编码与世界方块解耦：取样 {@code [0, 256)} 每一格，岩浆记 1、不透明实心记 2、其余记 0。
-     * 结构高 {@link SunsetSixSite#STRUCT_HEIGHT}，顶部之上至少 {@link SunsetSixSite#MIN_COVER} 格覆盖。</p>
+     * 取第一个满足 {@link SunsetSixSite#isBuriedInLava}（岩浆与实心方块均可作为掩埋/覆盖层）的 y。
+     * 找不到返回 -1，由调用方退回配置下限兜底。</p>
      */
     private static int findSunsetBaseY(World world, int x, int z) {
 
         int height = SunsetSixSite.STRUCT_HEIGHT;
-        int[] column = new int[256];
-        for(int y = 0; y < 256; y++) {
+        int worldCeiling = (world.provider.dimensionId == -1) ? 127 : 256;
+        int[] column = new int[worldCeiling];
+        for(int y = 0; y < worldCeiling; y++) {
             Block block = world.getBlock(x, y, z);
             if(block == Blocks.lava || block == Blocks.flowing_lava) {
                 column[y] = SunsetSixSite.LAVA;
@@ -603,8 +629,8 @@ public final class AddonStructures {
             }
         }
 
-        int min = Math.max(1, ModConfig.structureSunsetSixMinHeight);
-        int max = Math.min(256 - height - SunsetSixSite.MIN_COVER, ModConfig.structureSunsetSixMaxHeight);
+        int min = Math.max(2, ModConfig.structureSunsetSixMinHeight);
+        int max = Math.min(worldCeiling - SunsetSixSite.MIN_LAVA_DEPTH, ModConfig.structureSunsetSixMaxHeight);
         for(int baseY = min; baseY <= max; baseY++) {
             if(SunsetSixSite.isBuriedInLava(column, baseY, height)) return baseY;
         }
@@ -624,7 +650,7 @@ public final class AddonStructures {
      * <p>优先用 {@code structureAlienHiveDenominator}（写死）；为 -1 时跟随 HBM 的
      * {@code MobConfig.hiveSpawn}（默认 256）× {@code structureAlienHiveRarityMultiplier}
      * （默认 20）= 5120。跟随的好处是：玩家改了 HBM 的虫巢密度，
-     * 这个结构会自动保持「小虫巢的 1/20」，不用再动本模组的配置。</p>
+     * 这个结构会自动保持「小虫巢的 1/35」，不用再动本模组的配置。</p>
      */
     private static int alienHiveDenominator() {
 
@@ -1165,8 +1191,22 @@ public final class AddonStructures {
 
     /** 反射缓存：{@code NBTStructure$Component.piece}（包私有）。 */
     private static Field fieldComponentPiece;
-    /** 反射缓存：HBM 补丁版 {@code StructureComponent.coordBaseMode}（protected int）。 */
+    /** 反射缓存：HBM 补丁版 {@code StructureComponent.coordBaseMode}（protected int；打包后 SRG 名为 field_74885_f）。 */
     private static Field fieldComponentMode;
+
+    /** 获取 {@code StructureComponent.coordBaseMode} 字段（兼容开发环境 MCP 名与打包环境 SRG 名 field_74885_f）。 */
+    private static Field getComponentModeField() throws NoSuchFieldException {
+        if(fieldComponentMode != null) return fieldComponentMode;
+        for(String name : new String[] { "coordBaseMode", "field_74885_f" }) {
+            try {
+                Field f = StructureComponent.class.getDeclaredField(name);
+                f.setAccessible(true);
+                fieldComponentMode = f;
+                return f;
+            } catch(NoSuchFieldException ignored) { }
+        }
+        throw new NoSuchFieldException("StructureComponent.coordBaseMode / field_74885_f");
+    }
 
     /** 虫巢 NBT 的局部「内腔」格子（true = 该格清成空气）。缓存与 NBT 路径绑定。 */
     private static boolean[][][] hiveInterior;
@@ -1446,11 +1486,7 @@ public final class AddonStructures {
         /** 读组件的旋转朝向（HBM 补丁版 {@code StructureComponent.coordBaseMode}，protected int）。 */
         private static int resolveHiveCoordMode(StructureComponent component) {
             try {
-                if(fieldComponentMode == null) {
-                    fieldComponentMode = StructureComponent.class.getDeclaredField("coordBaseMode");
-                    fieldComponentMode.setAccessible(true);
-                }
-                return fieldComponentMode.getInt(component);
+                return getComponentModeField().getInt(component);
             } catch(Exception e) {
                 LOG.warn("[structure-hive] 无法读取组件的朝向字段，按未旋转处理: " + e);
                 return 0;
@@ -1608,16 +1644,13 @@ public final class AddonStructures {
          */
         private void pinOrientation() {
             try {
-                if(fieldComponentMode == null) {
-                    fieldComponentMode = StructureComponent.class.getDeclaredField("coordBaseMode");
-                    fieldComponentMode.setAccessible(true);
-                }
+                Field modeField = getComponentModeField();
                 if(fieldComponentPiece == null) {
                     fieldComponentPiece = NBTStructure.Component.class.getDeclaredField("piece");
                     fieldComponentPiece.setAccessible(true);
                 }
                 for(Object o : getComponents()) {
-                    fieldComponentMode.setInt(o, 0);
+                    modeField.setInt(o, 0);
 
                     // 修正包围盒 X/Z 跨度为结构原始尺寸（mode 0 不交换 X/Z）
                     JigsawPiece piece = (JigsawPiece) fieldComponentPiece.get(o);
@@ -2071,8 +2104,200 @@ public final class AddonStructures {
      *  新增三座主世界遗迹：核金字塔 / 地下核研究所 / 大型发电站
      * ================================================================================== */
 
-    private static final Map<String, boolean[][][]> EXTRA_INTERIOR_CACHE = new HashMap<String, boolean[][][]>();
+    private static final Map<String, StructureMask> STRUCTURE_MASK_CACHE = new HashMap<String, StructureMask>();
     private static UndergroundNucleProfile undergroundNucleProfile;
+
+    private static final Map<World, List<ProtectedStructure>> PROTECTED_STRUCTURES =
+            Collections.synchronizedMap(new WeakHashMap<World, List<ProtectedStructure>>());
+    private static boolean integrityGuardRegistered;
+
+    private static final class StructureMask {
+        final int sx, sy, sz;
+        final boolean[][][] occupied;
+        final boolean[][][] interior;
+        final Block[][][] expectedBlock;
+        final int[][][] expectedMeta;
+
+        StructureMask(int sx, int sy, int sz, boolean[][][] occupied, boolean[][][] interior,
+                      Block[][][] expectedBlock, int[][][] expectedMeta) {
+            this.sx = sx;
+            this.sy = sy;
+            this.sz = sz;
+            this.occupied = occupied;
+            this.interior = interior;
+            this.expectedBlock = expectedBlock;
+            this.expectedMeta = expectedMeta;
+        }
+    }
+
+    private static final class ProtectedStructure {
+        final StructureBoundingBox bb;
+        final String nbtPath;
+        final NBTStructure structure;
+        final int coordBaseMode;
+        final boolean allowPowerPlantVariants;
+        final boolean clearAllUnoccupied;
+
+        ProtectedStructure(StructureBoundingBox bb, String nbtPath, NBTStructure structure,
+                           int coordBaseMode, boolean allowPowerPlantVariants, boolean clearAllUnoccupied) {
+            this.bb = new StructureBoundingBox(bb.minX, bb.minY, bb.minZ, bb.maxX, bb.maxY, bb.maxZ);
+            this.nbtPath = nbtPath;
+            this.structure = structure;
+            this.coordBaseMode = coordBaseMode;
+            this.allowPowerPlantVariants = allowPowerPlantVariants;
+            this.clearAllUnoccupied = clearAllUnoccupied;
+        }
+
+        boolean sameInstance(StructureBoundingBox other, String path) {
+            return bb.minX == other.minX && bb.minY == other.minY && bb.minZ == other.minZ
+                    && bb.maxX == other.maxX && bb.maxY == other.maxY && bb.maxZ == other.maxZ
+                    && nbtPath.equals(path);
+        }
+    }
+
+    private static boolean isAirLikePaletteName(String name, Block resolved) {
+        if(name == null || name.isEmpty()) return true;
+        if("minecraft:air".equals(name) || "minecraft:structure_void".equals(name)
+                || "hbm:wand_air".equals(name) || "hbm:tile.wand_air".equals(name)) {
+            return true;
+        }
+        return resolved == Blocks.air || resolved == ModBlocks.wand_air;
+    }
+
+    private static void registerIntegrityGuard() {
+        if(integrityGuardRegistered) return;
+        integrityGuardRegistered = true;
+        MinecraftForge.EVENT_BUS.register(new StructureIntegrityGuard());
+    }
+
+    private static void registerProtectedStructure(World world, StructureBoundingBox bb, String nbtPath,
+                                                   NBTStructure structure, int coordBaseMode,
+                                                   boolean allowPowerPlantVariants, boolean clearAllUnoccupied) {
+        if(world == null || bb == null || structure == null) return;
+        synchronized(PROTECTED_STRUCTURES) {
+            List<ProtectedStructure> list = PROTECTED_STRUCTURES.get(world);
+            if(list == null) {
+                list = new ArrayList<ProtectedStructure>();
+                PROTECTED_STRUCTURES.put(world, list);
+            }
+            for(ProtectedStructure existing : list) {
+                if(existing.sameInstance(bb, nbtPath)) return;
+            }
+            // 上限保护，防止超长跑图无限堆积（旧结构早已完成所有周围区块填充）
+            if(list.size() >= 256) {
+                list.remove(0);
+            }
+            list.add(new ProtectedStructure(bb, nbtPath, structure, coordBaseMode, allowPowerPlantVariants, clearAllUnoccupied));
+        }
+    }
+
+    private static boolean isIntentionalPowerPlantVariant(Block expected, Block current) {
+        if(expected == ModBlocks.brick_concrete) {
+            return current == ModBlocks.brick_concrete_cracked
+                    || current == ModBlocks.brick_concrete_broken
+                    || current == Blocks.air;
+        }
+        if(expected == ModBlocks.brick_light) {
+            return current == Blocks.sandstone || current == Blocks.air;
+        }
+        if(expected == ModBlocks.spotlight_incandescent) {
+            return current == Blocks.air;
+        }
+        return false;
+    }
+
+    private static Block transformBlockForRestore(Block block) {
+        if(block instanceof INBTBlockTransformable) {
+            return ((INBTBlockTransformable) block).transformBlock(block);
+        }
+        return block;
+    }
+
+    private static int transformMetaForRestore(Block block, int meta, int coordBaseMode) {
+        if(block instanceof INBTBlockTransformable) {
+            return ((INBTBlockTransformable) block).transformMeta(meta, coordBaseMode);
+        }
+        if(coordBaseMode == 0) return meta;
+        if(block instanceof BlockStairs) return INBTBlockTransformable.transformMetaStairs(meta, coordBaseMode);
+        if(block instanceof BlockRotatedPillar) return INBTBlockTransformable.transformMetaPillar(meta, coordBaseMode);
+        if(block instanceof BlockDirectional) return INBTBlockTransformable.transformMetaDirectional(meta, coordBaseMode);
+        if(block instanceof BlockTorch) return INBTBlockTransformable.transformMetaTorch(meta, coordBaseMode);
+        if(block instanceof BlockButton) return INBTBlockTransformable.transformMetaTorch(meta, coordBaseMode);
+        if(block instanceof BlockDoor) return INBTBlockTransformable.transformMetaDoor(meta, coordBaseMode);
+        if(block instanceof BlockLever) return INBTBlockTransformable.transformMetaLever(meta, coordBaseMode);
+        if(block instanceof BlockSign) return INBTBlockTransformable.transformMetaDeco(meta, coordBaseMode);
+        if(block instanceof BlockLadder) return INBTBlockTransformable.transformMetaDeco(meta, coordBaseMode);
+        if(block instanceof BlockTripWireHook) return INBTBlockTransformable.transformMetaDirectional(meta, coordBaseMode);
+        if(block instanceof BlockVine) return INBTBlockTransformable.transformMetaVine(meta, coordBaseMode);
+        if(block instanceof BlockTrapDoor) return INBTBlockTransformable.transformMetaTrapdoor(meta, coordBaseMode);
+        return meta;
+    }
+
+    /**
+     * 在整个区块填充（包含原版地下湖、泥土/砾石/矿脉、树木/草丛以及 HBM/附属 IWorldGenerator）
+     * 全部完成后，对已生成的地下核研究所与大型发电站执行无损一致性修复：
+     * - 内部空气格若被后置世界生成写入任何方块，强制恢复为空气；
+     * - 模板实体方块若被矿脉/泥土/砾石/岩浆湖/树干等替换，精确恢复为模板原始方块与朝向，
+     *   同时绝不触碰已完好的箱子/机器 TileEntity 与大型发电站的刻意做旧变体。
+     */
+    public static final class StructureIntegrityGuard {
+        @SubscribeEvent(priority = EventPriority.LOWEST)
+        public void onPopulateChunkPost(PopulateChunkEvent.Post event) {
+            World world = event.world;
+            if(world == null || world.isRemote) return;
+            List<ProtectedStructure> snapshot;
+            synchronized(PROTECTED_STRUCTURES) {
+                List<ProtectedStructure> list = PROTECTED_STRUCTURES.get(world);
+                if(list == null || list.isEmpty()) return;
+                snapshot = new ArrayList<ProtectedStructure>(list);
+            }
+
+            // 覆盖 Forge IWorldGenerator [0..15] 与原版 BiomeDecorator/WorldGenLakes [+8..+23] 区域
+            int popMinX = event.chunkX << 4;
+            int popMinZ = event.chunkZ << 4;
+            int popMaxX = popMinX + 23;
+            int popMaxZ = popMinZ + 23;
+
+            for(ProtectedStructure ps : snapshot) {
+                StructureBoundingBox bb = ps.bb;
+                if(bb.maxX < popMinX || bb.minX > popMaxX || bb.maxZ < popMinZ || bb.minZ > popMaxZ) {
+                    continue;
+                }
+                StructureMask mask = getStructureMask(ps.nbtPath);
+                if(mask == null) continue;
+
+                for(int bx = 0; bx < mask.sx; bx++) {
+                    for(int bz = 0; bz < mask.sz; bz++) {
+                        int rx = ps.structure.rotateX(bx, bz, ps.coordBaseMode) + bb.minX;
+                        int rz = ps.structure.rotateZ(bx, bz, ps.coordBaseMode) + bb.minZ;
+                        if(rx < popMinX || rx > popMaxX || rz < popMinZ || rz > popMaxZ) continue;
+                        // 严禁触发额外区块加载/级联生成
+                        if(!world.getChunkProvider().chunkExists(rx >> 4, rz >> 4)) continue;
+
+                        for(int by = 0; by < mask.sy; by++) {
+                            int ry = by + bb.minY;
+                            if(ry < 1 || ry > 255) continue;
+
+                            if(mask.occupied[bx][by][bz]) {
+                                Block rawExpected = mask.expectedBlock[bx][by][bz];
+                                if(rawExpected == null) continue;
+                                Block expected = transformBlockForRestore(rawExpected);
+                                Block cur = world.getBlock(rx, ry, rz);
+                                if(cur == expected) continue;
+                                if(ps.allowPowerPlantVariants && isIntentionalPowerPlantVariant(expected, cur)) continue;
+                                int meta = transformMetaForRestore(rawExpected, mask.expectedMeta[bx][by][bz], ps.coordBaseMode);
+                                world.setBlock(rx, ry, rz, expected, meta, 2);
+                            } else if(ps.clearAllUnoccupied || mask.interior[bx][by][bz]) {
+                                if(world.getBlock(rx, ry, rz) != Blocks.air) {
+                                    world.setBlock(rx, ry, rz, Blocks.air, 0, 2);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     private static final class UndergroundNucleProfile {
         final int sx, sy, sz;
@@ -2123,7 +2348,7 @@ public final class AddonStructures {
                 && !isWaterBiome(biome);
     }
 
-    /** 独立网格 + 概率落点判定（各结构独立 salt，互不冲突）。 */
+    /** 独立网格 + 概率落点判定（各结构独立 salt，四周留 2 区块内边距保证同种结构间距 >= 5 区块 / 80 格，绝不重叠）。 */
     private static boolean isGridSpawnChunk(World world, int chunkX, int chunkZ, int grid, int chancePercent, long salt) {
         if(GeneralConfig.enableDungeons <= 0) return false;
         int cellX = Math.floorDiv(chunkX, grid);
@@ -2131,10 +2356,41 @@ public final class AddonStructures {
         long seed = world.getSeed() ^ salt
                 ^ (cellX * 341873128712L) ^ (cellZ * 132897987541L);
         Random r = new Random(seed);
-        int targetX = cellX * grid + 1 + r.nextInt(Math.max(1, grid - 2));
-        int targetZ = cellZ * grid + 1 + r.nextInt(Math.max(1, grid - 2));
+        int margin = grid >= 8 ? 2 : 1;
+        int span = Math.max(1, grid - margin * 2);
+        int targetX = cellX * grid + margin + r.nextInt(span);
+        int targetZ = cellZ * grid + margin + r.nextInt(span);
         if(chunkX != targetX || chunkZ != targetZ) return false;
         return r.nextInt(100) < chancePercent;
+    }
+
+    /** 检查 (chunkX, chunkZ) 周围 ±radius 区块内是否命中另一结构的网格候选点（纯数学运算，零区块加载开销）。 */
+    private static boolean hasNearbyGridSpawn(World world, int chunkX, int chunkZ, int radius, int grid, int chancePercent, long salt) {
+        for(int dx = -radius; dx <= radius; dx++) {
+            for(int dz = -radius; dz <= radius; dz++) {
+                if(isGridSpawnChunk(world, chunkX + dx, chunkZ + dz, grid, chancePercent, salt)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** 运行时兜底：检查当前结构包围盒（水平外扩 pad 格）是否与本世界已生成的受保护结构重叠。 */
+    private static boolean overlapsProtectedStructure(World world, StructureBoundingBox bb, int pad) {
+        if(world == null || bb == null) return false;
+        synchronized(PROTECTED_STRUCTURES) {
+            List<ProtectedStructure> list = PROTECTED_STRUCTURES.get(world);
+            if(list == null || list.isEmpty()) return false;
+            for(ProtectedStructure ps : list) {
+                StructureBoundingBox o = ps.bb;
+                if(bb.maxX + pad >= o.minX && bb.minX - pad <= o.maxX
+                        && bb.maxZ + pad >= o.minZ && bb.minZ - pad <= o.maxZ) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean isDrySurface(World world, int x, int z) {
@@ -2166,10 +2422,20 @@ public final class AddonStructures {
             int sx = ((NBTTagInt) size.tagList.get(0)).func_150287_d();
             int sy = ((NBTTagInt) size.tagList.get(1)).func_150287_d();
             int sz = ((NBTTagInt) size.tagList.get(2)).func_150287_d();
+            NBTTagList paletteList = data.getTagList("palette", NBT.TAG_COMPOUND);
+            boolean[] paletteAir = new boolean[paletteList.tagCount()];
+            for(int i = 0; i < paletteList.tagCount(); i++) {
+                String name = paletteList.getCompoundTagAt(i).getString("Name");
+                Block resolved = Block.getBlockFromName(name);
+                paletteAir[i] = isAirLikePaletteName(name, resolved);
+            }
+
             boolean[][][] occupied = new boolean[sx][sy][sz];
             NBTTagList blocks = data.getTagList("blocks", NBT.TAG_COMPOUND);
             for(int i = 0; i < blocks.tagCount(); i++) {
                 NBTTagCompound entry = blocks.getCompoundTagAt(i);
+                int state = entry.getInteger("state");
+                if(state >= 0 && state < paletteAir.length && paletteAir[state]) continue;
                 NBTTagList pos = entry.getTagList("pos", NBT.TAG_INT);
                 int x = ((NBTTagInt) pos.tagList.get(0)).func_150287_d();
                 int y = ((NBTTagInt) pos.tagList.get(1)).func_150287_d();
@@ -2260,52 +2526,53 @@ public final class AddonStructures {
         UndergroundNucleProfile p = getUndergroundNucleProfile();
         if(p == null) return -1;
 
-        // 1) 采样突出竖井投影区的地表高度
+        // 1) 采样突出竖井投影区的自然地表高度（忽略高草/雪层/树叶干扰）
         int shaftMinSurf = Integer.MAX_VALUE;
         int shaftMaxSurf = Integer.MIN_VALUE;
         for(int x = p.shaftMinX; x <= p.shaftMaxX; x++) {
             for(int z = p.shaftMinZ; z <= p.shaftMaxZ; z++) {
                 int wx = originX + x;
                 int wz = originZ + z;
-                if(!isDrySurface(world, wx, wz)) return -1;
-                int surf = world.getTopSolidOrLiquidBlock(wx, wz);
+                if(isWaterBiome(world.getWorldChunkManager().getBiomeGenAt(wx, wz))) return -1;
+                int surf = getNaturalGroundY(world, wx, wz);
+                if(surf < 0) return -1;
                 if(surf < shaftMinSurf) shaftMinSurf = surf;
                 if(surf > shaftMaxSurf) shaftMaxSurf = surf;
             }
         }
-        if(shaftMaxSurf - shaftMinSurf > 2) return -1;
+        if(shaftMaxSurf - shaftMinSurf > 3) return -1;
 
         int protrude = getUndergroundNucleProtrusion(world, anchorChunkX, anchorChunkZ);
         int topWorldY = shaftMaxSurf + protrude;
         int minY = topWorldY - (p.sy - 1);
-        if(minY < 5) return -1;
+        if(minY < 5 || topWorldY > 250) return -1;
 
-        // 确认竖井探出地表部分（shaftMaxSurf + 1 .. topWorldY）目前均为空气
-        for(int x = p.shaftMinX; x <= p.shaftMaxX; x++) {
-            for(int z = p.shaftMinZ; z <= p.shaftMaxZ; z++) {
-                int wx = originX + x;
-                int wz = originZ + z;
-                for(int wy = shaftMaxSurf + 1; wy <= topWorldY; wy++) {
-                    if(world.getBlock(wx, wy, wz) != Blocks.air) return -1;
-                }
-            }
-        }
-
-        // 2) 检查除竖井外所有列的地表高度与表层实心掩盖（只保证地面上看不到任何主体，不因深层矿洞拒生成）
+        // 2) 检查除竖井外所有列的地表高度与掩埋情况：
+        // 严禁海洋/河流；允许地表存在少量零星小水洼（<= 8%）；
+        // 所有干燥列的自然地表必须高于地下主体顶面至少 2 格，确保地面只能看到探出的竖井。
+        int bodyCols = 0;
+        int wetCols = 0;
         for(int x = 0; x < p.sx; x++) {
             for(int z = 0; z < p.sz; z++) {
                 if(p.shaftMask[x][z]) continue;
                 int maxLocalY = p.colMaxY[x][z];
                 if(maxLocalY < 0) continue;
+                bodyCols++;
                 int wx = originX + x;
                 int wz = originZ + z;
-                if(!isDrySurface(world, wx, wz)) return -1;
-                int surf = world.getTopSolidOrLiquidBlock(wx, wz);
+                if(isWaterBiome(world.getWorldChunkManager().getBiomeGenAt(wx, wz))) return -1;
+                int surf = getNaturalGroundY(world, wx, wz);
                 int roofWorldY = minY + maxLocalY;
+                if(surf < 0) {
+                    wetCols++;
+                    int rawSurf = world.getTopSolidOrLiquidBlock(wx, wz);
+                    if(rawSurf < roofWorldY + 2) return -1;
+                    continue;
+                }
                 if(surf < roofWorldY + 2) return -1;
-                if(!isNaturalTerrainBlock(world, wx, surf - 1, wz)) return -1;
             }
         }
+        if(bodyCols > 0 && wetCols * 100 > bodyCols * 8) return -1;
 
         return minY;
     }
@@ -2347,29 +2614,75 @@ public final class AddonStructures {
 
         NBTStructure structure = new NBTStructure(new ResourceLocation(MakeNTMGreatAgain.MODID, UNDERGROUND_NBT));
         SpawnCondition spawn = new SpawnCondition(UNDERGROUND_SPAWN_NAME);
-        spawn.canSpawn = AddonStructures::isPlainsLandBiome;
+        spawn.canSpawn = AddonStructures::isOpenPlainsLikeBiome;
         spawn.structure = new JigsawPiece(UNDERGROUND_PIECE_NAME, structure, 0);
         spawn.minHeight = 5;
         spawn.maxHeight = 100;
         spawn.checkCoordinates = coord -> {
             int chunkX = coord.coords.chunkXPos;
             int chunkZ = coord.coords.chunkZPos;
-            if(!isGridSpawnChunk(coord.world, chunkX, chunkZ, 20, 35, 0x554E444552474E44L)) return false;
+            if(!isGridSpawnChunk(coord.world, chunkX, chunkZ, 14, 18, 0x554E444552474E44L)) return false;
             int ox = chunkX << 4;
             int oz = chunkZ << 4;
-            // 规划阶段只做零区块生成开销的群系覆域粗筛，完整 38×41 掩埋校验在 UndergroundNucleStart 首次落块前完成
+            // 竖井所在位置必须处于开阔平原/稀树草原/开阔草坡丘陵
+            if(!isOpenPlainsLikeBiome(coord.world.getWorldChunkManager().getBiomeGenAt(ox + 31, oz + 20))) {
+                return false;
+            }
+            // 规划阶段做零区块加载开销的 6 点粗筛（至少 5/6 命中），完整 38×41 掩埋校验在首次落块前完成
             int[][] sampleOffsets = {
                     { 19, 20 }, { 2, 2 }, { 35, 2 }, { 2, 38 }, { 35, 38 }, { 31, 20 }
             };
+            int ok = 0;
             for(int[] off : sampleOffsets) {
                 BiomeGenBase b = coord.world.getWorldChunkManager().getBiomeGenAt(ox + off[0], oz + off[1]);
-                if(!isPlainsLandBiome(b)) return false;
+                if(isOpenPlainsLikeBiome(b)) ok++;
             }
-            return isDrySurface(coord.world, ox + 8, oz + 8);
+            return ok >= 5 && isDrySurface(coord.world, ox + 8, oz + 8);
         };
         spawn.start = data -> new UndergroundNucleStart(data.getW(), data.getX(), spawn, data.getY(), data.getZ());
         NBTStructure.registerStructure(0, spawn);
-        LOG.info("[MNGA-Structures] 地下核研究所已注册 (Plains, 38x40x41, 柱顶探出 3~6 格)");
+        LOG.info("[MNGA-Structures] 地下核研究所已注册 (Plains/Savanna/Open Hills, 38x40x41, 柱顶探出 3~6 格)");
+    }
+
+    /**
+     * 获取 (x, z) 处去除树木、树叶、草丛、雪层等植被后的真实自然地表高度（返回地表实心方块正上方的 Y）。
+     * 若地表为液体或高度超出 [40, 135] 则返回 -1。
+     */
+    private static int getNaturalGroundY(World world, int x, int z) {
+        int y = world.getTopSolidOrLiquidBlock(x, z) - 1;
+        while(y > 1) {
+            Block b = world.getBlock(x, y, z);
+            if(b == null || b == Blocks.air
+                    || b instanceof BlockLeavesBase
+                    || b instanceof BlockLog
+                    || b instanceof BlockVine
+                    || b == Blocks.snow_layer
+                    || !b.getMaterial().isSolid()) {
+                if(b != null && b.getMaterial().isLiquid()) {
+                    return -1;
+                }
+                y--;
+                continue;
+            }
+            break;
+        }
+        if(y < 40 || y > 135) return -1;
+        Block top = world.getBlock(x, y, z);
+        if(top == null || top.getMaterial().isLiquid() || !top.getMaterial().isSolid()) return -1;
+        return y + 1;
+    }
+
+    private static boolean isOpenPlainsLikeBiome(BiomeGenBase biome) {
+        if(biome == null || isWaterBiome(biome)) return false;
+        if(BiomeDictionary.isBiomeOfType(biome, Type.SWAMP)
+                || BiomeDictionary.isBiomeOfType(biome, Type.MOUNTAIN)
+                || BiomeDictionary.isBiomeOfType(biome, Type.FOREST)
+                || BiomeDictionary.isBiomeOfType(biome, Type.JUNGLE)) {
+            return false;
+        }
+        return BiomeDictionary.isBiomeOfType(biome, Type.PLAINS)
+                || BiomeDictionary.isBiomeOfType(biome, Type.SAVANNA)
+                || BiomeDictionary.isBiomeOfType(biome, Type.HILLS);
     }
 
     private static void registerLargePowerPlant() {
@@ -2382,33 +2695,54 @@ public final class AddonStructures {
 
         NBTStructure structure = new NBTStructure(new ResourceLocation(MakeNTMGreatAgain.MODID, POWER_PLANT_NBT));
         SpawnCondition spawn = new SpawnCondition(POWER_PLANT_SPAWN_NAME);
-        spawn.canSpawn = AddonStructures::isHillsLandBiome;
+        spawn.canSpawn = AddonStructures::isOpenPlainsLikeBiome;
         spawn.structure = new JigsawPiece(POWER_PLANT_PIECE_NAME, structure, 0);
         spawn.minHeight = 40;
         spawn.maxHeight = 140;
         spawn.checkCoordinates = coord -> {
-            if(!isGridSpawnChunk(coord.world, coord.coords.chunkXPos, coord.coords.chunkZPos, 20, 70, 0x504F574552504C54L)) {
+            int chunkX = coord.coords.chunkXPos;
+            int chunkZ = coord.coords.chunkZPos;
+            // 网格 12x12 区块、概率 38%（较此前 57% 下降 33%）；避开地下核研究所周围 5 区块
+            if(!isGridSpawnChunk(coord.world, chunkX, chunkZ, 12, 38, 0x504F574552504C54L)) {
                 return false;
             }
-            int cx = (coord.coords.chunkXPos << 4) + 8;
-            int cz = (coord.coords.chunkZPos << 4) + 8;
-            return isHillsLandBiome(coord.world.getBiomeGenForCoords(cx, cz)) && isDrySurface(coord.world, cx, cz);
+            if(hasNearbyGridSpawn(coord.world, chunkX, chunkZ, 5, 14, 18, 0x554E444552474E44L)) {
+                return false;
+            }
+            int ox = chunkX << 4;
+            int oz = chunkZ << 4;
+            // 中心点必须是开阔平原/稀树草原/开阔丘陵且干燥
+            if(!isOpenPlainsLikeBiome(coord.world.getWorldChunkManager().getBiomeGenAt(ox + 24, oz + 24))) {
+                return false;
+            }
+            // 9 点粗筛：49x49 范围内至少 7/9 为开阔平原/丘陵类群系（允许边角轻微擦边，排除森林/山地/海洋）
+            int[][] samples = {
+                    { 4, 4 }, { 24, 4 }, { 44, 4 },
+                    { 4, 24 }, { 24, 24 }, { 44, 24 },
+                    { 4, 44 }, { 24, 44 }, { 44, 44 }
+            };
+            int ok = 0;
+            for(int[] off : samples) {
+                BiomeGenBase b = coord.world.getWorldChunkManager().getBiomeGenAt(ox + off[0], oz + off[1]);
+                if(isOpenPlainsLikeBiome(b)) ok++;
+            }
+            return ok >= 7 && isDrySurface(coord.world, ox + 8, oz + 8);
         };
         spawn.start = data -> new LargePowerPlantStart(data.getW(), data.getX(), spawn, data.getY(), data.getZ());
         NBTStructure.registerStructure(0, spawn);
-        LOG.info("[MNGA-Structures] 大型发电站已注册 (Hills, 49x27x32)");
+        LOG.info("[MNGA-Structures] 大型发电站已注册 (Plains/Savanna/Open Hills, 49x27x32)");
     }
 
     /**
-     * 通用 3D 外表面 BFS 泛洪内腔识别：
-     * 从包围盒 6 个外表面的未记录格子向内泛洪标记「外部」，
-     * 凡外部无法到达的未记录格子即为「建筑内部」，生成时强制清空为空气。
+     * 解析结构 NBT 的完整掩码（调色板 + 实体格 + 显式空气 + 内腔 BFS）：
+     * - 调色板中的 minecraft:air / structure_void / hbm:wand_air 视作显式空气而非实体墙，确保内腔不会被误判为实体；
+     * - 未记录且外部 2D 无法到达，或位于同列上下实体方块夹层内的格子，与显式空气一并归入 interior 强制清为空气。
      */
-    private static boolean[][][] getCachedInterior(String nbtPath) {
-        if(EXTRA_INTERIOR_CACHE.containsKey(nbtPath)) {
-            return EXTRA_INTERIOR_CACHE.get(nbtPath);
+    private static StructureMask getStructureMask(String nbtPath) {
+        if(STRUCTURE_MASK_CACHE.containsKey(nbtPath)) {
+            return STRUCTURE_MASK_CACHE.get(nbtPath);
         }
-        boolean[][][] result = null;
+        StructureMask result = null;
         InputStream in = AddonStructures.class.getResourceAsStream(
                 "/assets/" + MakeNTMGreatAgain.MODID + "/" + nbtPath);
         if(in != null) {
@@ -2419,16 +2753,54 @@ public final class AddonStructures {
                 int sy = ((NBTTagInt) sizeList.tagList.get(1)).func_150287_d();
                 int sz = ((NBTTagInt) sizeList.tagList.get(2)).func_150287_d();
 
+                NBTTagList paletteList = data.getTagList("palette", NBT.TAG_COMPOUND);
+                Block[] paletteBlocks = new Block[paletteList.tagCount()];
+                int[] paletteMetas = new int[paletteList.tagCount()];
+                boolean[] paletteAir = new boolean[paletteList.tagCount()];
+                for(int i = 0; i < paletteList.tagCount(); i++) {
+                    NBTTagCompound p = paletteList.getCompoundTagAt(i);
+                    String name = p.getString("Name");
+                    int meta = 0;
+                    if(p.hasKey("Properties")) {
+                        String metaStr = p.getCompoundTag("Properties").getString("meta");
+                        if(metaStr != null && !metaStr.isEmpty()) {
+                            try {
+                                meta = Integer.parseInt(metaStr);
+                            } catch(NumberFormatException ignored) {
+                                meta = 0;
+                            }
+                        }
+                    }
+                    Block resolved = Block.getBlockFromName(name);
+                    paletteAir[i] = isAirLikePaletteName(name, resolved);
+                    paletteBlocks[i] = resolved;
+                    paletteMetas[i] = meta;
+                }
+
                 boolean[][][] occupied = new boolean[sx][sy][sz];
+                boolean[][][] explicitAir = new boolean[sx][sy][sz];
+                Block[][][] expectedBlock = new Block[sx][sy][sz];
+                int[][][] expectedMeta = new int[sx][sy][sz];
+
                 NBTTagList blocks = data.getTagList("blocks", NBT.TAG_COMPOUND);
                 for(int i = 0; i < blocks.tagCount(); i++) {
                     NBTTagCompound b = blocks.getCompoundTagAt(i);
+                    int state = b.getInteger("state");
                     NBTTagList pos = b.getTagList("pos", NBT.TAG_INT);
                     int x = ((NBTTagInt) pos.tagList.get(0)).func_150287_d();
                     int y = ((NBTTagInt) pos.tagList.get(1)).func_150287_d();
                     int z = ((NBTTagInt) pos.tagList.get(2)).func_150287_d();
-                    if(x >= 0 && x < sx && y >= 0 && y < sy && z >= 0 && z < sz) {
+                    if(x < 0 || x >= sx || y < 0 || y >= sy || z < 0 || z >= sz) continue;
+                    if(state < 0 || state >= paletteAir.length) continue;
+
+                    if(paletteAir[state]) {
+                        explicitAir[x][y][z] = true;
+                        occupied[x][y][z] = false;
+                        expectedBlock[x][y][z] = null;
+                    } else {
                         occupied[x][y][z] = true;
+                        expectedBlock[x][y][z] = paletteBlocks[state];
+                        expectedMeta[x][y][z] = paletteMetas[state];
                     }
                 }
 
@@ -2480,31 +2852,33 @@ public final class AddonStructures {
                     }
                 }
 
-                result = new boolean[sx][sy][sz];
+                boolean[][][] interior = new boolean[sx][sy][sz];
                 for(int x = 0; x < sx; x++) {
                     for(int y = 0; y < sy; y++) {
                         for(int z = 0; z < sz; z++) {
                             if(occupied[x][y][z]) continue;
                             boolean enclosed2D = !outside2D[x][y][z];
                             boolean underRoof = minOccY[x][z] >= 0 && y > minOccY[x][z] && y < maxOccY[x][z];
-                            result[x][y][z] = enclosed2D || underRoof;
+                            interior[x][y][z] = explicitAir[x][y][z] || enclosed2D || underRoof;
                         }
                     }
                 }
+                result = new StructureMask(sx, sy, sz, occupied, interior, expectedBlock, expectedMeta);
             } catch(Exception e) {
-                LOG.warn("[MNGA-Structures] 解析内腔失败: " + nbtPath, e);
+                LOG.warn("[MNGA-Structures] 解析结构掩码失败: " + nbtPath, e);
             } finally {
                 try { in.close(); } catch(Exception ignored) { }
             }
         }
-        EXTRA_INTERIOR_CACHE.put(nbtPath, result);
+        STRUCTURE_MASK_CACHE.put(nbtPath, result);
         return result;
     }
 
-    /** 通用后处理：内腔挖空 + 可选专属方块变体 + 箱子战利品随机化（成书原样保留）。 */
+    /** 通用后处理：内腔挖空 + 可选专属方块变体 + 箱子战利品随机化（成书原样保留）+ 可选后置填充守护。 */
     private static void postProcessOverworldStructure(
             NBTStructure.Start start, World world, Random rand, StructureBoundingBox box,
-            String nbtPath, boolean applyPowerPlantVariants, boolean randomizeLoot) {
+            String nbtPath, boolean applyPowerPlantVariants, boolean randomizeLoot,
+            boolean clearAllUnoccupied, boolean registerGuard) {
         List<?> comps = start.getComponents();
         if(comps.isEmpty() || !(comps.get(0) instanceof StructureComponent)) return;
         StructureComponent component = (StructureComponent) comps.get(0);
@@ -2515,19 +2889,26 @@ public final class AddonStructures {
         if(structure == null) return;
         int mode = HiveStart.resolveHiveCoordMode(component);
 
-        // 1) 内部空腔清为空气，建筑外部保留自然地形
-        boolean[][][] interior = getCachedInterior(nbtPath);
-        if(interior != null) {
-            for(int bx = 0; bx < interior.length; bx++) {
-                for(int by = 0; by < interior[bx].length; by++) {
-                    for(int bz = 0; bz < interior[bx][by].length; bz++) {
-                        if(!interior[bx][by][bz]) continue;
-                        int rx = structure.rotateX(bx, bz, mode) + bb.minX;
-                        int rz = structure.rotateZ(bx, bz, mode) + bb.minZ;
+        if(registerGuard) {
+            registerProtectedStructure(world, bb, nbtPath, structure, mode, applyPowerPlantVariants, clearAllUnoccupied);
+        }
+
+        // 1) 内部空腔（或大型发电站整个包围盒内的非实体格）清为空气
+        StructureMask mask = getStructureMask(nbtPath);
+        if(mask != null) {
+            for(int bx = 0; bx < mask.sx; bx++) {
+                for(int bz = 0; bz < mask.sz; bz++) {
+                    int rx = structure.rotateX(bx, bz, mode) + bb.minX;
+                    int rz = structure.rotateZ(bx, bz, mode) + bb.minZ;
+                    if(rx < box.minX || rx > box.maxX || rz < box.minZ || rz > box.maxZ) continue;
+                    for(int by = 0; by < mask.sy; by++) {
+                        if(mask.occupied[bx][by][bz]) continue;
+                        if(!clearAllUnoccupied && !mask.interior[bx][by][bz]) continue;
                         int ry = by + bb.minY;
-                        if(rx < box.minX || rx > box.maxX || rz < box.minZ || rz > box.maxZ) continue;
                         if(ry < 1 || ry > 255) continue;
-                        world.setBlock(rx, ry, rz, Blocks.air, 0, 2);
+                        if(world.getBlock(rx, ry, rz) != Blocks.air) {
+                            world.setBlock(rx, ry, rz, Blocks.air, 0, 2);
+                        }
                     }
                 }
             }
@@ -2613,7 +2994,7 @@ public final class AddonStructures {
                 }
             }
             super.generateStructure(world, rand, box);
-            postProcessOverworldStructure(this, world, rand, box, PYRAMID_NBT, false, true);
+            postProcessOverworldStructure(this, world, rand, box, PYRAMID_NBT, false, true, false, false);
         }
     }
 
@@ -2624,6 +3005,8 @@ public final class AddonStructures {
         private boolean orientationPinned;
         private int anchorChunkX;
         private int anchorChunkZ;
+        private transient boolean evaluating;
+        private transient List<StructureBoundingBox> deferredBoxes;
 
         public UndergroundNucleStart() { }
 
@@ -2636,16 +3019,13 @@ public final class AddonStructures {
 
         private void pinUndergroundOrientation() {
             try {
-                if(fieldComponentMode == null) {
-                    fieldComponentMode = StructureComponent.class.getDeclaredField("coordBaseMode");
-                    fieldComponentMode.setAccessible(true);
-                }
+                Field modeField = getComponentModeField();
                 if(fieldComponentPiece == null) {
                     fieldComponentPiece = NBTStructure.Component.class.getDeclaredField("piece");
                     fieldComponentPiece.setAccessible(true);
                 }
                 for(Object object : getComponents()) {
-                    fieldComponentMode.setInt(object, 0);
+                    modeField.setInt(object, 0);
                     JigsawPiece piece = (JigsawPiece) fieldComponentPiece.get(object);
                     StructureBoundingBox bb = ((StructureComponent) object).getBoundingBox();
                     if(piece != null && piece.structure != null && bb != null) {
@@ -2662,29 +3042,56 @@ public final class AddonStructures {
         }
 
         private void evaluateAndPinHeight(World world) {
-            evaluated = true;
-            aborted = true;
-            List<?> components = getComponents();
-            if(components.isEmpty()) return;
-            StructureBoundingBox bb = ((StructureComponent) components.get(0)).getBoundingBox();
-            if(bb == null) return;
-            anchorChunkX = bb.minX >> 4;
-            anchorChunkZ = bb.minZ >> 4;
-            int targetMinY = computePinnedMinYIfValid(world, bb.minX, bb.minZ, anchorChunkX, anchorChunkZ);
-            if(targetMinY < 5) return;
-            offsetYHeight(targetMinY - bb.minY);
-            this.updateBoundingBox();
-            aborted = false;
+            evaluating = true;
+            boolean ok = false;
+            try {
+                List<?> components = getComponents();
+                if(components.isEmpty()) return;
+                StructureBoundingBox bb = ((StructureComponent) components.get(0)).getBoundingBox();
+                if(bb == null) return;
+                if(overlapsProtectedStructure(world, bb, 16)) return;
+                anchorChunkX = bb.minX >> 4;
+                anchorChunkZ = bb.minZ >> 4;
+                int targetMinY = computePinnedMinYIfValid(world, bb.minX, bb.minZ, anchorChunkX, anchorChunkZ);
+                if(targetMinY < 5) return;
+                offsetYHeight(targetMinY - bb.minY);
+                this.updateBoundingBox();
+                ok = true;
+            } finally {
+                aborted = !ok;
+                evaluated = true;
+                evaluating = false;
+            }
+        }
+
+        private void generateSlice(World world, Random rand, StructureBoundingBox box) {
+            super.generateStructure(world, rand, box);
+            postProcessOverworldStructure(this, world, rand, box, UNDERGROUND_NBT, false, true, false, true);
         }
 
         @Override
         public void generateStructure(World world, Random rand, StructureBoundingBox box) {
             if(!orientationPinned) pinUndergroundOrientation();
             if(!orientationPinned) return;
+            // 若全占地采样触发了相邻区块的级联填充并重入本方法，先暂存该区块范围，待评估完成后统一补生成
+            if(evaluating) {
+                if(deferredBoxes == null) deferredBoxes = new ArrayList<StructureBoundingBox>();
+                deferredBoxes.add(new StructureBoundingBox(box));
+                return;
+            }
             if(!evaluated) evaluateAndPinHeight(world);
-            if(aborted) return;
-            super.generateStructure(world, rand, box);
-            postProcessOverworldStructure(this, world, rand, box, UNDERGROUND_NBT, false, true);
+            if(aborted) {
+                if(deferredBoxes != null) deferredBoxes.clear();
+                return;
+            }
+            if(deferredBoxes != null && !deferredBoxes.isEmpty()) {
+                List<StructureBoundingBox> pending = new ArrayList<StructureBoundingBox>(deferredBoxes);
+                deferredBoxes.clear();
+                for(StructureBoundingBox pendingBox : pending) {
+                    generateSlice(world, rand, pendingBox);
+                }
+            }
+            generateSlice(world, rand, box);
         }
 
         @Override
@@ -2709,9 +3116,12 @@ public final class AddonStructures {
         }
     }
 
-    /** 大型发电站 StructureStart：生成于丘陵地表，带专属方块变体与战利品随机化。 */
+    /** 大型发电站 StructureStart：仅在能完整容纳整座 49×27×32 建筑的平坦平原生成，确保无自然方块占位且底座不悬空。 */
     public static class LargePowerPlantStart extends NBTStructure.Start {
-        private boolean heightPinned;
+        private boolean evaluated;
+        private boolean aborted;
+        private transient boolean evaluating;
+        private transient List<StructureBoundingBox> deferredBoxes;
 
         public LargePowerPlantStart() { }
 
@@ -2719,30 +3129,216 @@ public final class AddonStructures {
             super(world, rand, spawn, chunkX, chunkZ);
         }
 
-        @Override
-        public void generateStructure(World world, Random rand, StructureBoundingBox box) {
-            if(!heightPinned) {
-                heightPinned = true;
+        private void evaluateAndPinHeight(World world) {
+            evaluating = true;
+            boolean ok = false;
+            try {
                 List<?> comps = getComponents();
-                if(!comps.isEmpty()) {
-                    StructureBoundingBox bb = ((StructureComponent) comps.get(0)).getBoundingBox();
-                    if(bb != null) {
-                        int cx = (bb.minX + bb.maxX) / 2;
-                        int cz = (bb.minZ + bb.maxZ) / 2;
-                        // 多点采样取偏低地表，尽量减少大型底座在丘陵的悬空
-                        int yC = world.getTopSolidOrLiquidBlock(cx, cz);
-                        int y1 = world.getTopSolidOrLiquidBlock(bb.minX + 4, bb.minZ + 4);
-                        int y2 = world.getTopSolidOrLiquidBlock(bb.maxX - 4, bb.minZ + 4);
-                        int y3 = world.getTopSolidOrLiquidBlock(bb.minX + 4, bb.maxZ - 4);
-                        int y4 = world.getTopSolidOrLiquidBlock(bb.maxX - 4, bb.maxZ - 4);
-                        int avg = (yC + y1 + y2 + y3 + y4) / 5;
-                        int targetY = MathHelper.clamp_int(Math.min(yC, avg), 40, 140);
-                        offsetYHeight(targetY - bb.minY);
+                if(comps.isEmpty() || !(comps.get(0) instanceof StructureComponent)) return;
+                StructureBoundingBox bb = ((StructureComponent) comps.get(0)).getBoundingBox();
+                if(bb == null) return;
+                if(overlapsProtectedStructure(world, bb, 16)) return;
+
+                // 完整占地校验（支持开阔平原与缓坡草地丘陵）：
+                // - 严禁海洋/河流/湖泊大面积水域（草坡上的零星小水洼允许 <= 8%）；
+                // - 至少 85% 占地属于开阔平原/稀树草原/开阔丘陵；
+                // - 全占地干燥地表高差 <= 10（兼容缓坡草地丘陵，仍过滤陡峭悬崖与深谷）。
+                int totalCols = 0;
+                int plainsCols = 0;
+                int wetCols = 0;
+                int minSurf = Integer.MAX_VALUE;
+                int maxSurf = Integer.MIN_VALUE;
+                for(int x = bb.minX; x <= bb.maxX; x++) {
+                    for(int z = bb.minZ; z <= bb.maxZ; z++) {
+                        totalCols++;
+                        BiomeGenBase biome = world.getWorldChunkManager().getBiomeGenAt(x, z);
+                        if(isWaterBiome(biome)) return;
+                        if(isOpenPlainsLikeBiome(biome)) plainsCols++;
+                        int surf = getNaturalGroundY(world, x, z);
+                        if(surf < 0) {
+                            wetCols++;
+                            continue;
+                        }
+                        if(surf < minSurf) minSurf = surf;
+                        if(surf > maxSurf) maxSurf = surf;
+                        if(maxSurf - minSurf > 10) return;
+                    }
+                }
+                if(totalCols == 0 || minSurf > maxSurf) return;
+                if(plainsCols * 100 < totalCols * 85) return;
+                if(wetCols * 100 > totalCols * 8) return;
+
+                // 以最高地表 maxSurf 钉死底面，确保任何一格自然地形都不会切入建筑内部；
+                // 缓坡落差（最多 10 格）由 fillFoundation 向下补齐混凝土基座，杜绝悬空。
+                int targetY = MathHelper.clamp_int(maxSurf, 40, 140);
+                offsetYHeight(targetY - bb.minY);
+                this.updateBoundingBox();
+                ok = true;
+            } finally {
+                aborted = !ok;
+                evaluated = true;
+                evaluating = false;
+            }
+        }
+
+        private void fillFoundation(World world, StructureBoundingBox box) {
+            List<?> comps = getComponents();
+            if(comps.isEmpty() || !(comps.get(0) instanceof StructureComponent)) return;
+            StructureComponent component = (StructureComponent) comps.get(0);
+            StructureBoundingBox bb = component.getBoundingBox();
+            if(bb == null) return;
+            NBTStructure structure = HiveStart.resolveHiveStructure(component);
+            if(structure == null) return;
+            int mode = HiveStart.resolveHiveCoordMode(component);
+            StructureMask mask = getStructureMask(POWER_PLANT_NBT);
+            if(mask == null) return;
+
+            for(int bx = 0; bx < mask.sx; bx++) {
+                for(int bz = 0; bz < mask.sz; bz++) {
+                    if(!mask.occupied[bx][0][bz]) continue;
+                    int rx = structure.rotateX(bx, bz, mode) + bb.minX;
+                    int rz = structure.rotateZ(bx, bz, mode) + bb.minZ;
+                    if(rx < box.minX || rx > box.maxX || rz < box.minZ || rz > box.maxZ) continue;
+                    for(int dy = 1; dy <= 12; dy++) {
+                        int ry = bb.minY - dy;
+                        if(ry < 1) break;
+                        Block below = world.getBlock(rx, ry, rz);
+                        if(below != null && below.getMaterial().isSolid() && !below.isReplaceable(world, rx, ry, rz)) {
+                            break;
+                        }
+                        world.setBlock(rx, ry, rz, ModBlocks.concrete_smooth, 0, 2);
                     }
                 }
             }
+        }
+
+        private static FluidType resolveFluidByName(String name, FluidType fallback) {
+            FluidType resolved = Fluids.fromName(name);
+            if(resolved != null && resolved != Fluids.NONE) return resolved;
+            return fallback != null && fallback != Fluids.NONE ? fallback : null;
+        }
+
+        private static void setTankTypeKeepFill(FluidTank tank, FluidType target) {
+            if(tank == null || target == null || tank.getTankType() == target) return;
+            int fill = tank.getFill();
+            tank.setTankType(target);
+            tank.setFill(Math.min(fill, tank.getMaxFill()));
+        }
+
+        /**
+         * 跨版本（本体 HBM / 航天版 NTM: Space）流体 ID 纠偏：
+         * NBTStructure 仅按注册名重映射物品，不会重映射 TileEntity 里的整数流体 ID；
+         * 航天版在 Fluids.init 中插入额外流体后，高编号流体（AIR=151 / AIRBLAST=154 / FLUE=155）
+         * 会整体错位。此处在结构落块后按流体注册名重新绑定管道、进气口、热锅炉与高炉的流体类型。
+         */
+        private void fixCrossVersionFluids(World world, StructureBoundingBox box) {
+            List<?> comps = getComponents();
+            if(comps.isEmpty() || !(comps.get(0) instanceof StructureComponent)) return;
+            StructureBoundingBox bb = ((StructureComponent) comps.get(0)).getBoundingBox();
+            if(bb == null) return;
+
+            int minX = Math.max(box.minX, bb.minX);
+            int maxX = Math.min(box.maxX, bb.maxX);
+            int minZ = Math.max(box.minZ, bb.minZ);
+            int maxZ = Math.min(box.maxZ, bb.maxZ);
+            if(minX > maxX || minZ > maxZ) return;
+
+            FluidType air = resolveFluidByName("AIR", Fluids.AIR);
+            FluidType airblast = resolveFluidByName("AIRBLAST", Fluids.AIRBLAST);
+            FluidType flue = resolveFluidByName("FLUE", Fluids.FLUE);
+
+            for(int x = minX; x <= maxX; x++) {
+                for(int z = minZ; z <= maxZ; z++) {
+                    for(int y = Math.max(1, bb.minY); y <= Math.min(255, bb.maxY); y++) {
+                        TileEntity te = world.getTileEntity(x, y, z);
+                        if(te == null) continue;
+                        if(te instanceof TileEntityPipeBaseNT) {
+                            TileEntityPipeBaseNT pipe = (TileEntityPipeBaseNT) te;
+                            if(airblast != null && pipe.getType() != airblast) {
+                                pipe.setType(airblast);
+                            }
+                        } else if(te instanceof TileEntityMachineIntake) {
+                            TileEntityMachineIntake intake = (TileEntityMachineIntake) te;
+                            if(air != null && intake.compair != null && intake.compair.getTankType() != air) {
+                                setTankTypeKeepFill(intake.compair, air);
+                                intake.markDirty();
+                            }
+                        } else if(te instanceof TileEntityHeatBoiler) {
+                            TileEntityHeatBoiler boiler = (TileEntityHeatBoiler) te;
+                            if(boiler.tanks != null && boiler.tanks.length >= 2) {
+                                boolean changed = false;
+                                if(air != null && boiler.tanks[0].getTankType() != air) {
+                                    setTankTypeKeepFill(boiler.tanks[0], air);
+                                    changed = true;
+                                }
+                                if(airblast != null && boiler.tanks[1].getTankType() != airblast) {
+                                    setTankTypeKeepFill(boiler.tanks[1], airblast);
+                                    changed = true;
+                                }
+                                if(changed) boiler.markDirty();
+                            }
+                        } else if(te instanceof TileEntityMachineBlastFurnace) {
+                            TileEntityMachineBlastFurnace bf = (TileEntityMachineBlastFurnace) te;
+                            if(bf.tanks != null && bf.tanks.length >= 2) {
+                                boolean changed = false;
+                                if(airblast != null && bf.tanks[0].getTankType() != airblast) {
+                                    setTankTypeKeepFill(bf.tanks[0], airblast);
+                                    changed = true;
+                                }
+                                if(flue != null && bf.tanks[1].getTankType() != flue) {
+                                    setTankTypeKeepFill(bf.tanks[1], flue);
+                                    changed = true;
+                                }
+                                if(changed) bf.markDirty();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        private void generateSlice(World world, Random rand, StructureBoundingBox box) {
             super.generateStructure(world, rand, box);
-            postProcessOverworldStructure(this, world, rand, box, POWER_PLANT_NBT, true, true);
+            postProcessOverworldStructure(this, world, rand, box, POWER_PLANT_NBT, true, true, true, true);
+            fixCrossVersionFluids(world, box);
+            fillFoundation(world, box);
+        }
+
+        @Override
+        public void generateStructure(World world, Random rand, StructureBoundingBox box) {
+            // 防止 evaluateAndPinHeight 采样相邻区块时触发级联 populate 重入导致某条区块被跳过
+            if(evaluating) {
+                if(deferredBoxes == null) deferredBoxes = new ArrayList<StructureBoundingBox>();
+                deferredBoxes.add(new StructureBoundingBox(box));
+                return;
+            }
+            if(!evaluated) evaluateAndPinHeight(world);
+            if(aborted) {
+                if(deferredBoxes != null) deferredBoxes.clear();
+                return;
+            }
+            if(deferredBoxes != null && !deferredBoxes.isEmpty()) {
+                List<StructureBoundingBox> pending = new ArrayList<StructureBoundingBox>(deferredBoxes);
+                deferredBoxes.clear();
+                for(StructureBoundingBox pendingBox : pending) {
+                    generateSlice(world, rand, pendingBox);
+                }
+            }
+            generateSlice(world, rand, box);
+        }
+
+        @Override
+        public void func_143022_a(NBTTagCompound nbt) {
+            super.func_143022_a(nbt);
+            nbt.setBoolean("mngaEvaluated", evaluated);
+            nbt.setBoolean("mngaAborted", aborted);
+        }
+
+        @Override
+        public void func_143017_b(NBTTagCompound nbt) {
+            super.func_143017_b(nbt);
+            evaluated = nbt.getBoolean("mngaEvaluated");
+            aborted = nbt.getBoolean("mngaAborted");
         }
     }
 }

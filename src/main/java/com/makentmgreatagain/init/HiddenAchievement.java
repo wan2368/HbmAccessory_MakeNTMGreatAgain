@@ -1,9 +1,8 @@
 package com.makentmgreatagain.init;
 
+import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.entity.EntityClientPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.stats.Achievement;
 import net.minecraft.util.ChatComponentText;
@@ -68,18 +67,10 @@ public class HiddenAchievement extends Achievement {
      * 让文案正常显示——见类注释「取不到状态时一律按已解锁处理」。</p>
      */
     private boolean isUnlocked() {
+        if (FMLCommonHandler.instance().getSide() != Side.CLIENT) return true;
         try {
-            Minecraft mc = Minecraft.getMinecraft();
-            if (mc == null) return true;
-            EntityClientPlayerMP player = mc.thePlayer;
-            if (player == null) return true;
-            // 统计文件字段是 private，走公开取值方法（getStatFileWriter）
-            net.minecraft.stats.StatFileWriter stats = player.getStatFileWriter();
-            if (stats == null) return true;
-            return stats.hasAchievementUnlocked(this);
+            return com.makentmgreatagain.MakeNTMGreatAgain.proxy.isAchievementUnlockedClient(this);
         } catch (Throwable ignored) {
-            // 专用服务端上 Minecraft 类不存在（@SideOnly 已被剥离），会抛 NoClassDefFoundError。
-            // 服务端根本不需要文案，按已解锁返回即可。
             return true;
         }
     }

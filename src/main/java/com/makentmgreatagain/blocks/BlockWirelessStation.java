@@ -14,7 +14,9 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ChatComponentText;
+import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.EnumChatFormatting;
+import net.minecraft.util.IChatComponent;
 import net.minecraft.util.IIcon;
 import net.minecraft.util.MathHelper;
 import net.minecraft.world.World;
@@ -51,8 +53,8 @@ public class BlockWirelessStation extends BlockContainer {
 	@SideOnly(Side.CLIENT) public static IIcon iconBack;
 	@SideOnly(Side.CLIENT) public static IIcon iconTop;
 	@SideOnly(Side.CLIENT) public static IIcon iconBottom;
-	/** 0 断电灰 / 1 待机琥珀 / 2 输电青蓝。 */
-	@SideOnly(Side.CLIENT) public static IIcon[] lampIcons = new IIcon[3];
+	/** 0 断电灰 / 1 待机琥珀 / 2 输电青蓝（在 registerBlockIcons 中初始化，避免服务端 clinit 触发 NoSuchFieldError）。 */
+	@SideOnly(Side.CLIENT) public static IIcon[] lampIcons;
 
 	public BlockWirelessStation() {
 		super(Material.iron);
@@ -109,6 +111,7 @@ public class BlockWirelessStation extends BlockContainer {
 		iconTop = reg.registerIcon("makentmgreatagain:wstation_top");
 		iconBottom = reg.registerIcon("makentmgreatagain:wstation_bottom");
 
+		lampIcons = new IIcon[3];
 		lampIcons[0] = reg.registerIcon("makentmgreatagain:wstation_lamp_off");
 		lampIcons[1] = reg.registerIcon("makentmgreatagain:wstation_lamp_idle");
 		lampIcons[2] = reg.registerIcon("makentmgreatagain:wstation_lamp_active");
@@ -147,32 +150,41 @@ public class BlockWirelessStation extends BlockContainer {
 
 		TileEntityWirelessStation station = (TileEntityWirelessStation) te;
 
-		player.addChatMessage(new ChatComponentText(
-			EnumChatFormatting.GOLD + "无线充电站"));
+		ChatComponentTranslation title = new ChatComponentTranslation("mnga.wireless.title");
+		title.getChatStyle().setColor(EnumChatFormatting.GOLD);
+		player.addChatMessage(title);
 
-		player.addChatMessage(new ChatComponentText(
-			EnumChatFormatting.GRAY + "缓冲：" + EnumChatFormatting.WHITE
-			+ formatEnergy(station.power) + EnumChatFormatting.GRAY + " / "
-			+ formatEnergy(TileEntityWirelessStation.BUFFER) + " HE"));
+		IChatComponent powerVal = new ChatComponentText(formatEnergy(station.power));
+		powerVal.getChatStyle().setColor(EnumChatFormatting.WHITE);
+		ChatComponentTranslation bufMsg = new ChatComponentTranslation("mnga.wireless.buffer",
+				powerVal, formatEnergy(TileEntityWirelessStation.BUFFER));
+		bufMsg.getChatStyle().setColor(EnumChatFormatting.GRAY);
+		player.addChatMessage(bufMsg);
 
 		// 只有仍在余辉窗口内，lastMoved 才是最近的合计输出；否则按 0 显示
 		long output = station.getLampState() == 2 ? station.lastMoved : 0L;
 
-		player.addChatMessage(new ChatComponentText(
-			EnumChatFormatting.GRAY + "输出：" + EnumChatFormatting.WHITE
-			+ formatEnergy(output) + EnumChatFormatting.GRAY
-			+ " HE/t（合计；单人上限 "
-			+ formatEnergy(TileEntityWirelessStation.PLAYER_LIMIT) + "）"));
+		IChatComponent outVal = new ChatComponentText(formatEnergy(output));
+		outVal.getChatStyle().setColor(EnumChatFormatting.WHITE);
+		ChatComponentTranslation outMsg = new ChatComponentTranslation("mnga.wireless.output",
+				outVal, formatEnergy(TileEntityWirelessStation.PLAYER_LIMIT));
+		outMsg.getChatStyle().setColor(EnumChatFormatting.GRAY);
+		player.addChatMessage(outMsg);
 
-		String state;
+		ChatComponentTranslation stateComp;
 		if(station.getLampState() == 2) {
-			state = EnumChatFormatting.AQUA + "正在输电";
+			stateComp = new ChatComponentTranslation("mnga.wireless.state.active");
+			stateComp.getChatStyle().setColor(EnumChatFormatting.AQUA);
 		} else if(station.getLampState() == 1) {
-			state = EnumChatFormatting.YELLOW + "待机";
+			stateComp = new ChatComponentTranslation("mnga.wireless.state.idle");
+			stateComp.getChatStyle().setColor(EnumChatFormatting.YELLOW);
 		} else {
-			state = EnumChatFormatting.DARK_GRAY + "无电";
+			stateComp = new ChatComponentTranslation("mnga.wireless.state.off");
+			stateComp.getChatStyle().setColor(EnumChatFormatting.DARK_GRAY);
 		}
-		player.addChatMessage(new ChatComponentText(EnumChatFormatting.GRAY + "状态：" + state));
+		ChatComponentTranslation stateMsg = new ChatComponentTranslation("mnga.wireless.state", stateComp);
+		stateMsg.getChatStyle().setColor(EnumChatFormatting.GRAY);
+		player.addChatMessage(stateMsg);
 
 		return true;
 	}

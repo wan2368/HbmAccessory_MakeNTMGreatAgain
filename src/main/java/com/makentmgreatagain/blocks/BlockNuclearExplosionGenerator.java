@@ -37,7 +37,7 @@ public class BlockNuclearExplosionGenerator extends BlockDummyable {
 	public static final int HEIGHT = 19;
 	/** 水平半径（格）：15×15 足迹（[-7, +7]） */
 	public static final int RADIUS = 7;
-	/** 接口相对核心的高度：底台 y=0 与顶台 y=18 */
+	/** 接口相对核心的高度：底台 y=0 与顶台 y=18（模型 Z=0.5 / 18.5） */
 	public static final int[] PORT_YS = {0, 18};
 	/** 接口沿每条边的位置：±3，与模型底台/顶台每面 2 个整格接口一一对应 */
 	public static final int[] PORT_T = {-3, 3};
@@ -81,9 +81,8 @@ public class BlockNuclearExplosionGenerator extends BlockDummyable {
 		return RADIUS;
 	}
 
-	@Override
-	public int[][] getAllPorts(ForgeDirection dir) {
-		// 16 个接口：底台(y=0) 与顶台(y=18) 四面各 2 个（±3），与模型 16 个整格接口一一对应
+	/** 返回相对核心的 16 个接口（底台 y=0 与顶台 y=18，四面各 2 个 ±3） */
+	public int[][] getCorePorts(ForgeDirection dir) {
 		int[][] ports = new int[PORT_YS.length * PORT_T.length * 4][4];
 		int i = 0;
 
@@ -97,6 +96,21 @@ public class BlockNuclearExplosionGenerator extends BlockDummyable {
 		}
 
 		return rotatePorts(ports, dir);
+	}
+
+	@Override
+	public int[][] getAllPorts(ForgeDirection dir) {
+		// BlockDummyable 预览渲染中 o = -getOffset()，因此这里必须返回 corePort - dir * getOffset() 才能与核心接口完全重合
+		int[][] corePorts = getCorePorts(dir);
+		int o = getOffset();
+		int[][] result = new int[corePorts.length][4];
+		for(int i = 0; i < corePorts.length; i++) {
+			result[i][0] = corePorts[i][0] - dir.offsetX * o;
+			result[i][1] = corePorts[i][1] - dir.offsetY * o;
+			result[i][2] = corePorts[i][2] - dir.offsetZ * o;
+			result[i][3] = corePorts[i][3];
+		}
+		return result;
 	}
 
 	/**
@@ -154,8 +168,8 @@ public class BlockNuclearExplosionGenerator extends BlockDummyable {
 
 		BlockDummyable.safeRem = false;
 
-		for(int[] port : getAllPorts(dir)) {
-			this.makeExtra(world, x + port[0], y + port[1], z + port[2]);
+		for(int[] port : getCorePorts(dir)) {
+			this.makeExtra(world, cx + port[0], cy + port[1], cz + port[2]);
 		}
 	}
 
@@ -211,21 +225,17 @@ public class BlockNuclearExplosionGenerator extends BlockDummyable {
 	}
 
 	/**
-	 * 右键底部 4 格（核心 / 接口 / 底座 / 塔身下部）：打开界面。
+	 * 右键结构任意方块：打开界面。
 	 *
 	 * <p>外壳命中的方块格常常在 6 格 reach 之外，原版 C08 包会被服务端按距离丢掉，
 	 * 所以开界面统一由客户端发 {@link NukeOpenGuiPacket}，服务端只校验距离。
 	 * 服务端这里不再自己开，避免同一个右键开两次。</p>
-	 *
-	 * <p>只有底部 4 格高度能开：从塔身上部往下点会反复开界面，界面会闪烁。</p>
 	 */
 	@Override
 	public boolean onBlockActivated(World world, int x, int y, int z, EntityPlayer player, int side, float hitX, float hitY, float hitZ) {
 
 		int[] core = this.findCore(world, x, y, z);
 		if(core == null) return false;
-
-		if(y - core[1] >= 4) return false;
 
 		if(world.isRemote)
 			ModNetwork.NETWORK.sendToServer(new NukeOpenGuiPacket.Message(core[0], core[1], core[2]));

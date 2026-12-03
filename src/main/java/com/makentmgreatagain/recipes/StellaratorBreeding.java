@@ -168,6 +168,40 @@ public final class StellaratorBreeding {
 
         // 反Sa326 → 星流浆：液相，ICF 独产之外的中子凝聚补充
         fluid(Fluids.ASCHRAB, 1_000, Fluids.STELLAR_FLUX, 250, 2_500);
+
+        /* ---------- 固相：铒中子靶双阶增殖（固+液双产出） ---------- */
+
+        // 一阶：氘化铒中子靶 → 活化铒靶 + 2,500 mB 氦-3
+        if(com.makentmgreatagain.init.ModItems.erbium_deuteride_target != null
+                && com.makentmgreatagain.init.ModItems.activated_erbium_target != null) {
+            item(new com.hbm.inventory.RecipesCommon.ComparableStack(com.makentmgreatagain.init.ModItems.erbium_deuteride_target),
+                    new ItemStack(com.makentmgreatagain.init.ModItems.activated_erbium_target),
+                    new FluidStack(Fluids.HELIUM3, 2_500), 1_500);
+        }
+
+        // 二阶：Sa酸化铒靶 → 超活化Sa酸化铒 + 2,000 mB 三硫化Sa
+        if(com.makentmgreatagain.init.ModItems.erbium_schrabidate_target != null
+                && com.makentmgreatagain.init.ModItems.super_activated_erbium_schrabidate != null) {
+            item(new com.hbm.inventory.RecipesCommon.ComparableStack(com.makentmgreatagain.init.ModItems.erbium_schrabidate_target),
+                    new ItemStack(com.makentmgreatagain.init.ModItems.super_activated_erbium_schrabidate),
+                    new FluidStack(Fluids.SAS3, 2_000), 3_000);
+        }
+
+        // 三阶（星辉-富勒烯线）：富勒烯铒中子靶 → 超活化富勒烯铒靶 + 500 mB 星流浆
+        if(com.makentmgreatagain.init.ModItems.erbium_fullerene_target != null
+                && com.makentmgreatagain.init.ModItems.activated_erbium_fullerene_target != null) {
+            item(new com.hbm.inventory.RecipesCommon.ComparableStack(com.makentmgreatagain.init.ModItems.erbium_fullerene_target),
+                    new ItemStack(com.makentmgreatagain.init.ModItems.activated_erbium_fullerene_target),
+                    new FluidStack(Fluids.STELLAR_FLUX, 500), 2_500);
+        }
+
+        // 气凝胶线：气凝胶锭 + 60,000 中子通量 → 凝聚态中子素锭
+        if(com.makentmgreatagain.init.ModItems.ingot_aerogel != null
+                && com.makentmgreatagain.init.ModItems.ingot_condensed_neutronium != null) {
+            item(new com.hbm.inventory.RecipesCommon.ComparableStack(com.makentmgreatagain.init.ModItems.ingot_aerogel),
+                    new ItemStack(com.makentmgreatagain.init.ModItems.ingot_condensed_neutronium),
+                    null, 60_000);
+        }
     }
 
     /** 增殖棒单/双/四联注册，通量按原版 ×1/×2/×3 缩放后钳进 50~4000 */
