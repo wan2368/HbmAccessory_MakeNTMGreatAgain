@@ -21,24 +21,114 @@ import java.util.List;
  */
 public class ItemAtomicLinker extends Item {
 
+	public static final int MODE_BIND = 0;
+	public static final int MODE_DEBUG = 1;
+	public static final int MODE_PREVIEW = 2;
+	private static final String TAG_MODE = "linkerMode";
+	private static final String TAG_DEBUG_FOCUS = "debugFocus";
+	private static final String TAG_DEBUG_FOCUS_DIM = "debugFocusDim";
+	private static final String TAG_DEBUG_FOCUS_X = "debugFocusX";
+	private static final String TAG_DEBUG_FOCUS_Y = "debugFocusY";
+	private static final String TAG_DEBUG_FOCUS_Z = "debugFocusZ";
+
 	public ItemAtomicLinker() {
 		this.setMaxStackSize(1);
 	}
 
+	public static int getMode(ItemStack stack) {
+		if(stack == null || stack.stackTagCompound == null) return MODE_BIND;
+		int m = stack.stackTagCompound.getInteger(TAG_MODE);
+		return (m < MODE_BIND || m > MODE_PREVIEW) ? MODE_BIND : m;
+	}
+
+	public static void setMode(ItemStack stack, int mode) {
+		if(stack == null) return;
+		if(stack.stackTagCompound == null) stack.stackTagCompound = new NBTTagCompound();
+		int clamped = (mode < MODE_BIND || mode > MODE_PREVIEW) ? MODE_BIND : mode;
+		stack.stackTagCompound.setInteger(TAG_MODE, clamped);
+		if(clamped != MODE_DEBUG) {
+			clearDebugFocus(stack);
+		}
+	}
+
+	public static boolean hasDebugFocus(ItemStack stack, int dim) {
+		if(stack == null || stack.stackTagCompound == null) return false;
+		NBTTagCompound tag = stack.stackTagCompound;
+		return tag.getBoolean(TAG_DEBUG_FOCUS) && tag.getInteger(TAG_DEBUG_FOCUS_DIM) == dim;
+	}
+
+	public static int[] getDebugFocus(ItemStack stack) {
+		if(stack == null || stack.stackTagCompound == null || !stack.stackTagCompound.getBoolean(TAG_DEBUG_FOCUS)) return null;
+		NBTTagCompound tag = stack.stackTagCompound;
+		return new int[] { tag.getInteger(TAG_DEBUG_FOCUS_X), tag.getInteger(TAG_DEBUG_FOCUS_Y), tag.getInteger(TAG_DEBUG_FOCUS_Z) };
+	}
+
+	public static void setDebugFocus(ItemStack stack, int dim, int x, int y, int z) {
+		if(stack == null) return;
+		if(stack.stackTagCompound == null) stack.stackTagCompound = new NBTTagCompound();
+		NBTTagCompound tag = stack.stackTagCompound;
+		tag.setBoolean(TAG_DEBUG_FOCUS, true);
+		tag.setInteger(TAG_DEBUG_FOCUS_DIM, dim);
+		tag.setInteger(TAG_DEBUG_FOCUS_X, x);
+		tag.setInteger(TAG_DEBUG_FOCUS_Y, y);
+		tag.setInteger(TAG_DEBUG_FOCUS_Z, z);
+	}
+
+	public static void clearDebugFocus(ItemStack stack) {
+		if(stack == null || stack.stackTagCompound == null) return;
+		NBTTagCompound tag = stack.stackTagCompound;
+		tag.removeTag(TAG_DEBUG_FOCUS);
+		tag.removeTag(TAG_DEBUG_FOCUS_DIM);
+		tag.removeTag(TAG_DEBUG_FOCUS_X);
+		tag.removeTag(TAG_DEBUG_FOCUS_Y);
+		tag.removeTag(TAG_DEBUG_FOCUS_Z);
+	}
+
+	public static String getModeLangKey(int mode) {
+		switch(mode) {
+		case MODE_DEBUG:   return "mnga.linker.mode.debug";
+		case MODE_PREVIEW: return "mnga.linker.mode.preview";
+		default:           return "mnga.linker.mode.bind";
+		}
+	}
+
 	@Override
 	public ItemStack onItemRightClick(ItemStack stack, World world, EntityPlayer player) {
-		if(!world.isRemote && player.isSneaking() && stack.stackTagCompound != null && stack.stackTagCompound.hasKey("rx")) {
-			stack.stackTagCompound.removeTag("rx");
-			stack.stackTagCompound.removeTag("ry");
-			stack.stackTagCompound.removeTag("rz");
-			stack.stackTagCompound.removeTag("rdim");
-			player.addChatMessage(new ChatComponentTranslation("mnga.linker.chat.cleared"));
+		if(!world.isRemote && player.isSneaking()) {
+			int next = (getMode(stack) + 1) % 3;
+			setMode(stack, next);
+			player.addChatMessage(new ChatComponentTranslation("mnga.linker.chat.mode_changed",
+					new ChatComponentTranslation(getModeLangKey(next))));
 		}
 		return stack;
 	}
 
 	@Override
 	public boolean onItemUse(ItemStack stack, EntityPlayer player, World world, int x, int y, int z, int side, float hitX, float hitY, float hitZ) {
+		int mode = getMode(stack);
+		// 调试模式：右键任意探头只显示该探头的连接，再次右键同一探头恢复显示全部
+		if(mode == MODE_DEBUG) {
+			TileEntity te = world.getTileEntity(x, y, z);
+			if(te instanceof TileEntityAtomicProbe || te instanceof TileEntityFluidProbe) {
+				if(!world.isRemote) {
+					int dim = world.provider.dimensionId;
+					int[] cur = hasDebugFocus(stack, dim) ? getDebugFocus(stack) : null;
+					if(cur != null && cur[0] == x && cur[1] == y && cur[2] == z) {
+						clearDebugFocus(stack);
+						player.addChatMessage(new ChatComponentTranslation("mnga.linker.chat.debug_focus_all"));
+					} else {
+						setDebugFocus(stack, dim, x, y, z);
+						player.addChatMessage(new ChatComponentTranslation("mnga.linker.chat.debug_focus_single", x, y, z));
+					}
+				}
+				return true;
+			}
+			return false;
+		}
+
+		// 仅绑定模式允许记录接收端 / 绑定 / 解绑；预览模式下不修改任何连接
+		if(mode != MODE_BIND) return false;
+
 		TileEntity te = world.getTileEntity(x, y, z);
 		if(te instanceof TileEntityFluidProbe) {
 			return handleFluidProbeUse(stack, player, world, x, y, z, (TileEntityFluidProbe) te);
@@ -185,8 +275,12 @@ public class ItemAtomicLinker extends Item {
 	@SideOnly(Side.CLIENT)
 	@SuppressWarnings({ "unchecked", "rawtypes" })
 	public void addInformation(ItemStack stack, EntityPlayer player, List list, boolean ext) {
+		int mode = getMode(stack);
+		list.add(StatCollector.translateToLocalFormatted("mnga.linker.tooltip.mode",
+				StatCollector.translateToLocal(getModeLangKey(mode))));
 		list.add(StatCollector.translateToLocal("mnga.linker.tooltip.1"));
 		list.add(StatCollector.translateToLocal("mnga.linker.tooltip.2"));
+		list.add(StatCollector.translateToLocal("mnga.linker.tooltip.mode_switch"));
 		if(stack.stackTagCompound != null && stack.stackTagCompound.hasKey("rx")) {
 			int rx = stack.stackTagCompound.getInteger("rx");
 			int ry = stack.stackTagCompound.getInteger("ry");

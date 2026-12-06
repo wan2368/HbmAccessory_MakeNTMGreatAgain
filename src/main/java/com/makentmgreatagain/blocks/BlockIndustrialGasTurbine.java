@@ -1,7 +1,9 @@
 package com.makentmgreatagain.blocks;
 
 import com.hbm.blocks.BlockDummyable;
+import com.hbm.handler.MultiblockHandlerXR;
 import com.hbm.tileentity.TileEntityProxyCombo;
+import com.hbm.util.fauxpointtwelve.BlockPos;
 import com.makentmgreatagain.MakeNTMGreatAgain;
 import com.makentmgreatagain.tileentity.TileEntityIndustrialGasTurbine;
 
@@ -69,42 +71,33 @@ public class BlockIndustrialGasTurbine extends BlockDummyable implements com.hbm
 
 	@Override
 	public int[] getDimensions() {
-		return new int[] {3, 0, 6, 6, 1, 2};
+		// F 级重型燃气轮机组主体（进气/压气机/接管箱/燃烧室/透平/排气）：宽 5（X=-2..+2）、长 15（Z=-5..+9）、高 5（Y=0..4）
+		return new int[] {4, 0, 5, 9, 2, 2};
 	}
+
+	/** 独立发电机段额外碰撞体：宽 3（X=-1..+1）、长 3（Z=-8..-6）、高 4（Y=0..3），贴合发电机外轮廓不遮挡侧面电力口 */
+	private static final int[] GENERATOR_DIMENSIONS = new int[] {3, 0, 8, -6, 1, 1};
 
 	@Override
 	public int getOffset() {
-		// 面朝玩家时，核心格位于点击格的里侧 6 格处（结构前后各 6 格）
-		return 6;
+		// 面朝玩家时，核心格位于点击格里侧 9 格处（结构 +Z 伸出 9 格）
+		return 9;
 	}
 
 	/**
-	 * 8 个接口相对**核心格**的偏移，坐标取自模型未旋转（朝南）时的位置：
-	 * 模型侧板在 X 的 ±1.5 / 2.5 面、长度方向落在核心向后的 4 个整格上，
-	 * 高度与核心同层。
+	 * 共用接管箱左右 2 个流体/电力接口（朝南基准：X=±2, Y=0, Z=0，精确对准模型两侧原版接管口）。
 	 */
-	/** 侧接口累计向机器前方(+Z)移动 3 格：z 由 0,-1,-2,-3 → 3,2,1,0 */
 	private static final int[][] PORTS_MODEL = {
-			{ 2, 0,  3, ForgeDirection.EAST.ordinal()},
-			{ 2, 0,  2, ForgeDirection.EAST.ordinal()},
-			{ 2, 0,  1, ForgeDirection.EAST.ordinal()},
 			{ 2, 0,  0, ForgeDirection.EAST.ordinal()},
-			{-1, 0,  3, ForgeDirection.WEST.ordinal()},
-			{-1, 0,  2, ForgeDirection.WEST.ordinal()},
-			{-1, 0,  1, ForgeDirection.WEST.ordinal()},
-			{-1, 0,  0, ForgeDirection.WEST.ordinal()}
+			{-2, 0,  0, ForgeDirection.WEST.ordinal()}
 	};
 
 	/**
-	 * 前后端的 4 个电力接口相对核心格的偏移（朝南时）：
-	 * 前端 z=+6、后端 z=-6，每端两个，x 落在核心格与 +X 相邻格上，
-	 * 正好并排跨过机体中线；与侧接口一样对准最底下一格（y 偏移 0）的方块中心。
+	 * 独立发电机左右 2 个电力输出接口（朝南基准：X=±1, Y=0, Z=-7，精确对准发电机两侧分离器电力口）。
 	 */
 	private static final int[][] POWER_PORTS_MODEL = {
-			{ 0, 0,  6, ForgeDirection.SOUTH.ordinal()},
-			{ 1, 0,  6, ForgeDirection.SOUTH.ordinal()},
-			{ 0, 0, -6, ForgeDirection.NORTH.ordinal()},
-			{ 1, 0, -6, ForgeDirection.NORTH.ordinal()}
+			{ 1, 0, -7, ForgeDirection.EAST.ordinal()},
+			{-1, 0, -7, ForgeDirection.WEST.ordinal()}
 	};
 
 	/** 与渲染器的旋转表一致：南 0°、东 90°、北 180°、西 270°。 */
@@ -184,27 +177,37 @@ public class BlockIndustrialGasTurbine extends BlockDummyable implements com.hbm
 	}
 
 	@Override
+	protected boolean checkRequirement(World world, int x, int y, int z, ForgeDirection dir, int o) {
+		if(!super.checkRequirement(world, x, y, z, dir, o)) return false;
+
+		int cx = x + dir.offsetX * o, cy = y + dir.offsetY * o, cz = z + dir.offsetZ * o;
+		return MultiblockHandlerXR.checkSpace(world, cx, cy, cz, GENERATOR_DIMENSIONS, x, y, z, dir);
+	}
+
+	@Override
 	public void fillSpace(World world, int x, int y, int z, ForgeDirection dir, int o) {
 		super.fillSpace(world, x, y, z, dir, o);
 
-		// 端口块必须显式以「extra+朝向」元数据放置：super.fillSpace 只把结构填成
-		// 普通 dummy（meta=面朝向），makeExtra 对 air/非本方块不生效，导致端口没有
-		// 代理 TE，findCore 也走不回来——侧面/背面接管道电缆无反应。
-		// 这里按核心坐标+旋转后的端口偏移直接 setBlock，meta=extra+朝向，
-		// createNewTileEntity 据 hasExtra 生成电力+流体代理。
 		int cx = x + dir.offsetX * o, cy = y + dir.offsetY * o, cz = z + dir.offsetZ * o;
+		// 填充独立发电机段（3×3×4）的额外碰撞体
+		MultiblockHandlerXR.fillSpace(world, cx, cy, cz, GENERATOR_DIMENSIONS, this, dir);
 
 		for(int[] port : getPortsAtCore(dir)) {
-			placePort(world, cx + port[0], cy + port[1], cz + port[2], port[3]);
+			placePort(world, cx + port[0], cy + port[1], cz + port[2], cx, cy, cz);
 		}
 		for(int[] port : getPowerPortsAtCore(dir)) {
-			placePort(world, cx + port[0], cy + port[1], cz + port[2], port[3]);
+			placePort(world, cx + port[0], cy + port[1], cz + port[2], cx, cy, cz);
 		}
 	}
 
-	private void placePort(World world, int px, int py, int pz, int face) {
-		BlockDummyable.safeRem = true;
-		world.setBlock(px, py, pz, this, extra + face, 3);
-		BlockDummyable.safeRem = false;
+	private void placePort(World world, int px, int py, int pz, int cx, int cy, int cz) {
+		this.makeExtra(world, px, py, pz);
+		TileEntity te = world.getTileEntity(px, py, pz);
+		if(!(te instanceof TileEntityProxyCombo)) {
+			te = new TileEntityProxyCombo().power().fluid();
+			world.setTileEntity(px, py, pz, te);
+		}
+		((TileEntityProxyCombo) te).cachedPosition = new BlockPos(cx, cy, cz);
+		te.markDirty();
 	}
 }

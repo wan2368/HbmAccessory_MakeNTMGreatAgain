@@ -27,6 +27,7 @@ public final class GlobalConfig {
     private static final String CAT_GAMEPLAY = "gameplay";
     private static final String CAT_UPDATE = "update";
     private static final String CAT_DEBUG = "debug";
+    private static final String CAT_HOT_GAS = "hot_gas_network";
 
     /** 默认值唯一出处。改默认值时注意同步字段初始值（同一个常量，不会脱节）。 */
     public static final boolean DEF_LONG_PROCESS_MODE = false;
@@ -36,6 +37,15 @@ public final class GlobalConfig {
     public static final boolean DEF_SUNSET_SIX_TEST_MODE = false;
     /** 日落六号测试模式底座高度默认值。 */
     public static final int DEF_SUNSET_SIX_TEST_BASE_Y = 2;
+
+    /** 热气管网全局阻力倍率 κ 默认值（无量纲，可调 0.25~4.00）。 */
+    public static final double DEF_HOT_GAS_RESISTANCE_KAPPA = 1.00D;
+    /** 工业燃气轮机满流量标定背压上限（kPa 表压，低于等于 10.0 kPa 保持满供气，超过后线性降流）。 */
+    public static final double DEF_HOT_GAS_GT_RATED_BACKPRESSURE_KPA = 10.0D;
+    /** 工业燃气轮机截止背压（kPa 表压，高于等于 15.0 kPa 停止向管网供气）。 */
+    public static final double DEF_HOT_GAS_GT_CUTOFF_BACKPRESSURE_KPA = 15.0D;
+    /** 余热锅炉换热段局部阻力系数 ζ_HX（以热端入口密度与 20.25 m² 截面积为参考）。 */
+    public static final double DEF_HOT_GAS_HRSG_ZETA_HX = 2.11D;
 
     /**
      * 长流程模式。
@@ -52,6 +62,15 @@ public final class GlobalConfig {
     public static boolean structureSunsetSixTestMode = DEF_SUNSET_SIX_TEST_MODE;
     /** 日落六号测试模式底座高度。 */
     public static int structureSunsetSixTestBaseY = DEF_SUNSET_SIX_TEST_BASE_Y;
+
+    /** 热气管网全局阻力倍率 κ（0.25 ~ 4.00，默认 1.00）。 */
+    public static double hotGasResistanceKappa = DEF_HOT_GAS_RESISTANCE_KAPPA;
+    /** 工业燃气轮机开始限流的出口表压（kPa，默认 3.0）。 */
+    public static double hotGasTurbineRatedBackpressureKPa = DEF_HOT_GAS_GT_RATED_BACKPRESSURE_KPA;
+    /** 工业燃气轮机截止供气的出口表压（kPa，默认 6.0）。 */
+    public static double hotGasTurbineCutoffBackpressureKPa = DEF_HOT_GAS_GT_CUTOFF_BACKPRESSURE_KPA;
+    /** 余热锅炉换热段局部阻力系数 ζ_HX（默认 2.11）。 */
+    public static double hotGasHrsgZetaHx = DEF_HOT_GAS_HRSG_ZETA_HX;
 
     private static Configuration config;
 
@@ -89,6 +108,38 @@ public final class GlobalConfig {
                 "日落六号测试模式：开启后固定刷在 (0,0) 区块并跳过岩浆深度校验（仍受每世界仅一个限制）。");
         structureSunsetSixTestBaseY = config.getInt("structureSunsetSixTestBaseY", CAT_DEBUG, DEF_SUNSET_SIX_TEST_BASE_Y, 1, 200,
                 "日落六号测试模式的底座高度（仅测试模式开启时生效）。");
+
+        boolean hadLegacyHotGas = config.hasKey(CAT_HOT_GAS, "turbineRatedBackpressureKPa")
+                && !config.hasKey(CAT_HOT_GAS, "backpressureVersion");
+        int bpVersion = config.getInt("backpressureVersion", CAT_HOT_GAS, 2, 1, 100,
+                "内部配置版本号（用于自动将旧版 3.0/6.0 kPa 默认背压迁移至 10.0/15.0 kPa）。");
+
+        hotGasResistanceKappa = config.getFloat("resistanceKappa", CAT_HOT_GAS, (float) DEF_HOT_GAS_RESISTANCE_KAPPA, 0.25F, 4.00F,
+                "热气管网全局阻力倍率 κ（无量纲，默认 1.00，范围 0.25~4.00）。统一作用于直管摩阻、弯头、三/四通、锅炉换热段与排气口阻力。");
+        hotGasTurbineRatedBackpressureKPa = config.getFloat("turbineRatedBackpressureKPa", CAT_HOT_GAS,
+                (float) DEF_HOT_GAS_GT_RATED_BACKPRESSURE_KPA, 0.5F, 40.0F,
+                "工业燃气轮机满流量标定背压上限（kPa 表压，默认 10.0）。实际出口表压不超过此值时满量供气，超过后线性降流。");
+        hotGasTurbineCutoffBackpressureKPa = config.getFloat("turbineCutoffBackpressureKPa", CAT_HOT_GAS,
+                (float) DEF_HOT_GAS_GT_CUTOFF_BACKPRESSURE_KPA, 1.0F, 60.0F,
+                "工业燃气轮机截止供气背压（kPa 表压，默认 15.0）。实际出口表压达到或超过此值时供气降为 0。");
+        if(hadLegacyHotGas || bpVersion < 2) {
+            if(Math.abs(hotGasTurbineRatedBackpressureKPa - 3.0D) < 0.05D) {
+                hotGasTurbineRatedBackpressureKPa = DEF_HOT_GAS_GT_RATED_BACKPRESSURE_KPA;
+                config.get(CAT_HOT_GAS, "turbineRatedBackpressureKPa", (float) DEF_HOT_GAS_GT_RATED_BACKPRESSURE_KPA)
+                        .set(DEF_HOT_GAS_GT_RATED_BACKPRESSURE_KPA);
+            }
+            if(Math.abs(hotGasTurbineCutoffBackpressureKPa - 6.0D) < 0.05D) {
+                hotGasTurbineCutoffBackpressureKPa = DEF_HOT_GAS_GT_CUTOFF_BACKPRESSURE_KPA;
+                config.get(CAT_HOT_GAS, "turbineCutoffBackpressureKPa", (float) DEF_HOT_GAS_GT_CUTOFF_BACKPRESSURE_KPA)
+                        .set(DEF_HOT_GAS_GT_CUTOFF_BACKPRESSURE_KPA);
+            }
+            config.get(CAT_HOT_GAS, "backpressureVersion", 2).set(2);
+        }
+        if(hotGasTurbineCutoffBackpressureKPa <= hotGasTurbineRatedBackpressureKPa + 0.1D) {
+            hotGasTurbineCutoffBackpressureKPa = hotGasTurbineRatedBackpressureKPa + 5.0D;
+        }
+        hotGasHrsgZetaHx = config.getFloat("hrsgZetaHx", CAT_HOT_GAS, (float) DEF_HOT_GAS_HRSG_ZETA_HX, 0.1F, 20.0F,
+                "余热锅炉换热段局部阻力系数 ζ_HX（默认 2.11，以热端入口烟气密度与 20.25 m² 流通截面为参考）。");
 
         config.save();   // 首次启动时确保文件落盘
 

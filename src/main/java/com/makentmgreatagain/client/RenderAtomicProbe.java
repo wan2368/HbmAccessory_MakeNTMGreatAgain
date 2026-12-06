@@ -21,9 +21,6 @@ import org.lwjgl.opengl.GL11;
  */
 public class RenderAtomicProbe extends TileEntitySpecialRenderer {
 
-	private static final ResourceLocation TEX = new ResourceLocation(
-			MakeNTMGreatAgain.MODID, "textures/models/atomic_probe.png");
-
 	@Override
 	public void renderTileEntityAt(TileEntity te, double x, double y, double z, float partialTicks) {
 		if(!(te instanceof TileEntityAtomicProbe)) return;
@@ -218,7 +215,7 @@ public class RenderAtomicProbe extends TileEntitySpecialRenderer {
 		GL11.glPushMatrix();
 		GL11.glDisable(GL11.GL_TEXTURE_2D);
 		GL11.glDisable(GL11.GL_LIGHTING);
-		GL11.glDisable(GL11.GL_CULL_FACE);
+		GL11.glEnable(GL11.GL_CULL_FACE);
 		GL11.glEnable(GL11.GL_BLEND);
 		GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
 		GL11.glDepthMask(false);
@@ -226,7 +223,7 @@ public class RenderAtomicProbe extends TileEntitySpecialRenderer {
 		float prevBy = OpenGlHelper.lastBrightnessY;
 		OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240F, 240F);
 
-		double beamR = 0.0925D;
+		double beamR = 0.0625D;
 		int segCount = pts.size() - 1;
 		for(int i = 0; i < segCount; i++) {
 			Vec3 a = pts.get(i);
@@ -254,14 +251,14 @@ public class RenderAtomicProbe extends TileEntitySpecialRenderer {
 
 			// 首段起点从发送端镜头前沿出发；末段非全向模式落入镜头前沿，全向模式直接接入悬浮球心（与中继节点一致）
 			if(i == 0 && len > 0.35D) {
-				sx += ux * 0.25D; sy += uy * 0.25D; sz += uz * 0.25D;
+				sx += ux * 0.26D; sy += uy * 0.26D; sz += uz * 0.26D;
 			}
 			if(i == segCount - 1 && !targetOmni && len > 0.35D) {
-				ex -= ux * 0.25D; ey -= uy * 0.25D; ez -= uz * 0.25D;
+				ex -= ux * 0.26D; ey -= uy * 0.26D; ez -= uz * 0.26D;
 			}
 
-			double refX = Math.abs(uy) < 0.9D ? 0.0D : 1.0D;
-			double refY = Math.abs(uy) < 0.9D ? 1.0D : 0.0D;
+			double refX = Math.abs(uy) < 0.99D ? 0.0D : 1.0D;
+			double refY = Math.abs(uy) < 0.99D ? 1.0D : 0.0D;
 			double refZ = 0.0D;
 			double px = uy * refZ - uz * refY;
 			double py = uz * refX - ux * refZ;
@@ -273,8 +270,8 @@ public class RenderAtomicProbe extends TileEntitySpecialRenderer {
 			double qz = ux * py - uy * px;
 
 			GL11.glEnable(GL11.GL_DEPTH_TEST);
-			drawBeamCross(sx, sy, sz, ex, ey, ez, px * beamR, py * beamR, pz * beamR, qx * beamR, qy * beamR, qz * beamR,
-					0.86F, 0.50F, 0.16F, 0.65F);
+			drawBeamSquare(sx, sy, sz, ex, ey, ez, px * beamR, py * beamR, pz * beamR, qx * beamR, qy * beamR, qz * beamR,
+					0.86F, 0.50F, 0.16F, 0.32F);
 		}
 
 		OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, prevBx, prevBy);
@@ -287,21 +284,38 @@ public class RenderAtomicProbe extends TileEntitySpecialRenderer {
 		GL11.glPopMatrix();
 	}
 
-	private static void drawBeamCross(double sx, double sy, double sz, double ex, double ey, double ez,
-	                                  double px, double py, double pz, double qx, double qy, double qz,
-	                                  float r, float g, float b, float a) {
+	/** 四面围合的正方形方柱光束（CCW 外法线，配合 GL_CULL_FACE 避免前后两面叠色）。 */
+	private static void drawBeamSquare(double sx, double sy, double sz, double ex, double ey, double ez,
+	                                   double px, double py, double pz, double qx, double qy, double qz,
+	                                   float r, float g, float b, float a) {
+		double c0x = -px - qx, c0y = -py - qy, c0z = -pz - qz;
+		double c1x =  px - qx, c1y =  py - qy, c1z =  pz - qz;
+		double c2x =  px + qx, c2y =  py + qy, c2z =  pz + qz;
+		double c3x = -px + qx, c3y = -py + qy, c3z = -pz + qz;
+
 		Tessellator t = Tessellator.instance;
 		GL11.glColor4f(r, g, b, a);
 		t.startDrawingQuads();
-		t.addVertex(sx - px, sy - py, sz - pz);
-		t.addVertex(sx + px, sy + py, sz + pz);
-		t.addVertex(ex + px, ey + py, ez + pz);
-		t.addVertex(ex - px, ey - py, ez - pz);
-
-		t.addVertex(sx - qx, sy - qy, sz - qz);
-		t.addVertex(sx + qx, sy + qy, sz + qz);
-		t.addVertex(ex + qx, ey + qy, ez + qz);
-		t.addVertex(ex - qx, ey - qy, ez - qz);
+		// -q 面
+		t.addVertex(sx + c0x, sy + c0y, sz + c0z);
+		t.addVertex(sx + c1x, sy + c1y, sz + c1z);
+		t.addVertex(ex + c1x, ey + c1y, ez + c1z);
+		t.addVertex(ex + c0x, ey + c0y, ez + c0z);
+		// +p 面
+		t.addVertex(sx + c1x, sy + c1y, sz + c1z);
+		t.addVertex(sx + c2x, sy + c2y, sz + c2z);
+		t.addVertex(ex + c2x, ey + c2y, ez + c2z);
+		t.addVertex(ex + c1x, ey + c1y, ez + c1z);
+		// +q 面
+		t.addVertex(sx + c2x, sy + c2y, sz + c2z);
+		t.addVertex(sx + c3x, sy + c3y, sz + c3z);
+		t.addVertex(ex + c3x, ey + c3y, ez + c3z);
+		t.addVertex(ex + c2x, ey + c2y, ez + c2z);
+		// -p 面
+		t.addVertex(sx + c3x, sy + c3y, sz + c3z);
+		t.addVertex(sx + c0x, sy + c0y, sz + c0z);
+		t.addVertex(ex + c0x, ey + c0y, ez + c0z);
+		t.addVertex(ex + c3x, ey + c3y, ez + c3z);
 		t.draw();
 	}
 

@@ -1,6 +1,13 @@
 package com.makentmgreatagain.tileentity;
 
+import com.hbm.blocks.BlockDummyable;
 import com.hbm.interfaces.IControlReceiver;
+import com.hbm.inventory.RecipesCommon.AStack;
+import com.hbm.inventory.recipes.loader.GenericRecipe;
+import com.hbm.inventory.recipes.loader.GenericRecipes;
+import com.hbm.module.machine.ModuleMachineBase;
+import com.hbm.tileentity.TileEntityProxyBase;
+import com.hbm.tileentity.TileEntityProxyCombo;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.inventory.IInventory;
 import net.minecraft.inventory.ISidedInventory;
@@ -17,7 +24,9 @@ import net.minecraft.util.Vec3;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.oredict.OreDictionary;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -108,6 +117,9 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 	private int pollTimer = 0;
 	private int backoffTicks = 0;
 	private transient boolean hostWasEmpty = false;
+	private transient boolean autoPopulatedOnce = false;
+	/** 标记当前物品过滤是否由自动识别填入：切换发送/接收模式时可自动替换为另一侧物品，不覆盖玩家手动配置。 */
+	public boolean filtersAutoPopulated = false;
 
 	// 接收端当前锁定的发送端（多源并发时切入 omniReceiveMode 全向接收模式）
 	public boolean hasActiveSender = false;
@@ -171,11 +183,228 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 			return;
 		}
 
+		if(!autoPopulatedOnce) {
+			autoPopulatedOnce = true;
+			autoPopulateFiltersFromHost();
+		}
+
 		if(isReceiver) {
 			tickReceiver();
 		} else {
 			tickSender();
 		}
+	}
+
+	public void autoPopulateFiltersFromHost() {
+		autoPopulateFiltersFromHost(false);
+	}
+
+	/**
+	 * 零常驻开销的按角色自动填充物品白名单（与流体投送探头一致）：
+	 * - {@code replaceIfAuto == false}：仅当 9 格过滤槽与内部过滤库均为空时生效；
+	 * - {@code replaceIfAuto == true}（切换发送/接收模式时）：若当前过滤为空或此前为自动填充，则自动清空并重新匹配新角色对应的输入/输出物品；玩家手动改过的过滤不会被覆盖。
+	 *
+	 * 检测优先级：
+	 * 1. 若贴靠宿主（解包多方块代理核心后）持有 HBM {@link ModuleMachineBase} 配方模块且已选定配方：
+	 *    - 接收端自动识别配方输入物品（{@code recipe.inputItem}）；
+	 *    - 发送端自动识别配方输出物品（{@code recipe.outputItem}）。
+	 * 2. 若未从配方模块识别到物品（如箱子、普通容器、无配方模块机器等），回退扫描宿主当前该面可交互槽位中的已有物品种类。
+	 */
+	public void autoPopulateFiltersFromHost(boolean replaceIfAuto) {
+		if(worldObj == null || worldObj.isRemote) return;
+
+		boolean anyFilled = !nbtFilters.isEmpty();
+		if(!anyFilled) {
+			for(int i = 0; i < FILTER_SLOTS; i++) {
+				if(filters[i] != null) {
+					anyFilled = true;
+					break;
+				}
+			}
+		}
+		if(anyFilled && !(replaceIfAuto && filtersAutoPopulated)) return;
+
+		List<ItemStack> detected = new ArrayList<ItemStack>();
+
+		// 1) 优先从多方块/配方机器的 ModuleMachineBase 当前配方中识别输入或输出物品
+		TileEntity raw = getRawHostTile();
+		TileEntity core = unwrapProxy(raw);
+		if(core != null) {
+			collectFromMachineModules(core, isReceiver, detected);
+		}
+
+		// 2) 若配方模块未提供物品，则回退扫描宿主容器当前该面可存取槽位里的已有物品
+		if(detected.isEmpty()) {
+			collectFromHostInventory(isReceiver, detected);
+		}
+
+		if(replaceIfAuto && filtersAutoPopulated) {
+			Arrays.fill(filters, null);
+			nbtFilters.clear();
+		}
+		if(detected.isEmpty()) {
+			if(replaceIfAuto && filtersAutoPopulated) {
+				filtersAutoPopulated = false;
+				markDirty();
+				syncState();
+			}
+			return;
+		}
+
+		int limit = Math.min(detected.size(), FILTER_SLOTS + MAX_NBT_FILTERS);
+		for(int i = 0; i < limit; i++) {
+			ItemStack sample = detected.get(i);
+			if(i < FILTER_SLOTS) {
+				filters[i] = sample;
+			} else {
+				nbtFilters.add(sample);
+			}
+		}
+		this.whitelist = true;
+		this.filtersAutoPopulated = true;
+		markDirty();
+		syncState();
+	}
+
+	private TileEntity getRawHostTile() {
+		if(worldObj == null) return null;
+		ForgeDirection attach = getAttachDir();
+		int hx = xCoord + attach.offsetX;
+		int hy = yCoord + attach.offsetY;
+		int hz = zCoord + attach.offsetZ;
+		if(!worldObj.blockExists(hx, hy, hz)) return null;
+		TileEntity te = worldObj.getTileEntity(hx, hy, hz);
+		if(te == null) {
+			net.minecraft.block.Block b = worldObj.getBlock(hx, hy, hz);
+			if(b instanceof BlockDummyable) {
+				int[] corePos = ((BlockDummyable) b).findCore(worldObj, hx, hy, hz);
+				if(corePos != null && corePos.length >= 3 && worldObj.blockExists(corePos[0], corePos[1], corePos[2])) {
+					te = worldObj.getTileEntity(corePos[0], corePos[1], corePos[2]);
+				}
+			}
+		}
+		if(te instanceof TileEntityAtomicProbe) return null;
+		return te;
+	}
+
+	private static TileEntity unwrapProxy(TileEntity te) {
+		if(te instanceof TileEntityProxyCombo) {
+			TileEntity core = ((TileEntityProxyCombo) te).getTile();
+			if(core != null && !core.isInvalid()) return core;
+		} else if(te instanceof TileEntityProxyBase) {
+			TileEntity core = ((TileEntityProxyBase) te).getTE();
+			if(core != null && !core.isInvalid()) return core;
+		}
+		return te;
+	}
+
+	private static void collectFromMachineModules(TileEntity core, boolean forReceiver, List<ItemStack> out) {
+		Class<?> cls = core.getClass();
+		while(cls != null && cls != TileEntity.class && cls != Object.class) {
+			Field[] fields = cls.getDeclaredFields();
+			for(int i = 0; i < fields.length; i++) {
+				Field f = fields[i];
+				Class<?> ft = f.getType();
+				boolean isSingle = ModuleMachineBase.class.isAssignableFrom(ft);
+				boolean isArray = ft.isArray() && ModuleMachineBase.class.isAssignableFrom(ft.getComponentType());
+				if(!isSingle && !isArray) continue;
+				try {
+					f.setAccessible(true);
+					Object val = f.get(core);
+					if(val instanceof ModuleMachineBase) {
+						collectFromModule((ModuleMachineBase) val, forReceiver, out);
+					} else if(val instanceof ModuleMachineBase[]) {
+						ModuleMachineBase[] arr = (ModuleMachineBase[]) val;
+						for(int j = 0; j < arr.length; j++) {
+							if(arr[j] != null) collectFromModule(arr[j], forReceiver, out);
+						}
+					}
+				} catch(Throwable ignored) {
+				}
+			}
+			cls = cls.getSuperclass();
+		}
+	}
+
+	private static void collectFromModule(ModuleMachineBase mod, boolean forReceiver, List<ItemStack> out) {
+		GenericRecipe recipe = mod.getRecipe();
+		if(recipe == null) return;
+		if(forReceiver) {
+			if(recipe.inputItem == null) return;
+			for(int i = 0; i < recipe.inputItem.length; i++) {
+				AStack astack = recipe.inputItem[i];
+				if(astack == null) continue;
+				List<ItemStack> variants = astack.extractForNEI();
+				if(variants != null && !variants.isEmpty()) {
+					addDetectedSample(out, variants.get(0));
+				}
+			}
+		} else {
+			if(recipe.outputItem == null) return;
+			for(int i = 0; i < recipe.outputItem.length; i++) {
+				GenericRecipes.IOutput output = recipe.outputItem[i];
+				if(output == null) continue;
+				if(output instanceof GenericRecipes.ChanceOutput) {
+					addDetectedSample(out, ((GenericRecipes.ChanceOutput) output).stack);
+				} else if(output instanceof GenericRecipes.ChanceOutputMulti) {
+					List<GenericRecipes.ChanceOutput> pool = ((GenericRecipes.ChanceOutputMulti) output).pool;
+					if(pool != null) {
+						for(int j = 0; j < pool.size(); j++) {
+							GenericRecipes.ChanceOutput co = pool.get(j);
+							if(co != null) addDetectedSample(out, co.stack);
+						}
+					}
+				} else {
+					addDetectedSample(out, output.getSingle());
+				}
+			}
+		}
+	}
+
+	private void collectFromHostInventory(boolean forReceiver, List<ItemStack> out) {
+		IInventory host = getHostInventory();
+		if(host == null) return;
+		int sideOnHost = getFacing().ordinal();
+		collectFromSingleInventory(host, sideOnHost, forReceiver, out);
+		IInventory second = getSecondChest(host);
+		if(second != null) {
+			collectFromSingleInventory(second, sideOnHost, forReceiver, out);
+		}
+	}
+
+	private static void collectFromSingleInventory(IInventory inv, int sideOnHost, boolean forReceiver, List<ItemStack> out) {
+		int[] slots = getSlotsForSide(inv, sideOnHost);
+		if(slots == null) return;
+		boolean isSided = inv instanceof ISidedInventory;
+		for(int i = 0; i < slots.length; i++) {
+			int slot = slots[i];
+			if(slot < 0 || slot >= inv.getSizeInventory()) continue;
+			ItemStack s = inv.getStackInSlot(slot);
+			if(s == null || s.stackSize <= 0) continue;
+			if(isSided) {
+				ISidedInventory sided = (ISidedInventory) inv;
+				if(forReceiver) {
+					if(!sided.canInsertItem(slot, s, sideOnHost)) continue;
+				} else {
+					if(!sided.canExtractItem(slot, s, sideOnHost)) continue;
+				}
+			}
+			addDetectedSample(out, s);
+			if(out.size() >= FILTER_SLOTS + MAX_NBT_FILTERS) return;
+		}
+	}
+
+	private static void addDetectedSample(List<ItemStack> out, ItemStack raw) {
+		if(raw == null || raw.getItem() == null) return;
+		ItemStack copy = raw.copy();
+		copy.stackSize = 1;
+		if(copy.getItemDamage() == OreDictionary.WILDCARD_VALUE) {
+			copy.setItemDamage(0);
+		}
+		for(int i = 0; i < out.size(); i++) {
+			if(sameFilterIdentity(out.get(i), copy)) return;
+		}
+		out.add(copy);
 	}
 
 	private static class ActiveSenderEntry {
@@ -1395,9 +1624,11 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 			this.fireTicks = 0;
 			clearActivePlan();
 			this.state = isReceiver ? STATE_IDLE : (targets.isEmpty() ? STATE_UNBOUND : STATE_IDLE);
+			autoPopulateFiltersFromHost(true);
 		}
 		if(data.hasKey("toggleWhitelist")) {
 			this.whitelist = !this.whitelist;
+			this.filtersAutoPopulated = false;
 		}
 		if(data.hasKey("toggleMatchMeta")) {
 			this.matchMeta = !this.matchMeta;
@@ -1477,7 +1708,10 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 		// 内部 NBT 过滤库：单项勾选/取消、批量全选、批量反选、清空
 		if(data.hasKey("toggleNbtFilter")) {
 			ItemStack sample = ItemStack.loadItemStackFromNBT(data.getCompoundTag("toggleNbtFilter"));
-			if(sample != null) toggleNbtFilter(sample);
+			if(sample != null) {
+				toggleNbtFilter(sample);
+				filtersAutoPopulated = false;
+			}
 		}
 		if(data.hasKey("batchAddNbtFilters")) {
 			NBTTagList list = data.getTagList("batchAddNbtFilters", 10);
@@ -1485,6 +1719,7 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 				ItemStack sample = ItemStack.loadItemStackFromNBT(list.getCompoundTagAt(i));
 				if(sample != null) addNbtFilterIfAbsent(sample);
 			}
+			filtersAutoPopulated = false;
 		}
 		if(data.hasKey("batchToggleNbtFilters")) {
 			NBTTagList list = data.getTagList("batchToggleNbtFilters", 10);
@@ -1492,12 +1727,15 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 				ItemStack sample = ItemStack.loadItemStackFromNBT(list.getCompoundTagAt(i));
 				if(sample != null) toggleNbtFilter(sample);
 			}
+			filtersAutoPopulated = false;
 		}
 		if(data.hasKey("clearAllFilters")) {
 			for(int i = 0; i < filters.length; i++) filters[i] = null;
 			nbtFilters.clear();
+			filtersAutoPopulated = false;
 		} else if(data.hasKey("clearNbtFilters")) {
 			nbtFilters.clear();
+			filtersAutoPopulated = false;
 		}
 		if(data.hasKey("setFilterSlot")) {
 			int idx = data.getInteger("setFilterSlot");
@@ -1516,6 +1754,7 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 				} else {
 					filters[idx] = null;
 				}
+				filtersAutoPopulated = false;
 			}
 		}
 		markDirty();
@@ -1577,6 +1816,7 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 		nbt.setInteger("maxSendPerPulse", maxSendPerPulse);
 		nbt.setInteger("stockLimit", stockLimit);
 		nbt.setBoolean("whitelist", whitelist);
+		nbt.setBoolean("filtersAutoPopulated", filtersAutoPopulated);
 		nbt.setBoolean("matchMeta", matchMeta);
 		nbt.setBoolean("matchNbt", matchNbt);
 		nbt.setBoolean("matchOreDict", matchOreDict);
@@ -1667,6 +1907,7 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 				: DEFAULT_MAX_SEND;
 		stockLimit = Math.max(0, nbt.getInteger("stockLimit"));
 		whitelist = !nbt.hasKey("whitelist") || nbt.getBoolean("whitelist");
+		filtersAutoPopulated = nbt.getBoolean("filtersAutoPopulated");
 		matchMeta = !nbt.hasKey("matchMeta") || nbt.getBoolean("matchMeta");
 		matchNbt = nbt.getBoolean("matchNbt");
 		matchOreDict = nbt.getBoolean("matchOreDict");

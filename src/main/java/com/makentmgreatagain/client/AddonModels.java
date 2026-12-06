@@ -22,7 +22,7 @@ public class AddonModels {
 	private AddonModels() { }
 
 	/** 重生版巨尻-9000 储罐的模型贴图 */
-	public static final ResourceLocation bat9000_tex = new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/bat9000_reborn.png");
+	public static final ResourceLocation bat9000_tex = new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/fluid/bat9000_reborn.png");
 
 	private static IModelCustom bat9000 = null;
 
@@ -45,7 +45,7 @@ public class AddonModels {
 	}
 	
 	public static final ResourceLocation pump_default_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/environment_pump/environment_pump.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/fluid/environment_pump.png");
 
 	/** 所有介质共用同一张贴图，形参保留是为了以后真要分图时不用改调用方。 */
 	public static ResourceLocation pumpTexture(FluidType type) {
@@ -53,7 +53,7 @@ public class AddonModels {
 	}
 
 	/** 重生版换热器：5×3×1 机体，顶部 3×3 热面 */
-	public static final ResourceLocation heatex_tex = new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/heatex_5x3.png");
+	public static final ResourceLocation heatex_tex = new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/fluid/heatex_5x3.png");
 
 	private static IModelCustom heatex = null;
 
@@ -66,7 +66,7 @@ public class AddonModels {
 
 	/** 小型电解机：2×2×3 机体，底部两侧共四个流体 / 电力插座 */
 	public static final ResourceLocation electrolyzer_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/electrolyzer_2x3.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/processing/electrolyzer_2x3.png");
 
 	private static IModelCustom electrolyzer = null;
 
@@ -112,15 +112,15 @@ public class AddonModels {
 
 	/** 大型离心机：沿用旧版回旋加速器的模型和贴图（Body + B1~B4 五个分组） */
 	public static final ResourceLocation centrifuge_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/large_centrifuge.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/large_centrifuge/large_centrifuge.png");
 	public static final ResourceLocation centrifuge_ashes =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/large_centrifuge_ashes.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/large_centrifuge/large_centrifuge_ashes.png");
 	public static final ResourceLocation centrifuge_book =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/large_centrifuge_book.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/large_centrifuge/large_centrifuge_book.png");
 	public static final ResourceLocation centrifuge_gavel =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/large_centrifuge_gavel.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/large_centrifuge/large_centrifuge_gavel.png");
 	public static final ResourceLocation centrifuge_coin =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/large_centrifuge_coin.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/large_centrifuge/large_centrifuge_coin.png");
 
 	private static IModelCustom centrifuge = null;
 
@@ -133,7 +133,7 @@ public class AddonModels {
 
 	/** 海面立管钻机：7×7 平台 + 16 格高桁架井架 */
 	public static final ResourceLocation riser_rig_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/riser_rig.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/riser/riser_rig.png");
 
 	private static IModelCustom riserRig = null;
 
@@ -146,7 +146,7 @@ public class AddonModels {
 
 	/** 钻机向下延伸的输送管道（1 格高管段，单独贴图） */
 	public static final ResourceLocation riser_pipe_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/riser_pipe.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/riser/riser_pipe.png");
 
 	private static IModelCustom riserPipe = null;
 
@@ -291,9 +291,9 @@ public class AddonModels {
 
 	/** 地核熔岩开采机（旧版 NTM 1.0.27 开发中机器「AMS发射极」的模型），5×5×6，另有熔毁模型/贴图 */
 	public static final ResourceLocation core_lava_extractor_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/core_lava_extractor.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/core_lava_extractor/core_lava_extractor.png");
 	public static final ResourceLocation core_lava_extractor_destroyed_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/core_lava_extractor_destroyed.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/core_lava_extractor/core_lava_extractor_destroyed.png");
 	private static IModelCustom coreLavaExtractor = null;
 	private static IModelCustom coreLavaExtractorDestroyed = null;
 
@@ -314,7 +314,7 @@ public class AddonModels {
 	/** 流体冷却机：3×3×7 机体，几何取 1.0.27_X5778 紧凑型压缩机的 condenser.obj（带 Fan1/Fan2 两个风扇）。
 	 * 贴图必须是 compressor_compact.png 的涂装（黑黄警示条纹），不是蒸汽冷凝器的 condenser.png（深绿散热片）。 */
 	public static final ResourceLocation fluid_cooler_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/fluid_cooler.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/fluid/fluid_cooler.png");
 
 	private static IModelCustom fluidCooler = null;
 
@@ -327,19 +327,19 @@ public class AddonModels {
 
 	/** 排液管：本体排液管砍掉伸出两格后的 1×1×1 底座，底部内凹 2px 的圆形排口，UV 与原版一致 */
 	public static final ResourceLocation drain_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/drain.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/drain/drain.png");
 
 	/** 小型钨排液管：同一张图按钨色加深后的版本 */
 	public static final ResourceLocation drain_tungsten_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/drain_tungsten.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/drain/drain_tungsten.png");
 
 	/** 可调节钢排液管：顶面加装红铜调节阀 */
 	public static final ResourceLocation drain_adjustable_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/drain_adjustable.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/drain/drain_adjustable.png");
 
 	/** 可调节钨排液管：顶面加装红铜调节阀 */
 	public static final ResourceLocation drain_adjustable_tungsten_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/drain_adjustable_tungsten.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/drain/drain_adjustable_tungsten.png");
 
 	private static IModelCustom drain = null;
 
@@ -352,7 +352,7 @@ public class AddonModels {
 
 	/** 大型催化化工厂：8×4×8 机体，1.0.27_X4980 遗留型号的几何（Main 机体 + Fan1/Fan2 两个顶置风扇）与原始贴图 */
 	public static final ResourceLocation large_catalytic_chemical_factory_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/large_catalytic_chemical_factory.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/processing/large_catalytic_chemical_factory.png");
 
 	private static IModelCustom largeCatalyticChemicalFactory = null;
 
@@ -379,7 +379,7 @@ public class AddonModels {
 	 * 图集全部取自本体 industrial_turbine.png 的像素与配色：铆接深灰装甲 / 绿色涂装 / 浅灰金属件 /
 	 * 混凝土基座 / 黑白散热百叶 / 横向加强肋 / 深色内框，另附仪表、辐射、警示、黄色格栅四个备用贴花格。 */
 	public static final ResourceLocation industrial_gas_turbine_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/industrial_gas_turbine.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/power/industrial_gas_turbine.png");
 
 	private static IModelCustom industrialGasTurbine = null;
 
@@ -390,9 +390,47 @@ public class AddonModels {
 		return industrialGasTurbine;
 	}
 
+	/** 余热锅炉（HRSG）：7 宽 × 11 高 × 20 长，hot_gas_boiler.obj 按 61 张材质贴图分组（textures/models/machines/gas/texture_01~61.png） */
+	public static final int HRSG_TEX_COUNT = 61;
+	public static final String[] hrsg_groups = new String[HRSG_TEX_COUNT];
+	public static final ResourceLocation[] hrsg_textures = new ResourceLocation[HRSG_TEX_COUNT];
+
+	static {
+		for(int i = 0; i < HRSG_TEX_COUNT; i++) {
+			String name = String.format(java.util.Locale.ROOT, "texture_%02d", i + 1);
+			hrsg_groups[i] = name;
+			hrsg_textures[i] = new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/gas/" + name + ".png");
+		}
+	}
+
+	private static IModelCustom heatRecoverySteamGenerator = null;
+
+	public static IModelCustom heatRecoverySteamGeneratorModel() {
+		if(heatRecoverySteamGenerator == null) {
+			heatRecoverySteamGenerator = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/hot_gas_boiler.obj")).asVBO();
+		}
+		return heatRecoverySteamGenerator;
+	}
+
+	/** 5×5×5 全连接余热管道（models/machines/hot_gas_ducts/hot_gas_duct_*.obj，共用 hot_gas_ducts.png） */
+	public static final ResourceLocation hot_gas_duct_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/power/hot_gas_ducts.png");
+
+	private static final Map<String, IModelCustom> hotGasDuctModels = new HashMap<String, IModelCustom>();
+
+	public static IModelCustom hotGasDuctModel(String variant) {
+		IModelCustom model = hotGasDuctModels.get(variant);
+		if(model == null) {
+			model = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID,
+					"models/machines/hot_gas_ducts/hot_gas_duct_" + variant + ".obj")).asVBO();
+			hotGasDuctModels.put(variant, model);
+		}
+		return model;
+	}
+
 	/** 大型火力发电站：6×4×5，3 格厂房 + 2 格烟囱，256×256 图集 */
 	public static final ResourceLocation large_thermal_power_station_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/large_thermal_power_station.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/power/large_thermal_power_station.png");
 
 	private static IModelCustom largeThermalPowerStation = null;
 
@@ -405,7 +443,7 @@ public class AddonModels {
 
 	/** 仿星器：31×29×9，模型 X ±14.89、Z ±13.94、高 8.806，512×512 烘焙图集 */
 	public static final ResourceLocation stellarator_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/stellarator.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/power/stellarator.png");
 
 	private static IModelCustom stellarator = null;
 
@@ -418,7 +456,7 @@ public class AddonModels {
 
 	/** 电力高炉：5×5×7，炉基 → 炉缸 → 炉腹 → 炉身收分 → 炉喉 → 顶盖平台 + 上料钟 */
 	public static final ResourceLocation electric_blast_furnace_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/electric_blast_furnace.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/processing/electric_blast_furnace.png");
 
 	private static IModelCustom electricBlastFurnace = null;
 
@@ -431,7 +469,7 @@ public class AddonModels {
 
 	/** 等离子加热器：21×7×8 长条机器，模型原点在核心格底面中心、长轴在 +X、桶管朝 -X */
 	public static final ResourceLocation plasma_heater_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/plasma_heater.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/power/plasma_heater.png");
 
 	private static IModelCustom plasmaHeater = null;
 
@@ -444,7 +482,7 @@ public class AddonModels {
 
 	/** 超临界磁流体膨胀发电机：11×5×5 无 GUI 多方块 */
 	public static final ResourceLocation supercritical_mhd_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/supercritical_mhd_generator.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/power/supercritical_mhd_generator.png");
 
 	private static IModelCustom supercriticalMhd = null;
 
@@ -457,7 +495,7 @@ public class AddonModels {
 
 	/** 工业种植站：7×7×5 多方块模型（16px/格 UV） */
 	public static final ResourceLocation industrial_cultivation_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/industrial_cultivation_station.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/processing/industrial_cultivation_station.png");
 
 	private static IModelCustom industrialCultivation = null;
 
@@ -470,13 +508,13 @@ public class AddonModels {
 
 	/** 流体传送器 / 物品传送器：1×1×1 单方块，参考 EIO 空间传送器外框 + 中心悬浮棱面晶体（含超频贴图变体） */
 	public static final ResourceLocation xen_fluid_transceiver_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/xen_fluid_transceiver.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/network/xen/xen_fluid_transceiver.png");
 	public static final ResourceLocation xen_fluid_transceiver_overclock_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/xen_fluid_transceiver_overclock.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/network/xen/xen_fluid_transceiver_overclock.png");
 	public static final ResourceLocation xen_item_transceiver_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/xen_item_transceiver.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/network/xen/xen_item_transceiver.png");
 	public static final ResourceLocation xen_item_transceiver_overclock_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/xen_item_transceiver_overclock.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/network/xen/xen_item_transceiver_overclock.png");
 
 	private static IModelCustom xenTransceiver = null;
 
@@ -489,7 +527,7 @@ public class AddonModels {
 
 	/** 原子投送探头：简洁 HBM 风格三段式云台模型（Base / Yoke / Head） */
 	public static final ResourceLocation atomic_probe_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/atomic_probe.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/network/probe/atomic_probe.png");
 
 	private static IModelCustom atomicProbe = null;
 
@@ -502,10 +540,10 @@ public class AddonModels {
 
 	/** 投送中继节点：1×1×1 16px/格 6面贴面光学中继节点（Body / Core / LED） */
 	public static final ResourceLocation delivery_relay_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/delivery_relay.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/network/probe/delivery_relay.png");
 	/** 高级投送中继节点（128 格，铒偏光翡翠绿光学核心） */
 	public static final ResourceLocation delivery_relay_adv_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/delivery_relay_adv.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/network/probe/delivery_relay_adv.png");
 
 	private static IModelCustom deliveryRelay = null;
 
@@ -518,7 +556,7 @@ public class AddonModels {
 
 	/** 快子诱导核跃迁系统：5×3×3 HBM 风格多方块模型（Body / Viewport / Pellet）与 128×128 紧凑 UV 图集 */
 	public static final ResourceLocation tachyon_transition_system_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/tachyon_transition_system.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/processing/tachyon_transition_system.png");
 
 	private static IModelCustom tachyonTransitionSystem = null;
 
@@ -531,7 +569,7 @@ public class AddonModels {
 
 	/** 工业发酵器：5×3×4 HBM 风格多方块模型（Body / Fluid / Glass）与 256×224 UV 图集 */
 	public static final ResourceLocation industrial_fermenter_tex =
-			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/industrial_fermenter.png");
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/processing/industrial_fermenter.png");
 
 	private static IModelCustom industrialFermenter = null;
 
@@ -540,5 +578,18 @@ public class AddonModels {
 			industrialFermenter = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/industrial_fermenter.obj")).asVBO();
 		}
 		return industrialFermenter;
+	}
+
+	/** 工业酿造机：沿用旧版催化重整装置（1.0.27_X4775）的 OBJ 与 UV 贴图 */
+	public static final ResourceLocation industrial_brewer_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/processing/industrial_brewer.png");
+
+	private static IModelCustom industrialBrewer = null;
+
+	public static IModelCustom industrialBrewerModel() {
+		if(industrialBrewer == null) {
+			industrialBrewer = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/industrial_brewer.obj")).asVBO();
+		}
+		return industrialBrewer;
 	}
 }

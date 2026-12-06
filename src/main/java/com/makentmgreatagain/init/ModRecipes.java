@@ -153,6 +153,16 @@ public class ModRecipes {
 		addIronMassStorageRecipe();
 		// 白色染料
 		addGypsumDyeRecipe();
+		// 空酒瓶（木塞 + 3 玻璃 → 4 空酒瓶）
+		if(ModItems.industrial_bottle != null) {
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+					new ItemStack(ModItems.industrial_bottle, 4, com.makentmgreatagain.items.ItemIndustrialBottle.META_EMPTY),
+					" W ",
+					"G G",
+					" G ",
+					'W', "plankWood",
+					'G', "blockGlass"));
+		}
 		// 高级合金锭
 		GameRegistry.addSmelting(ModItems.scrap_blades_alloy_reborn,
 				new ItemStack(ModItems.ingot_advanced_alloy, 1), 1.0F);
@@ -211,8 +221,12 @@ public class ModRecipes {
 		addMachineDrainRecipe();
 		// 大型离心机
 		addLargeCentrifugeAssemblyRecipe();
-		// 工业发酵器
+		// 工业发酵器 / 工业酿造机
 		addIndustrialFermenterAssemblyRecipe();
+		addIndustrialBrewerAssemblyRecipe();
+		// 余热管道 / 余热锅炉
+		addHotGasDuctAssemblyRecipe();
+		addHeatRecoverySteamGeneratorAssemblyRecipe();
 		// 电锅炉（移植原版工作台配方）
 		addElectricBoilerRecipe();
 
@@ -1899,13 +1913,13 @@ public class ModRecipes {
 			.setup(1200, 20_000)
 			.outputItems(new ItemStack(ModBlocks.large_thermal_power_station))
 			.inputItems(
-				new OreDictStack(STEEL.plateCast(), 16),
-				new OreDictStack(STEEL.plateWelded(), 8),
+				new OreDictStack(STEEL.plateCast(), 32),
+				new OreDictStack(STEEL.plateWelded(), 16),
 				new OreDictStack(ANY_PLASTIC.ingot(), 16),
 				new ComparableStack(com.hbm.items.ModItems.ingot_firebrick, 32))
 			.inputItemsEx( // 昂贵模式：板材/聚合物/耐火砖翻倍，另加 4 铆接固定钢板
-				new OreDictStack(STEEL.plateCast(), 32),
-				new OreDictStack(STEEL.plateWelded(), 16),
+				new OreDictStack(STEEL.plateCast(), 48),
+				new OreDictStack(STEEL.plateWelded(), 32),
 				new OreDictStack(ANY_PLASTIC.ingot(), 32),
 				new ComparableStack(com.hbm.items.ModItems.ingot_firebrick, 64),
 				new ComparableStack(com.hbm.items.ModItems.item_expensive, 4, EnumExpensiveType.STEEL_PLATING)));
@@ -1935,6 +1949,84 @@ public class ModRecipes {
 				new ComparableStack(com.hbm.items.ModItems.item_expensive, 3, EnumExpensiveType.STEEL_PLATING)));
 
 		MakeNTMGreatAgain.LOG.info("Added assembly recipe: industrial fermenter (normal / expensive)");
+	}
+
+	/** 工业酿造机（装配机，双模式）：正常 16铸造钢板+16加热线圈+16钢螺栓+8铝壳；昂贵 32铸造钢板+16加热线圈+16钢螺栓+16铝壳+3铆接固定钢板 */
+	public static void addIndustrialBrewerAssemblyRecipe() {
+		if(ModBlocks.machine_industrial_brewer == null) return;
+		if(hasGenericRecipe(AssemblyMachineRecipes.INSTANCE, "makentmgreatagain.industrialBrewer")) return;
+		RecipeRegistrar.add(AssemblyMachineRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.industrialBrewer")
+			.setup(300, 1_500)
+			.outputItems(new ItemStack(ModBlocks.machine_industrial_brewer))
+			.inputItems(
+				new OreDictStack(STEEL.plateCast(), 16),
+				new ComparableStack(com.hbm.items.ModItems.coil_tungsten, 16),
+				new OreDictStack(STEEL.bolt(), 16),
+				new OreDictStack(AL.shell(), 8))
+			.inputItemsEx(
+				new OreDictStack(STEEL.plateCast(), 32),
+				new ComparableStack(com.hbm.items.ModItems.coil_tungsten, 16),
+				new OreDictStack(STEEL.bolt(), 16),
+				new OreDictStack(AL.shell(), 16),
+				new ComparableStack(com.hbm.items.ModItems.item_expensive, 3, EnumExpensiveType.STEEL_PLATING)));
+
+		MakeNTMGreatAgain.LOG.info("Added assembly recipe: industrial brewer (normal / expensive)");
+	}
+
+	/**
+	 * 余热管道（5×5×5 全连接管道方块）装配机配方，双模式。
+	 *
+	 * <p>普通模式：32 钢板 + 32 铜板 + 16 钢螺栓；
+	 * 昂贵模式：32 钢板 + 32 铜板 + 32 钢螺栓 + 3 铆接固定钢板。</p>
+	 */
+	public static void addHotGasDuctAssemblyRecipe() {
+		if(ModBlocks.hot_gas_duct == null) return;
+		if(hasGenericRecipe(AssemblyMachineRecipes.INSTANCE, "makentmgreatagain.hotGasDuct")) return;
+
+		RecipeRegistrar.add(AssemblyMachineRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.hotGasDuct")
+			.setup(300, 1_000)
+			.outputItems(new ItemStack(ModBlocks.hot_gas_duct))
+			.inputItems( // 普通模式
+				new OreDictStack(STEEL.plate(), 32),
+				new OreDictStack(CU.plate(), 32),
+				new OreDictStack(STEEL.bolt(), 16))
+			.inputItemsEx( // 昂贵模式：覆盖上面的普通配方
+				new OreDictStack(STEEL.plate(), 32),
+				new OreDictStack(CU.plate(), 32),
+				new OreDictStack(STEEL.bolt(), 32),
+				new ComparableStack(com.hbm.items.ModItems.item_expensive, 3, EnumExpensiveType.STEEL_PLATING)));
+
+		MakeNTMGreatAgain.LOG.info("Added assembly recipe: hot gas duct (normal / expensive)");
+	}
+
+	/**
+	 * 余热锅炉（7×11×20 无 GUI 多方块）装配机配方，双模式。
+	 *
+	 * <p>普通模式：32 铜板 + 16 铜壳 + 16 钢螺栓 + 16 钢格栅 + 32 焊接钢板；
+	 * 昂贵模式：32 铜板 + 16 铜壳 + 32 钢螺栓 + 16 钢格栅 + 32 焊接钢板 + 4 重型框架。</p>
+	 */
+	public static void addHeatRecoverySteamGeneratorAssemblyRecipe() {
+		if(ModBlocks.heat_recovery_steam_generator == null) return;
+		if(hasGenericRecipe(AssemblyMachineRecipes.INSTANCE, "makentmgreatagain.heatRecoverySteamGenerator")) return;
+
+		RecipeRegistrar.add(AssemblyMachineRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.heatRecoverySteamGenerator")
+			.setup(600, 5_000)
+			.outputItems(new ItemStack(ModBlocks.heat_recovery_steam_generator))
+			.inputItems( // 普通模式
+				new OreDictStack(CU.plate(), 32),
+				new OreDictStack(CU.shell(), 16),
+				new OreDictStack(STEEL.bolt(), 16),
+				new ComparableStack(com.hbm.blocks.ModBlocks.steel_grate, 16),
+				new OreDictStack(STEEL.plateWelded(), 32))
+			.inputItemsEx( // 昂贵模式：覆盖上面的普通配方
+				new OreDictStack(CU.plate(), 32),
+				new OreDictStack(CU.shell(), 16),
+				new OreDictStack(STEEL.bolt(), 32),
+				new ComparableStack(com.hbm.blocks.ModBlocks.steel_grate, 16),
+				new OreDictStack(STEEL.plateWelded(), 32),
+				new ComparableStack(com.hbm.items.ModItems.item_expensive, 4, EnumExpensiveType.HEAVY_FRAME)));
+
+		MakeNTMGreatAgain.LOG.info("Added assembly recipe: heat recovery steam generator (normal / expensive)");
 	}
 
 	/** 化学工厂：石油/煤/褐煤焦炭 + 2000mb氢气 + 2000mb水 → 4000mb合成气（仅限这三种焦炭） */
@@ -2080,7 +2172,7 @@ public class ModRecipes {
 	/**
 	 * 混合催化分馏塔。
 	 *
-	 * <p>普通模式：8 焊接锝钢合金板 + 32 焊接高速钢板 + 64 钨螺栓 ×2 + 32 黏土催化剂；
+	 * <p>普通模式：8 焊接锝钢合金板 + 32 焊接高速钢板 + 64 钨螺栓 + 64 钢壳 + 64 钢脚手架；
 	 * 昂贵模式在此基础上再加 8 重型框架 + 3 防辐射镀层（铅镀层）。</p>
 	 */
 	public static void addHybridFractionTowerAssemblyRecipe() {
@@ -2093,14 +2185,14 @@ public class ModRecipes {
 				new OreDictStack(TCALLOY.plateWelded(), 8),
 				new OreDictStack(STEEL.plateWelded(), 32),
 				new OreDictStack(W.bolt(), 64),
-				new OreDictStack(W.bolt(), 64),
-				new ComparableStack(com.hbm.items.ModItems.catalyst_clay, 32))
+				new OreDictStack(STEEL.shell(), 64),
+				new ComparableStack(com.hbm.blocks.ModBlocks.steel_scaffold, 64))
 			.inputItemsEx( // 昂贵模式：覆盖上面的普通配方
 				new OreDictStack(TCALLOY.plateWelded(), 8),
 				new OreDictStack(STEEL.plateWelded(), 32),
 				new OreDictStack(W.bolt(), 64),
-				new OreDictStack(W.bolt(), 64),
-				new ComparableStack(com.hbm.items.ModItems.catalyst_clay, 32),
+				new OreDictStack(STEEL.shell(), 64),
+				new ComparableStack(com.hbm.blocks.ModBlocks.steel_scaffold, 64),
 				new ComparableStack(com.hbm.items.ModItems.item_expensive, 8, EnumExpensiveType.HEAVY_FRAME),
 				new ComparableStack(com.hbm.items.ModItems.item_expensive, 3, EnumExpensiveType.LEAD_PLATING)));
 
@@ -4386,6 +4478,9 @@ public class ModRecipes {
 		step("addFluidCoolerRecipe", ModRecipes::addFluidCoolerRecipe);
 		step("largeCentrifugeAssembly", ModRecipes::addLargeCentrifugeAssemblyRecipe);
 		step("industrialFermenterAssembly", ModRecipes::addIndustrialFermenterAssemblyRecipe);
+		step("industrialBrewerAssembly", ModRecipes::addIndustrialBrewerAssemblyRecipe);
+		step("hotGasDuctAssembly", ModRecipes::addHotGasDuctAssemblyRecipe);
+		step("heatRecoverySteamGeneratorAssembly", ModRecipes::addHeatRecoverySteamGeneratorAssemblyRecipe);
 		// 核装药核心（gadget_core 同型球）：装配机配方，同样必须在 postInit 兜底注册
 		step("nukeCores", ModNukeCores::addRecipes);
 		// 钍232→钍燃料棒除气机配方删除（用户要求），兜底通路同样执行
@@ -5628,7 +5723,7 @@ public class ModRecipes {
 			ParticleAcceleratorRecipes.recipes.add(new ParticleAcceleratorRecipe(
 				new ComparableStack(ModItems.powder_tc388),
 				new ComparableStack(com.hbm.items.ModItems.particle_empty),
-				80000,
+				75000,
 				new ItemStack(com.hbm.items.ModItems.particle_dark, 2),
 				null
 			));

@@ -15,10 +15,8 @@ import net.minecraftforge.client.IItemRenderer;
 /**
  * 小型电解机渲染器。
  *
- * <p>模型以 2×2 足迹中心为原点，而多方块核心在其中一个角上，
- * 所以除了旋转之外还要把模型平移 (-0.5, 0, +0.5) 个方块，让模型中心和足迹中心对齐。</p>
- *
- * <p>旋转表与换热器、环境地下泵一致：SOUTH=90°、EAST=180°、NORTH=270°、WEST=0°。</p>
+ * <p>模型以 3×3 足迹中心（核心方块中心）为原点，
+ * 旋转表与换热器、环境地下泵一致：SOUTH=90°、EAST=180°、NORTH=270°、WEST=0°。</p>
  */
 public class RenderElectrolyzerReborn extends TileEntitySpecialRenderer implements IItemRendererProvider {
 
@@ -36,9 +34,8 @@ public class RenderElectrolyzerReborn extends TileEntitySpecialRenderer implemen
 		case 4: GL11.glRotatef(0, 0F, 1F, 0F); break;
 		}
 
-		// 先旋转再平移，偏移量才会跟着机器朝向一起转
-		// 模型 +X = -dir、+Z = -rot，足迹中心相对核心格是 (-0.5 dir, -0.5 rot) = 模型 (+0.5, 0, -0.5)
-		GL11.glTranslated(0.5D, 0D, -0.5D);
+		// 绕自身中心旋转 180° 使玩家放置时正对模型正面（双储罐面）
+		GL11.glRotatef(180F, 0F, 1F, 0F);
 
 		renderCommon();
 
@@ -65,8 +62,8 @@ public class RenderElectrolyzerReborn extends TileEntitySpecialRenderer implemen
 	public IItemRenderer getRenderer() {
 		return new ItemRenderBase() {
 			public void renderInventory() {
-				GL11.glTranslated(0, -3.25, 0);
-				GL11.glScaled(3.5, 3.5, 3.5);
+				GL11.glTranslated(0, -3.5, 0);
+				GL11.glScaled(2.5, 2.5, 2.5);
 			}
 			public void renderCommon() {
 				RenderElectrolyzerReborn.this.renderCommon();

@@ -193,19 +193,31 @@ public final class AnvilAssemblyTemplates {
         return name.contains("stamp") || name.contains("mold");
     }
 
-    /** 超过 64 的输入拆成多个 64 的 AStack，让装配机用两个格子装 128 个。 */
+    /** 超过单格堆叠上限（如不可堆叠物品上限 1 或常规上限 64）的输入拆成多个 AStack，避免触发 GenericRecipe.checkStackLimit 异常。 */
     private static AStack[] expand(AStack[] inputs) {
         List<AStack> out = new ArrayList<AStack>();
         for(AStack input : inputs) {
+            int max = maxStackLimit(input);
             int left = input.stacksize;
             if(left <= 0) left = 1;
             while(left > 0) {
-                int part = Math.min(left, 64);
+                int part = Math.min(left, max);
                 out.add(input.copy(part));
                 left -= part;
             }
         }
         return out.toArray(new AStack[0]);
+    }
+
+    private static int maxStackLimit(AStack input) {
+        int max = 64;
+        if(input instanceof ComparableStack) {
+            ComparableStack comp = (ComparableStack) input;
+            if(comp.item != null) {
+                max = comp.item.getItemStackLimit(comp.toStack());
+            }
+        }
+        return max < 1 ? 1 : Math.min(max, 64);
     }
 
     /** 空模板 + 对应等级砧 → 该等级装配模板。任意砧都能敲（tier 0）。 */

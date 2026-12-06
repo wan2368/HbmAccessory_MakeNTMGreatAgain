@@ -37,6 +37,12 @@ public class ModFuelHandler implements IFuelHandler {
 
 		if(fuel.getItem() == ModItems.carbon_black_pure) return CARBON_BLACK_BURN_TIME;
 		if(fuel.getItem() == ModItems.solid_fuel_adv) return ADV_SOLID_FUEL_BURN_TIME;
+		if(com.makentmgreatagain.items.ItemIndustrialBottle.isFilled(fuel)) {
+			com.makentmgreatagain.brew.BrewData d = com.makentmgreatagain.brew.BrewData.fromStack(fuel);
+			if(d != null && d.abv >= 75.0F) {
+				return 2400 + Math.round((d.abv - 75.0F) * 160.0F);
+			}
+		}
 
 		return 0;
 	}

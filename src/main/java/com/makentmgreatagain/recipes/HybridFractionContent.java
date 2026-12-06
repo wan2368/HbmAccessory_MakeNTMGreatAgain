@@ -9,7 +9,7 @@ import com.hbm.items.ModItems;
 import net.minecraft.item.ItemStack;
 
 /**
- * 混合催化分馏塔的全部自定义配方（铂催化 30 条 + CMB 催化 3 条）。
+ * 混合催化分馏塔的全部自定义配方（铂催化 30 条 + CMB 催化 2 条）。
  *
  * <p>由 {@link HybridFractionRecipes#addRecipes()} 在 preInit 阶段调用一次。
  * 表结构（匹配、扣料、出料罐分配）在 {@link HybridFractionRecipes} 与
@@ -210,14 +210,14 @@ public final class HybridFractionContent {
 				f(Fluids.DIESEL, 600), f(Fluids.LPG, 250), f(Fluids.WATER, 150));
 	}
 
-	/* ============================ CMB · 奇特种（3 条） ============================ */
+	/* ============================ CMB · 奇特种（2 条） ============================ */
 
 	/**
 	 * CMB 催化剂是强放射性物品（{@code ItemRadioactiveConverter}，380 Rad/s），
 	 * 配方可以名正言顺地涉及放射性、野火、凝胶这类 HBM 独有的怪东西。
 	 *
 	 * <p>平衡红线：{@code STELLAR_FLUX} / {@code AMAT} / {@code ASCHRAB} 只消耗、不产出，
-	 * 也不能出现「A + B → C，C 又能变回 A」的循环增殖。剩下的一条也只出普通化工品。</p>
+	 * 也不能出现「A + B → C，C 又能变回 A」的循环增殖。剩下的两条也只出普通化工品。</p>
 	 */
 	private static void registerSchrabidic() {
 
@@ -226,6 +226,15 @@ public final class HybridFractionContent {
 		// M9 双凝胶共裂化，纯科幻。1000 进 800 出。
 		rec(CMB, f(Fluids.CRYOGEL, 500), f(Fluids.IONGEL, 500), null,
 				f(Fluids.PERFLUOROMETHYL_COLD, 400), f(Fluids.HELIUM4, 200), f(Fluids.WATER, 200));
+
+		// M10 水的辐射裂解。原版 RadiolysisRecipes 里「水 → 过氧化氢 + 氢」是辐射裂解室
+		// 唯一的独有配方（其余条目都是把整张裂化表原样复制过去），本机以前直接引用那张表兜底；
+		// 但它是按 100 mB 进料写死的，本机一个周期吃 1000 mB，NEI 里就会显示成
+		// 「1000 进、80 出」的串位。现在不再引用，按本机周期 1:1 放大 10 倍独立注册，
+		// 数值与原版严格一致（100 水 → 80 过氧化氢 + 20 氢）。
+		// 注意这条是单流体配方，另一路进料罐必须是空的。
+		rec(CMB, f(Fluids.WATER, 1000), null, null,
+				f(Fluids.PEROXIDE, 800), f(Fluids.HYDROGEN, 200));
 	}
 
 	/* ============================ 构造辅助 ============================ */

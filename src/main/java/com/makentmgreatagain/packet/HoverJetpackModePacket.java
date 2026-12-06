@@ -137,9 +137,10 @@ public class HoverJetpackModePacket {
 
 			if (!(player instanceof net.minecraft.entity.player.EntityPlayerMP)) return;
 
-			String msg = mode == ItemHoverJetPack.MODE_HOVER
-					? EnumChatFormatting.AQUA + "悬浮模式" + EnumChatFormatting.GRAY + "：空格上升 / Shift下降"
-					: EnumChatFormatting.GREEN + "矢量模式" + EnumChatFormatting.GRAY + "：沿视线方向机动";
+			net.minecraft.util.IChatComponent msg = new net.minecraft.util.ChatComponentTranslation(
+					mode == ItemHoverJetPack.MODE_HOVER
+							? "mnga.hover_jetpack.hud.hover"
+							: "mnga.hover_jetpack.hud.vector");
 
 			com.hbm.packet.PacketDispatcher.wrapper.sendTo(
 					new com.hbm.packet.toclient.PlayerInformPacket(msg, com.hbm.main.MainRegistry.proxy.ID_JETPACK, 2000),

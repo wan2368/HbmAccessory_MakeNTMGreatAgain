@@ -15,6 +15,8 @@ import com.makentmgreatagain.blocks.BlockMachineDrain;
 import com.makentmgreatagain.blocks.BlockAlloyShredder;
 import com.makentmgreatagain.blocks.BlockCoreFissure;
 import com.makentmgreatagain.blocks.BlockCoreLavaExtractor;
+import com.makentmgreatagain.blocks.BlockHeatRecoverySteamGenerator;
+import com.makentmgreatagain.blocks.BlockHotGasDuct;
 import com.makentmgreatagain.blocks.BlockIndustrialGasTurbine;
 import com.makentmgreatagain.blocks.BlockLargeThermalPowerStation;
 import com.makentmgreatagain.blocks.BlockStellarator;
@@ -56,6 +58,8 @@ import com.makentmgreatagain.tileentity.TileEntityMachineDrain;
 import com.makentmgreatagain.tileentity.TileEntityArcHeater;
 import com.makentmgreatagain.tileentity.TileEntityWirelessStation;
 import com.makentmgreatagain.tileentity.TileEntityCoreLavaExtractor;
+import com.makentmgreatagain.tileentity.TileEntityHeatRecoverySteamGenerator;
+import com.makentmgreatagain.tileentity.TileEntityHotGasDuct;
 import com.makentmgreatagain.tileentity.TileEntityIndustrialGasTurbine;
 import com.makentmgreatagain.tileentity.TileEntityLargeThermalPowerStation;
 import com.makentmgreatagain.tileentity.TileEntityLargeThermalPowerStationPort;
@@ -170,6 +174,8 @@ public class ModBlocks {
 	public static Block core_lava_extractor;
 	/** 工业燃气轮机（4×13×4 外观多方块，左右各 4 个通用接口：电力输出 + 流体收发） */
 	public static Block industrial_gas_turbine;
+	public static Block heat_recovery_steam_generator;
+	public static Block hot_gas_duct;
 	/** 大型火力发电站（6×4×5 外观多方块，暂无交互） */
 	public static Block large_thermal_power_station;
 	/** 仿星器（31×29×9 外观多方块，上下各 5 个接口，暂无功能逻辑） */
@@ -246,6 +252,10 @@ public class ModBlocks {
 	public static Block machine_tachyon_transition_system;
 	/** 工业发酵器（5×3×4 多方块机器，6 个齐平地面接口） */
 	public static Block machine_industrial_fermenter;
+	/** 工业酿造机（旧版催化重整模型与结构，支持多路线自由特调、伽马辐照速陈与自定义酒标） */
+	public static Block machine_industrial_brewer;
+	/** 桌面 3D 展示酒瓶方块（由工业酒瓶 Shift+右键顶面放置） */
+	public static Block display_bottle;
 
 	public static void init() {
 		block_advanced_alloy = new BlockAdvancedAlloy()
@@ -730,6 +740,30 @@ public class ModBlocks {
 		GameRegistry.registerBlock(industrial_gas_turbine, com.hbm.items.block.ItemBlockBase.class, "industrial_gas_turbine");
 		GameRegistry.registerTileEntity(TileEntityIndustrialGasTurbine.class, "makentmgreatagain.industrial_gas_turbine");
 
+		// 余热锅炉（HRSG）：7×11×20 无 GUI 多方块，底部两侧进水、上方两端出热蒸汽、前端 5×5 对接燃气轮机或 5×5 排气管道
+		heat_recovery_steam_generator = ((Block) new BlockHeatRecoverySteamGenerator())
+			.setBlockName("heat_recovery_steam_generator")
+			.setBlockTextureName("minecraft:iron_block")
+			.setHardness(5.0F)
+			.setResistance(20.0F)
+			.setCreativeTab(ModCreativeTabs.TAB_MACHINES);
+		heat_recovery_steam_generator.setHarvestLevel("pickaxe", 2);
+
+		GameRegistry.registerBlock(heat_recovery_steam_generator, com.hbm.items.block.ItemBlockBase.class, "heat_recovery_steam_generator");
+		GameRegistry.registerTileEntity(TileEntityHeatRecoverySteamGenerator.class, "makentmgreatagain.heat_recovery_steam_generator");
+
+		// 5×5×5 全连接余热管道（自动切换 11 种连接形态，支持右键吸附对齐）
+		hot_gas_duct = ((Block) new BlockHotGasDuct())
+			.setBlockName("hot_gas_duct")
+			.setBlockTextureName("minecraft:iron_block")
+			.setHardness(5.0F)
+			.setResistance(20.0F)
+			.setCreativeTab(ModCreativeTabs.TAB_MACHINES);
+		hot_gas_duct.setHarvestLevel("pickaxe", 2);
+
+		GameRegistry.registerBlock(hot_gas_duct, com.makentmgreatagain.items.ItemBlockHotGasDuct.class, "hot_gas_duct");
+		GameRegistry.registerTileEntity(TileEntityHotGasDuct.class, "makentmgreatagain.hot_gas_duct");
+
 		// 大型火力发电站（6×4×5 外观多方块，燃料热值发电+压缩空气/液氧助推+细烟灰产出）
 		large_thermal_power_station = ((Block) new BlockLargeThermalPowerStation())
 			.setBlockName("large_thermal_power_station")
@@ -914,6 +948,22 @@ public class ModBlocks {
 		machine_industrial_fermenter.setHarvestLevel("pickaxe", 2);
 		GameRegistry.registerBlock(machine_industrial_fermenter, ItemBlockBase.class, "machine_industrial_fermenter");
 		GameRegistry.registerTileEntity(com.makentmgreatagain.tileentity.TileEntityIndustrialFermenter.class, "makentmgreatagain.industrial_fermenter");
+
+		// 工业酿造机（沿用旧版催化重整模型与三段多方块结构，支持自由酿造/辐照速陈与 GUI）
+		machine_industrial_brewer = new com.makentmgreatagain.blocks.BlockIndustrialBrewer()
+			.setBlockName("machine_industrial_brewer")
+			.setBlockTextureName(RefStrings.MODID + ":block_steel")
+			.setCreativeTab(ModCreativeTabs.TAB_MACHINES);
+		machine_industrial_brewer.setHarvestLevel("pickaxe", 2);
+		GameRegistry.registerBlock(machine_industrial_brewer, ItemBlockBase.class, "machine_industrial_brewer");
+		GameRegistry.registerTileEntity(com.makentmgreatagain.tileentity.TileEntityIndustrialBrewer.class, "makentmgreatagain.industrial_brewer");
+
+		// 桌面 3D 展示酒瓶（纯放置态方块，不进创造栏；破坏粒子沿用原版玻璃贴图避免紫黑块）
+		display_bottle = new com.makentmgreatagain.blocks.BlockDisplayBottle()
+			.setBlockName("display_bottle")
+			.setBlockTextureName("glass");
+		GameRegistry.registerBlock(display_bottle, "display_bottle");
+		GameRegistry.registerTileEntity(com.makentmgreatagain.tileentity.TileEntityDisplayBottle.class, "makentmgreatagain.display_bottle");
 
 		// 投送中继节点（普通 32 格 + 高级 128 格，共用 TileEntityDeliveryRelay）
 		delivery_relay = new com.makentmgreatagain.blocks.BlockDeliveryRelay(false)

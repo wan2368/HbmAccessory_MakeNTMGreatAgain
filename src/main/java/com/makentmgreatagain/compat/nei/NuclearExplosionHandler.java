@@ -30,15 +30,14 @@ public class NuclearExplosionHandler extends TemplateRecipeHandler {
 
 	public static final String KEY = "makentmgreatagain.nuclear_explosion";
 
-	private static final int INPUT_X = 30;
-	private static final int OUTPUT_X = 96;
-	private static final int SLOT_Y = 16;
-	/** 机器图标放在中间箭头下面 */
-	private static final int MACHINE_X = 64;
-	private static final int MACHINE_Y = 37;
-	/** 短箭头，和图里两支槽位同高 */
-	private static final int ARROW_X = 63;
-	private static final int ARROW_Y = 15;
+	private static final int INPUT_X = 48;
+	private static final int OUTPUT_X = 102;
+	private static final int SLOT_Y = 24;
+	/** 居中圆角竖框（上箭头 + 下机器），与其余多方块机器 NEI 页统一 */
+	private static final int MACHINE_X = 75;
+	private static final int MACHINE_Y = 31;
+	private static final int FRAME_X = 74;
+	private static final int FRAME_Y = 14;
 
 	/** 一页 = 一条增殖配方 */
 	public class BreedRecipe extends CachedRecipe {
@@ -147,9 +146,8 @@ public class NuclearExplosionHandler extends TemplateRecipeHandler {
 
 		drawSlot(INPUT_X, SLOT_Y);
 		drawSlot(OUTPUT_X, SLOT_Y);
-		drawSlot(MACHINE_X, MACHINE_Y);
-		// 短箭头（gui_nei.png 里 18×18 的那支），正好在两支槽位中间
-		drawTexturedModalRect(ARROW_X, ARROW_Y, 23, 87, 18, 18);
+		// 居中圆角竖框（上箭头 + 下机器，gui_nei.png 59,87 18×36）
+		drawTexturedModalRect(FRAME_X, FRAME_Y, 59, 87, 18, 36);
 	}
 
 	private static void drawSlot(int x, int y) {

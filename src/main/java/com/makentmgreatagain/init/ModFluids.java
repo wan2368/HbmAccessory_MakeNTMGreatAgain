@@ -1102,6 +1102,50 @@ public final class ModFluids {
             .ventRadiation(2.0F)
             .canister(0x1FD2B8);
 
+    // ==================== 酿造产线专属前置与副产流体 ====================
+
+    /** 麦芽汁：谷物经工业发酵器糖化得到的琥珀色原汁，精酿啤酒与单麦威士忌的顶级基底。 */
+    public static final FluidDef MALT_WORT = def("MALT_WORT", 2088, 0xD99636, "malt_wort")
+            .liquid()
+            .temp(35)
+            .trait(new FT_Delicious())
+            .canister(0xD99636)
+            .tankTexture("tank_MALT_WORT");
+
+    /** 果酒原醪：鲜果在工业发酵器初酵得到的宝石红醪液，适合低温精酿与橡木深陈。 */
+    public static final FluidDef FRUIT_MUST = def("FRUIT_MUST", 2089, 0xB83252, "fruit_must")
+            .liquid()
+            .temp(25)
+            .trait(new FT_Delicious())
+            .canister(0xB83252)
+            .tankTexture("tank_FRUIT_MUST");
+
+    /** 核子糖浆：焦糖与核子可乐精华浓缩液，核子特调与量子香槟的核心基底。 */
+    public static final FluidDef NUKA_SYRUP = def("NUKA_SYRUP", 2090, 0x9C2F1C, "nuka_syrup")
+            .liquid()
+            .temp(30)
+            .trait(new FT_Delicious())
+            .canister(0x9C2F1C)
+            .tankTexture("tank_NUKA_SYRUP");
+
+    /** 异星发酵液：X晶体与地狱疣/经验液共酵得到的幽紫灵液，顶级奇观特调基底。 */
+    public static final FluidDef XEN_NECTAR = def("XEN_NECTAR", 2091, 0x664CE8, "xen_nectar")
+            .liquid()
+            .temp(40)
+            .hazard(1, 0, 1, EnumSymbol.RADIATION)
+            .trait(new FT_Delicious())
+            .canister(0x664CE8)
+            .tankTexture("tank_XEN_NECTAR");
+
+    /** 杂醇油：高温精馏与药理萃取产生的重馏分醇油，可燃可发电（可直供燃气轮机/柴油机）。 */
+    public static final FluidDef FUSEL_OIL = def("FUSEL_OIL", 2092, 0xC4A44E, "fusel_oil")
+            .liquid()
+            .temp(45)
+            .hazard(1, 3, 0, EnumSymbol.NONE)
+            .fuel(240_000L, FuelGrade.MEDIUM, 1.8D)
+            .canister(0xC4A44E)
+            .tankTexture("tank_FUSEL_OIL");
+
     /**
      * 最简示例（复制这一行改参数即可）：
      * 一种可燃烧的燃料，每桶 120,000 热量，燃烧值 300,000，MEDIUM 级。

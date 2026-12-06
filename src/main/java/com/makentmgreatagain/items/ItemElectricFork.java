@@ -239,10 +239,10 @@ public class ItemElectricFork extends ItemSwordAbilityPower {
 	public void addInformation(ItemStack stack, EntityPlayer player, List list, boolean ext) {
 
 		//list.add(BobMathUtil.getShortNumber(getCharge(stack)) + " / " + BobMathUtil.getShortNumber(maxPower) + " HE");
-		list.add("对水方块右键电鱼，冷却 20 秒");
+		list.add(net.minecraft.util.StatCollector.translateToLocal("mnga.electric_fork.tip.fish"));
 
 		int cd = getFishCooldown(stack, player.worldObj);
-		if (cd > 0) list.add("  §e电鱼冷却剩余 " + (cd / 20) + " 秒");
+		if (cd > 0) list.add(net.minecraft.util.StatCollector.translateToLocalFormatted("mnga.electric_fork.tip.cooldown", cd / 20));
 
 		super.addInformation(stack, player, list, ext);
 	}

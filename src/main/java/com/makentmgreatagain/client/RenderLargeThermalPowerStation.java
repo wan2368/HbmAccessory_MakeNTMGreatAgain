@@ -13,10 +13,10 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraftforge.client.IItemRenderer;
 
 /**
- * 大型火力发电站渲染器（6×4×5）。
+ * 大型火力发电站渲染器（7×9×5 主体 + 14 格总高烟囱）。
  *
  * <p>模型 Y 轴向上、1 单位 = 1 格，原点在核心格底面中心：
- * 长度沿 Z（±3）、宽度沿 X（[-1.5, 2.5]）、高度 0~5。</p>
+ * 宽度沿 X（±3.5）、长度沿 Z（±4.5）、主厂房高 5 格、主烟囱高至 14 格。</p>
  *
  * <p>旋转表沿用本体机器：南 0° / 北 180° / 东 90° / 西 270°。</p>
  */
@@ -43,8 +43,10 @@ public class RenderLargeThermalPowerStation extends TileEntitySpecialRenderer im
 	}
 
 	private void renderModel() {
+		GL11.glShadeModel(GL11.GL_SMOOTH);
 		bindTexture(AddonModels.large_thermal_power_station_tex);
 		AddonModels.largeThermalPowerStationModel().renderAll();
+		GL11.glShadeModel(GL11.GL_FLAT);
 	}
 
 	@Override
@@ -57,14 +59,12 @@ public class RenderLargeThermalPowerStation extends TileEntitySpecialRenderer im
 		return new ItemRenderBase() {
 			@Override
 			public void renderInventory() {
-				// 4 格宽相对核心偏了半格，先挪回槽位中心
-				GL11.glTranslated(-0.5, 0, 0);
-				GL11.glScaled(1.6, 1.6, 1.6);
+				GL11.glTranslated(0.4, -3.2, 0);
+				GL11.glScaled(0.84, 0.84, 0.84);
 			}
 			@Override
 			public void renderNonInv() {
-				GL11.glTranslated(-0.5, 0, 0);
-				GL11.glScaled(0.4, 0.4, 0.4);
+				GL11.glScaled(0.28, 0.28, 0.28);
 			}
 			@Override
 			public void renderCommon() {

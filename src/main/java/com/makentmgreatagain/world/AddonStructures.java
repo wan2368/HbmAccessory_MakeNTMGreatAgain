@@ -688,15 +688,21 @@ public final class AddonStructures {
         int cx = pos.coords.chunkXPos;
         int cz = pos.coords.chunkZPos;
 
-        // 群系过滤：默认全放开（小虫巢本身不筛群系），只在玩家主动收窄时生效。
+        // 群系过滤：默认禁止海洋/河流/海滩等水域群系（且检查区块四角防止海岸边悬空伸入水面）。
         boolean needBiome = !ModConfig.structureAlienHiveAllowOcean
                 || ModConfig.structureAlienHiveMaxHeightVariation < 2.0F;
         if(needBiome) {
-            BiomeGenBase biome = world.getBiomeGenForCoords(cx * 16 + 8, cz * 16 + 8);
+            int centerWx = cx * 16 + 8;
+            int centerWz = cz * 16 + 8;
+            BiomeGenBase biome = world.getBiomeGenForCoords(centerWx, centerWz);
             if(biome == null) return false;
             if(!ModConfig.structureAlienHiveAllowOcean) {
-                if(BiomeDictionary.isBiomeOfType(biome, Type.WATER)) return false;
-                if(BiomeDictionary.isBiomeOfType(biome, Type.OCEAN)) return false;
+                if(isWaterBiome(biome)) return false;
+                // 大型异虫巢约 31×31 格，抽查周围 12 格四角，避免贴着海岸线半截悬在水面上
+                if(isWaterBiome(world.getBiomeGenForCoords(centerWx - 12, centerWz - 12))) return false;
+                if(isWaterBiome(world.getBiomeGenForCoords(centerWx + 12, centerWz - 12))) return false;
+                if(isWaterBiome(world.getBiomeGenForCoords(centerWx - 12, centerWz + 12))) return false;
+                if(isWaterBiome(world.getBiomeGenForCoords(centerWx + 12, centerWz + 12))) return false;
             }
             if(biome.heightVariation > ModConfig.structureAlienHiveMaxHeightVariation) return false;
         }
@@ -943,10 +949,9 @@ public final class AddonStructures {
                     if(te == null) continue;
 
                     if(isLootContainer(block) && te instanceof IInventory) {
-                        if(ModConfig.structureLootRandomize) {
-                            randomizeContainer((IInventory) te, rand);
-                            containers++;
-                        }
+                        populateLootContainer((IInventory) te, StructureLootTables.Pool.GEOCENTRIC_LAB,
+                                rand, ModConfig.structureLootRandomize);
+                        containers++;
                     } else {
                         applyMachineContent(world, rand, x, y, z, te);
                     }
@@ -1013,64 +1018,63 @@ public final class AddonStructures {
      * ================================================================================== */
 
     /**
-     * 把容器里「导出时摆好的内容」当成模板，重新掷一遍：
+     * 跨版本防串位战利品填充（方案 A）：
      *
      * <ol>
-     *   <li>逐格判定：按 {@link #rarityOf(ItemStack)} 的稀有度和这一格原有的数量，
-     *       决定这件物品留不留下（各档保留率来自配置 {@code structureLootKeep*}）；</li>
-     *   <li>留下的随机一个新数量（{@code structureLootCountMinPercent} ~ 原数量）；</li>
-     *   <li>整箱清空，按 {@code structureLootScatter} 决定「随机塞进空格」还是「从第 0 格顺序摆」。</li>
+     *   <li>先扫描容器，抢救所有剧情成书（{@link Items#written_book}，纯原版物品不会串位），
+     *       同时统计原模板里非成书物品的堆数；</li>
+     *   <li>若容器原本为空（装饰箱）或仅含剧情成书（如日落六号中微子眼镜保险箱），直接原样保留返回；</li>
+     *   <li>否则彻底清空整箱（清除 .nbt 里可能因航天版枚举/流体/刷怪蛋 ID 偏移而串位的旧物品），
+     *       从 {@link StructureLootTables} 运行时安全战利品池重新抽取并放回成书与新战利品；</li>
+     *   <li>即使玩家关闭了随机化配置，也会以稳定满额模式从运行时表填充，绝不遗留串位物品。</li>
      * </ol>
-     *
-     * <p>用 {@code ItemStack.copy()} 迁移，物品自带的 NBT（枪的弹药、护甲的充能、
-     * 电池的电量、成书的正文）全部跟着走。</p>
-     *
-     * <p>整个方法的入口还有一道 {@code ModConfig.structureLootRandomize} 开关，
-     * 关掉时根本不进这里，箱子保持结构 NBT 里的原样。</p>
      */
-    private static void randomizeContainer(IInventory inv, Random rand) {
+    private static void populateLootContainer(IInventory inv, StructureLootTables.Pool pool,
+                                              Random rand, boolean randomize) {
 
         int size = inv.getSizeInventory();
         if(size <= 0) return;
 
-        List<ItemStack> kept = new ArrayList<ItemStack>();
+        List<ItemStack> books = new ArrayList<ItemStack>();
+        int nonBookStacks = 0;
 
         for(int i = 0; i < size; i++) {
             ItemStack stack = inv.getStackInSlot(i);
             if(stack == null || stack.stackSize <= 0) continue;
 
-            // 成书带正文 NBT，属于剧情物品：原样留下，不掷骰、不改数量
             if(stack.getItem() == Items.written_book) {
-                kept.add(stack.copy());
-                continue;
+                books.add(stack.copy());
+            } else {
+                nonBookStacks++;
             }
-
-            Rarity rarity = rarityOf(stack);
-            if(rand.nextFloat() * 100F >= rarity.keepChance(stack.stackSize)) continue;
-
-            ItemStack copy = stack.copy();
-            if(copy.getMaxStackSize() > 1) {
-                copy.stackSize = rerollCount(stack.stackSize, rand);
-            }
-            kept.add(copy);
         }
 
+        // 空装饰容器或纯剧情书容器（不含任何可串位物品）：原样保留，不额外塞战利品
+        if(nonBookStacks == 0) return;
+
+        // 彻底清空整箱，清除所有 .nbt 里的旧物品，杜绝跨版本 meta/流体/刷怪蛋串位
         for(int i = 0; i < size; i++) {
             inv.setInventorySlotContents(i, null);
         }
 
+        int availableSlots = Math.max(0, size - books.size());
+        List<ItemStack> rolled = StructureLootTables.rollLoot(pool, rand, randomize, availableSlots, nonBookStacks);
+
+        List<ItemStack> finalStacks = new ArrayList<ItemStack>(books.size() + rolled.size());
+        finalStacks.addAll(books);
+        finalStacks.addAll(rolled);
+
         if(ModConfig.structureLootScatter) {
-            // 打乱顺序再放，配合「随机挑空格」，位置分布才真的是散的
-            Collections.shuffle(kept, rand);
-            for(ItemStack stack : kept) {
+            Collections.shuffle(finalStacks, rand);
+            for(ItemStack stack : finalStacks) {
                 placeScattered(inv, stack, rand);
             }
         } else {
-            // 不打散：从第 0 格起顺序摆放，位置与模板一致，只有「留不留 / 几个」是随机的
-            for(ItemStack stack : kept) {
+            for(ItemStack stack : finalStacks) {
                 placeInOrder(inv, stack);
             }
         }
+        inv.markDirty();
     }
 
     /**
@@ -1353,6 +1357,8 @@ public final class AddonStructures {
 
         /** 是否已经定过高。只用于避免重复 offset（读档后为 false，但 Component 自己的标记会兜底）。 */
         private boolean heightPinned;
+        /** 若实际地表检测到水面/液面（含内陆湖泊、河流、冰面），则放弃整座虫巢生成。 */
+        private boolean abortedOnWater;
 
         /** 反序列化用（{@code MapGenStructureIO} 会反射 new 无参构造）。 */
         public HiveStart() {
@@ -1360,6 +1366,18 @@ public final class AddonStructures {
 
         public HiveStart(World world, Random rand, SpawnCondition spawn, int chunkX, int chunkZ) {
             super(world, rand, spawn, chunkX, chunkZ);
+        }
+
+        @Override
+        public void func_143022_a(NBTTagCompound nbt) {
+            super.func_143022_a(nbt);
+            nbt.setBoolean("mngaHiveAborted", abortedOnWater);
+        }
+
+        @Override
+        public void func_143017_b(NBTTagCompound nbt) {
+            super.func_143017_b(nbt);
+            abortedOnWater = nbt.getBoolean("mngaHiveAborted");
         }
 
         @Override
@@ -1371,6 +1389,8 @@ public final class AddonStructures {
                 heightPinned = true;
                 pinHeightToSurface(world);
             }
+
+            if(abortedOnWater) return;
 
             super.generateStructure(world, rand, box);
 
@@ -1437,9 +1457,9 @@ public final class AddonStructures {
                 }
             }
 
-            // ── 2) 箱子战利品随机化（和地心实验室同一套） ────────────────────────
-            if(ModConfig.structureAlienHiveLootRandomize && ModConfig.structureLootRandomize) {
-
+            // ── 2) 箱子战利品运行时重填（彻底杜绝跨版本串位） ──────────────────────
+            {
+                boolean doRand = ModConfig.structureAlienHiveLootRandomize && ModConfig.structureLootRandomize;
                 int minX = Math.max(box.minX, bb.minX);
                 int maxX = Math.min(box.maxX, bb.maxX);
                 int minZ = Math.max(box.minZ, bb.minZ);
@@ -1453,7 +1473,7 @@ public final class AddonStructures {
 
                                 TileEntity te = world.getTileEntity(x, y, z);
                                 if(te instanceof IInventory) {
-                                    randomizeContainer((IInventory) te, rand);
+                                    populateLootContainer((IInventory) te, StructureLootTables.Pool.ALIEN_HIVE, rand, doRand);
                                     looted++;
                                 }
                             }
@@ -1504,6 +1524,32 @@ public final class AddonStructures {
             int centerX = (bb.minX + bb.maxX) / 2;
             int centerZ = (bb.minZ + bb.maxZ) / 2;
             int surface = world.getTopSolidOrLiquidBlock(centerX, centerZ);
+
+            // 实际地表方块检测：即使是非海洋群系里的内陆湖、河道或冰面，只要中心或已加载采样点为水面/液面就跳过生成
+            if(!ModConfig.structureAlienHiveAllowOcean) {
+                if(isSurfaceLiquidOrIce(world, centerX, centerZ, surface)) {
+                    abortedOnWater = true;
+                    hiveDebug("虫巢中心落在水面/液面 (x=" + centerX + ", y=" + surface + ", z=" + centerZ + ")，已跳过生成");
+                    return;
+                }
+                int rx = Math.max(4, (bb.maxX - bb.minX) / 3);
+                int rz = Math.max(4, (bb.maxZ - bb.minZ) / 3);
+                int[][] samples = new int[][] {
+                        { centerX - rx, centerZ }, { centerX + rx, centerZ },
+                        { centerX, centerZ - rz }, { centerX, centerZ + rz }
+                };
+                for(int[] sp : samples) {
+                    if(world.getChunkProvider().chunkExists(sp[0] >> 4, sp[1] >> 4)) {
+                        int sy = world.getTopSolidOrLiquidBlock(sp[0], sp[1]);
+                        if(isSurfaceLiquidOrIce(world, sp[0], sp[1], sy)) {
+                            abortedOnWater = true;
+                            hiveDebug("虫巢边缘采样落在水面/液面 (x=" + sp[0] + ", y=" + sy + ", z=" + sp[1] + ")，已跳过生成");
+                            return;
+                        }
+                    }
+                }
+            }
+
             int sizeY = bb.maxY - bb.minY + 1;
 
             // 中心对齐地表，再叠配置偏移（默认 0 = 和小虫巢一样半露出地面）
@@ -1517,6 +1563,18 @@ public final class AddonStructures {
             hiveDebug("虫巢已生成: 中心 x=" + centerX + ", z=" + centerZ
                     + "，地表 y=" + surface + "，底座 y=" + targetY
                     + "（高 " + sizeY + " 格）");
+        }
+
+        private static boolean isSurfaceLiquidOrIce(World world, int x, int z, int topY) {
+            if(topY <= 1) return true;
+            Block at = world.getBlock(x, topY, z);
+            Block below = world.getBlock(x, topY - 1, z);
+            return isLiquidOrIce(at) || isLiquidOrIce(below);
+        }
+
+        private static boolean isLiquidOrIce(Block b) {
+            if(b == null) return false;
+            return b.getMaterial().isLiquid() || b == Blocks.ice || b == Blocks.packed_ice;
         }
     }
 
@@ -1692,15 +1750,16 @@ public final class AddonStructures {
             // 这里把包围盒内「NBT 未记录」的格子主动清成空气，恢复原建筑的空腔。
             carveInterior(world, bb, minX, maxX, minZ, maxZ);
 
-            // ── 2) 箱子战利品随机化（和前两个遗迹同一套） ────────────────────────────
-            if(ModConfig.structureSunsetSixLootRandomize && ModConfig.structureLootRandomize) {
+            // ── 2) 箱子战利品运行时重填（纯剧情书保险箱原样保留，确保中微子眼镜有空位） ──
+            {
+                boolean doRand = ModConfig.structureSunsetSixLootRandomize && ModConfig.structureLootRandomize;
                 for(int x = minX; x <= maxX; x++) {
                     for(int z = minZ; z <= maxZ; z++) {
                         for(int y = bb.minY; y <= bb.maxY; y++) {
                             if(!isLootContainer(world.getBlock(x, y, z))) continue;
                             TileEntity te = world.getTileEntity(x, y, z);
                             if(te instanceof IInventory) {
-                                randomizeContainer((IInventory) te, rand);
+                                populateLootContainer((IInventory) te, StructureLootTables.Pool.SUNSET_SIX, rand, doRand);
                             }
                         }
                     }
@@ -2325,10 +2384,20 @@ public final class AddonStructures {
 
     private static boolean isWaterBiome(BiomeGenBase biome) {
         if(biome == null) return true;
-        return BiomeDictionary.isBiomeOfType(biome, Type.OCEAN)
+        if(BiomeDictionary.isBiomeOfType(biome, Type.OCEAN)
                 || BiomeDictionary.isBiomeOfType(biome, Type.RIVER)
                 || BiomeDictionary.isBiomeOfType(biome, Type.WATER)
-                || BiomeDictionary.isBiomeOfType(biome, Type.BEACH);
+                || BiomeDictionary.isBiomeOfType(biome, Type.BEACH)) {
+            return true;
+        }
+        int id = biome.biomeID;
+        return id == BiomeGenBase.ocean.biomeID
+                || id == BiomeGenBase.deepOcean.biomeID
+                || id == BiomeGenBase.river.biomeID
+                || id == BiomeGenBase.frozenOcean.biomeID
+                || id == BiomeGenBase.frozenRiver.biomeID
+                || id == BiomeGenBase.beach.biomeID
+                || id == BiomeGenBase.coldBeach.biomeID;
     }
 
     private static boolean isMesaBiome(BiomeGenBase biome) {
@@ -2874,11 +2943,11 @@ public final class AddonStructures {
         return result;
     }
 
-    /** 通用后处理：内腔挖空 + 可选专属方块变体 + 箱子战利品随机化（成书原样保留）+ 可选后置填充守护。 */
+    /** 通用后处理：内腔挖空 + 可选专属方块变体 + 箱子战利品运行时重填（成书原样保留）+ 可选后置填充守护。 */
     private static void postProcessOverworldStructure(
             NBTStructure.Start start, World world, Random rand, StructureBoundingBox box,
             String nbtPath, boolean applyPowerPlantVariants, boolean randomizeLoot,
-            boolean clearAllUnoccupied, boolean registerGuard) {
+            boolean clearAllUnoccupied, boolean registerGuard, StructureLootTables.Pool lootPool) {
         List<?> comps = start.getComponents();
         if(comps.isEmpty() || !(comps.get(0) instanceof StructureComponent)) return;
         StructureComponent component = (StructureComponent) comps.get(0);
@@ -2952,15 +3021,16 @@ public final class AddonStructures {
             }
         }
 
-        // 3) 有物品 NBT 的战利品容器按附属规则随机化（成书在 randomizeContainer 内原样保留）
-        if(randomizeLoot && ModConfig.structureLootRandomize) {
+        // 3) 有物品 NBT 的战利品容器使用运行时战利品池重填（成书原样保留，彻底防跨版本串位）
+        if(lootPool != null) {
+            boolean doRand = randomizeLoot && ModConfig.structureLootRandomize;
             for(int x = minX; x <= maxX; x++) {
                 for(int z = minZ; z <= maxZ; z++) {
                     for(int y = Math.max(1, bb.minY); y <= Math.min(255, bb.maxY); y++) {
                         if(!isLootContainer(world.getBlock(x, y, z))) continue;
                         TileEntity te = world.getTileEntity(x, y, z);
                         if(te instanceof IInventory) {
-                            randomizeContainer((IInventory) te, rand);
+                            populateLootContainer((IInventory) te, lootPool, rand, doRand);
                         }
                     }
                 }
@@ -2994,7 +3064,8 @@ public final class AddonStructures {
                 }
             }
             super.generateStructure(world, rand, box);
-            postProcessOverworldStructure(this, world, rand, box, PYRAMID_NBT, false, true, false, false);
+            postProcessOverworldStructure(this, world, rand, box, PYRAMID_NBT, false, true, false, false,
+                    StructureLootTables.Pool.PYRAMID_NUCLEAR);
         }
     }
 
@@ -3066,7 +3137,8 @@ public final class AddonStructures {
 
         private void generateSlice(World world, Random rand, StructureBoundingBox box) {
             super.generateStructure(world, rand, box);
-            postProcessOverworldStructure(this, world, rand, box, UNDERGROUND_NBT, false, true, false, true);
+            postProcessOverworldStructure(this, world, rand, box, UNDERGROUND_NBT, false, true, false, true,
+                    StructureLootTables.Pool.UNDERGROUND_NUCLE);
         }
 
         @Override
@@ -3299,7 +3371,8 @@ public final class AddonStructures {
 
         private void generateSlice(World world, Random rand, StructureBoundingBox box) {
             super.generateStructure(world, rand, box);
-            postProcessOverworldStructure(this, world, rand, box, POWER_PLANT_NBT, true, true, true, true);
+            postProcessOverworldStructure(this, world, rand, box, POWER_PLANT_NBT, true, true, true, true,
+                    StructureLootTables.Pool.LARGE_POWER_PLANT);
             fixCrossVersionFluids(world, box);
             fillFoundation(world, box);
         }

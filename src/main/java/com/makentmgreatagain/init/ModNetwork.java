@@ -66,6 +66,12 @@ public class ModNetwork {
 				com.makentmgreatagain.packet.LargeThermalPowerStationControlPacket.class,
 				8,
 				Side.SERVER);
+		// 工业酿造机：路线/控温/陈酿/自定义酒标/启停控制（C→S）
+		NETWORK.registerMessage(
+				com.makentmgreatagain.packet.BrewerControlPacket.Handler.class,
+				com.makentmgreatagain.packet.BrewerControlPacket.class,
+				9,
+				Side.SERVER);
 		// 成就走 Minecraft 原生的 S37PacketStatistics，不再需要自定义包
 	}
 }

@@ -160,6 +160,7 @@ public class CommonProxy {
         // 否则 metaOrder 里没有它们的自定义流体，槽位识别码会把那些流体判成无效。
         com.makentmgreatagain.recipes.FluidCoolerRecipes.init();
         com.makentmgreatagain.recipes.IndustrialFermenterRecipes.init();
+        com.makentmgreatagain.brew.BrewRegistry.init();
         // ===== 电锅炉配方表 =====
         // 扫描 HBM + 附属全部「可加热流体」（FT_Heatable 首步），电锅炉从原版
         // 只有 石油/裂化石油 两条扩展为全部可加热流体。时机同流体冷却机配对表。
@@ -229,5 +230,47 @@ public class CommonProxy {
      */
     public boolean isAchievementUnlockedClient(net.minecraft.stats.Achievement ach) {
         return true;
+    }
+
+    /**
+     * 大型火力发电站烟囱烟雾粒子：仅客户端生成渲染，专用服务端空实现。
+     */
+    public void spawnThermalSmoke(World world, double x, double y, double z) {
+    }
+
+    /**
+     * 工业燃气轮机出风口/进气口空气粒子：仅客户端生成渲染，专用服务端空实现。
+     */
+    public void spawnGasTurbineExhaust(World world, double x, double y, double z,
+            double mX, double mY, double mZ, float scale, float heatRatio, float maxAlpha, int maxAge, boolean spark, boolean intake) {
+    }
+
+    /**
+     * 对本地客户端玩家施加平滑的热气流推力（避免服务端累加玩家动量或覆盖 W 键输入）。
+     */
+    public void applyGasTurbineExhaustToLocalPlayer(World world, double nx, double ny, double nz,
+            int dirX, int dirZ, int sideX, int sideZ, double maxDist, double strength, double heatRatio, boolean active) {
+    }
+
+    /**
+     * 对进气口 2 格内本地客户端玩家施加温和进气吸力。
+     */
+    public void applyGasTurbineIntakeToLocalPlayer(World world, double ix, double iy, double iz,
+            int inOutX, int inOutZ, int dirX, int dirZ, double strength) {
+    }
+
+    /**
+     * 判断客户端本地玩家是否处于指定坐标的一定可见距离内（用于节流管道内部流动粒子）。
+     */
+    public boolean isLocalPlayerWithin(World world, double x, double y, double z, double maxDist) {
+        return false;
+    }
+
+    /**
+     * 对处于 5×5 余热管道内部或出气口前的本地客户端玩家施加顺气流推力（支持三维水平/竖向风道）。
+     */
+    public void applyHotGasDuctPushToLocalPlayer(World world,
+            double minX, double minY, double minZ, double maxX, double maxY, double maxZ,
+            double pushX, double pushY, double pushZ) {
     }
 }

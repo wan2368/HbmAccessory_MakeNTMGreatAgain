@@ -12,6 +12,8 @@ import com.makentmgreatagain.client.RenderFluidCooler;
 import com.makentmgreatagain.client.RenderMachineDrain;
 import com.makentmgreatagain.client.RenderArcHeater;
 import com.makentmgreatagain.client.RenderCoreLavaExtractor;
+import com.makentmgreatagain.client.RenderHeatRecoverySteamGenerator;
+import com.makentmgreatagain.client.RenderHotGasDuct;
 import com.makentmgreatagain.client.RenderIndustrialGasTurbine;
 import com.makentmgreatagain.client.RenderLargeThermalPowerStation;
 import com.makentmgreatagain.client.RenderStellarator;
@@ -45,6 +47,8 @@ import com.makentmgreatagain.tileentity.TileEntityMachineDrain;
 import com.makentmgreatagain.tileentity.TileEntityNuclearExplosionGenerator;
 import com.makentmgreatagain.tileentity.TileEntityArcHeater;
 import com.makentmgreatagain.tileentity.TileEntityCoreLavaExtractor;
+import com.makentmgreatagain.tileentity.TileEntityHeatRecoverySteamGenerator;
+import com.makentmgreatagain.tileentity.TileEntityHotGasDuct;
 import com.makentmgreatagain.tileentity.TileEntityIndustrialGasTurbine;
 import com.makentmgreatagain.tileentity.TileEntityLargeThermalPowerStation;
 import com.makentmgreatagain.tileentity.TileEntityStellarator;
@@ -145,8 +149,12 @@ public class ClientProxy extends CommonProxy {
         // 核爆屏幕抖动：相机设置事件里加随机偏移
         MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.render.ClientScreenShake());
 
-        // 投送探头目标格标红闪烁高亮（GUI 连接列表点击已连接目标时触发 3 秒）
+        // 投送探头目标格标红闪烁高亮 + 绑定器调试模式穿墙折线 + 预览模式准星 HUD
         MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.client.ProbeHighlightRenderer());
+        MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.client.ProbePreviewHudRenderer());
+
+        // 英文语言环境下自动将本附属物品提示中超过 40 字符的行按词折行
+        MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.client.EnglishTooltipWrapHandler());
 
         // 核装药核心的 hover 数据：按住 Shift 显示中子通量 / 耗电量 / 液态钠
         MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.client.NukeCoreTooltip());
@@ -362,6 +370,20 @@ public class ClientProxy extends CommonProxy {
                 Item.getItemFromBlock(ModBlocks.industrial_gas_turbine),
                 gasTurbineRenderer.getRenderer());
 
+        // 余热锅炉（HRSG）：7×11×20 无 GUI 多方块
+        RenderHeatRecoverySteamGenerator hrsgRenderer = new RenderHeatRecoverySteamGenerator();
+        ClientRegistry.bindTileEntitySpecialRenderer(TileEntityHeatRecoverySteamGenerator.class, hrsgRenderer);
+        MinecraftForgeClient.registerItemRenderer(
+                Item.getItemFromBlock(ModBlocks.heat_recovery_steam_generator),
+                hrsgRenderer.getRenderer());
+
+        // 5×5×5 全连接余热管道（11 种连接形态自动切换）
+        RenderHotGasDuct hotGasDuctRenderer = new RenderHotGasDuct();
+        ClientRegistry.bindTileEntitySpecialRenderer(TileEntityHotGasDuct.class, hotGasDuctRenderer);
+        MinecraftForgeClient.registerItemRenderer(
+                Item.getItemFromBlock(ModBlocks.hot_gas_duct),
+                hotGasDuctRenderer.getRenderer());
+
         // 大型火力发电站：6×4×5 外观多方块，模型原点在核心格底面中心，仅按 metadata 旋转
         RenderLargeThermalPowerStation thermalPowerStationRenderer = new RenderLargeThermalPowerStation();
         ClientRegistry.bindTileEntitySpecialRenderer(TileEntityLargeThermalPowerStation.class, thermalPowerStationRenderer);
@@ -398,6 +420,20 @@ public class ClientProxy extends CommonProxy {
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.industrial_cultivation_station),
                 cultRenderer.getRenderer());
+
+        // 工业酿造机：沿用旧版催化重整装置 OBJ 模型与贴图
+        com.makentmgreatagain.client.RenderIndustrialBrewer brewerRenderer =
+                new com.makentmgreatagain.client.RenderIndustrialBrewer();
+        ClientRegistry.bindTileEntitySpecialRenderer(
+                com.makentmgreatagain.tileentity.TileEntityIndustrialBrewer.class, brewerRenderer);
+        MinecraftForgeClient.registerItemRenderer(
+                Item.getItemFromBlock(ModBlocks.machine_industrial_brewer),
+                brewerRenderer.getRenderer());
+
+        // 桌面 3D 展示酒瓶 TESR
+        ClientRegistry.bindTileEntitySpecialRenderer(
+                com.makentmgreatagain.tileentity.TileEntityDisplayBottle.class,
+                new com.makentmgreatagain.client.RenderDisplayBottle());
 
         // 海面立管钻机：7×7×16 平台井架
         RenderRiserRig riserRigRenderer = new RenderRiserRig();
@@ -642,6 +678,13 @@ public class ClientProxy extends CommonProxy {
                         (com.makentmgreatagain.tileentity.TileEntityIndustrialFermenter) te);
             }
         }
+        if(id == MakeNTMGreatAgain.GUI_INDUSTRIAL_BREWER) {
+            TileEntity te = world.getTileEntity(x, y, z);
+            if(te instanceof com.makentmgreatagain.tileentity.TileEntityIndustrialBrewer) {
+                return new com.makentmgreatagain.gui.GUIIndustrialBrewer(player.inventory,
+                        (com.makentmgreatagain.tileentity.TileEntityIndustrialBrewer) te);
+            }
+        }
 
         return null;
     }
@@ -683,5 +726,99 @@ public class ClientProxy extends CommonProxy {
         net.minecraft.stats.StatFileWriter stats = player.getStatFileWriter();
         if (stats == null) return true;
         return stats.hasAchievementUnlocked(ach);
+    }
+
+    @Override
+    public void spawnThermalSmoke(World world, double x, double y, double z) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc == null || mc.effectRenderer == null || world == null) return;
+        double mX = world.rand.nextGaussian() * 0.12D;
+        double mY = 0.11D + world.rand.nextDouble() * 0.025D;
+        double mZ = world.rand.nextGaussian() * 0.12D;
+        float scale = 6.5F + world.rand.nextFloat() * 1.5F;
+        mc.effectRenderer.addEffect(new com.makentmgreatagain.client.ParticleThermalSmoke(
+                world, x, y, z, mX, mY, mZ, scale));
+    }
+
+    @Override
+    public void spawnGasTurbineExhaust(World world, double x, double y, double z,
+            double mX, double mY, double mZ, float scale, float heatRatio, float maxAlpha, int maxAge, boolean spark, boolean intake) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc == null || mc.effectRenderer == null || world == null) return;
+        mc.effectRenderer.addEffect(new com.makentmgreatagain.client.ParticleGasTurbineExhaust(
+                world, x, y, z, mX, mY, mZ, scale, heatRatio, maxAlpha, maxAge, intake));
+        if (spark && !intake) {
+            world.spawnParticle("flame", x, y, z, mX * 0.55D, mY * 0.4D + 0.01D, mZ * 0.55D);
+        }
+    }
+
+    @Override
+    public void applyGasTurbineExhaustToLocalPlayer(World world, double nx, double ny, double nz,
+            int dirX, int dirZ, int sideX, int sideZ, double maxDist, double strength, double heatRatio, boolean active) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc == null || mc.thePlayer == null || mc.thePlayer.worldObj != world) return;
+        net.minecraft.entity.player.EntityPlayer player = mc.thePlayer;
+        if (player.isDead) return;
+
+        double minY = ny - 2.5D;
+        double maxY = ny + 2.5D;
+        if (player.posY + player.height < minY || player.posY > maxY) return;
+
+        double dist = (player.posX - nx) * dirX + (player.posZ - nz) * dirZ;
+        double lat = Math.abs((player.posX - nx) * sideX + (player.posZ - nz) * sideZ);
+        if (dist < -0.8D || dist > maxDist || lat > 2.5D) return;
+
+        double push = com.makentmgreatagain.tileentity.TileEntityIndustrialGasTurbine.computeExhaustPush(
+                dist, maxDist, strength);
+        double scale = player.capabilities.isFlying ? 0.35D : 1.0D;
+        player.motionX += dirX * push * scale;
+        player.motionZ += dirZ * push * scale;
+    }
+
+    @Override
+    public void applyGasTurbineIntakeToLocalPlayer(World world, double ix, double iy, double iz,
+            int inOutX, int inOutZ, int dirX, int dirZ, double strength) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc == null || mc.thePlayer == null || mc.thePlayer.worldObj != world) return;
+        net.minecraft.entity.player.EntityPlayer player = mc.thePlayer;
+        if (player.isDead) return;
+
+        if (player.posY + player.height < iy - 2.0D || player.posY > iy + 1.2D) return;
+
+        double distOut = (player.posX - ix) * inOutX + (player.posZ - iz) * inOutZ;
+        double lat = Math.abs((player.posX - ix) * dirX + (player.posZ - iz) * dirZ);
+        if (distOut < 0.0D || distOut > 2.0D || lat > 1.25D) return;
+
+        double suck = (0.010D + 0.030D * strength) * (1.0D - 0.50D * distOut / 2.0D);
+        double scale = player.capabilities.isFlying ? 0.35D : 1.0D;
+        player.motionX -= inOutX * suck * scale;
+        player.motionZ -= inOutZ * suck * scale;
+    }
+
+    @Override
+    public boolean isLocalPlayerWithin(World world, double x, double y, double z, double maxDist) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc == null || mc.thePlayer == null || mc.thePlayer.worldObj != world) return false;
+        double dx = mc.thePlayer.posX - x;
+        double dy = mc.thePlayer.posY - y;
+        double dz = mc.thePlayer.posZ - z;
+        return (dx * dx + dy * dy + dz * dz) <= (maxDist * maxDist);
+    }
+
+    @Override
+    public void applyHotGasDuctPushToLocalPlayer(World world,
+            double minX, double minY, double minZ, double maxX, double maxY, double maxZ,
+            double pushX, double pushY, double pushZ) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc == null || mc.thePlayer == null || mc.thePlayer.worldObj != world) return;
+        net.minecraft.entity.player.EntityPlayer player = mc.thePlayer;
+        if (player.isDead) return;
+        if (player.posX < minX || player.posX > maxX || player.posZ < minZ || player.posZ > maxZ) return;
+        if (player.posY + player.height < minY || player.posY > maxY) return;
+
+        double scale = player.capabilities.isFlying ? 0.35D : 1.0D;
+        player.motionX += pushX * scale;
+        player.motionY += pushY * scale;
+        player.motionZ += pushZ * scale;
     }
 }

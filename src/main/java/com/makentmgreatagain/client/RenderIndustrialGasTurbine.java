@@ -6,11 +6,13 @@ import com.hbm.blocks.BlockDummyable;
 import com.hbm.render.item.ItemRenderBase;
 import com.hbm.render.tileentity.IItemRendererProvider;
 import com.makentmgreatagain.init.ModBlocks;
+import com.makentmgreatagain.tileentity.TileEntityIndustrialGasTurbine;
 
 import net.minecraft.client.renderer.tileentity.TileEntitySpecialRenderer;
 import net.minecraft.item.Item;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraftforge.client.IItemRenderer;
+import net.minecraftforge.client.model.IModelCustom;
 
 /**
  * 工业燃气轮机渲染器（纯外观，4×13×4）。
@@ -30,8 +32,8 @@ public class RenderIndustrialGasTurbine extends TileEntitySpecialRenderer implem
 		GL11.glPushMatrix();
 		GL11.glTranslated(x + 0.5D, y, z + 0.5D);
 		GL11.glEnable(GL11.GL_LIGHTING);
-		// 模型已改为封闭实体、法线全部朝外，开启背面剔除；关掉剔除会看到内壁，产生“透见内部”和闪烁
-		GL11.glEnable(GL11.GL_CULL_FACE);
+		// 复杂工业组件含滤网/导流叶等薄片结构，关闭背面剔除避免透视缺面，渲染结束恢复
+		GL11.glDisable(GL11.GL_CULL_FACE);
 
 		switch(tile.getBlockMetadata() - BlockDummyable.offset) {
 		case 2: GL11.glRotatef(180F, 0F, 1F, 0F); break;	// 北
@@ -40,8 +42,28 @@ public class RenderIndustrialGasTurbine extends TileEntitySpecialRenderer implem
 		case 5: GL11.glRotatef(90F, 0F, 1F, 0F); break;		// 东
 		}
 
-		renderModel();
+		float angle = 0F;
+		if(tile instanceof TileEntityIndustrialGasTurbine) {
+			TileEntityIndustrialGasTurbine te = (TileEntityIndustrialGasTurbine) tile;
+			angle = te.lastRotorAngle + (te.rotorAngle - te.lastRotorAngle) * interp;
+		}
 
+		renderWorldModel(angle);
+
+		GL11.glEnable(GL11.GL_CULL_FACE);
+		GL11.glPopMatrix();
+	}
+
+	private void renderWorldModel(float rotorAngle) {
+		bindTexture(AddonModels.industrial_gas_turbine_tex);
+		IModelCustom model = AddonModels.industrialGasTurbineModel();
+		model.renderAllExcept("part_24");
+
+		GL11.glPushMatrix();
+		GL11.glTranslated(0.0D, 2.5D, 0.0D);
+		GL11.glRotatef(rotorAngle, 0F, 0F, 1F);
+		GL11.glTranslated(0.0D, -2.5D, 0.0D);
+		model.renderPart("part_24");
 		GL11.glPopMatrix();
 	}
 
@@ -60,20 +82,21 @@ public class RenderIndustrialGasTurbine extends TileEntitySpecialRenderer implem
 		return new ItemRenderBase() {
 			@Override
 			public void renderInventory() {
-				// 13 格长、4 格宽 4 格高；X 方向偏了半格，先挪回槽位中心
-				GL11.glTranslated(-0.5, 0, 0);
-				GL11.glScaled(1.15, 1.15, 1.15);
+				// 18 格长、5 格宽、5 格高：等轴测投影严格居中至物品栏 (8, 8)（约 13.8×10.5 px）
+				GL11.glTranslated(0.0, 0.22, -0.79);
+				GL11.glScaled(0.90, 0.90, 0.90);
 			}
 			@Override
 			public void renderNonInv() {
-				// 基类已经缩到 0.25，13 格长还是会撑满视野，再缩一次
-				GL11.glTranslated(-0.5, 0, 0);
-				GL11.glScaled(0.28, 0.28, 0.28);
+				// 放大掉落物与手持尺寸，并按模型 Z 中心 (+0.5) 回中
+				GL11.glScaled(0.36, 0.36, 0.36);
+				GL11.glTranslated(0.0, 0.0, -0.5);
 			}
 			@Override
 			public void renderCommon() {
-				GL11.glEnable(GL11.GL_CULL_FACE);
+				GL11.glDisable(GL11.GL_CULL_FACE);
 				renderModel();
+				GL11.glEnable(GL11.GL_CULL_FACE);
 			}
 		};
 	}

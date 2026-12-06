@@ -12,8 +12,6 @@ import com.hbm.inventory.fluid.Fluids;
 import com.hbm.items.ModItems;
 import com.hbm.items.machine.ItemFluidIcon;
 import com.hbm.lib.RefStrings;
-import com.hbm.util.BobMathUtil;
-import com.hbm.util.i18n.I18nUtil;
 import com.makentmgreatagain.init.ModBlocks;
 import com.makentmgreatagain.recipes.IndustrialFermenterRecipes;
 import com.makentmgreatagain.recipes.IndustrialFermenterRecipes.FermenterRecipe;
@@ -21,7 +19,6 @@ import com.makentmgreatagain.recipes.IndustrialFermenterRecipes.FermenterRecipe;
 import codechicken.nei.NEIServerUtils;
 import codechicken.nei.PositionedStack;
 import codechicken.nei.recipe.TemplateRecipeHandler;
-import net.minecraft.client.Minecraft;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.Item;
@@ -52,7 +49,13 @@ public class IndustrialFermenterHandler extends TemplateRecipeHandler {
 			this.recipe = recipe;
 
 			List<Object> inItems = new ArrayList<Object>(2);
-			if(recipe.solidInput != null) inItems.add(expandForNEI(recipe.solidInput));
+			if(recipe.solidOre != null) {
+				// 矿辞输入：把所有注册物品一次性塞进同一个 PositionedStack，NEI 会自行轮播
+				ItemStack[] oreInputs = recipe.getDisplaySolidInputs();
+				inItems.add(oreInputs.length > 0 ? oreInputs : new ItemStack[] { new ItemStack(Blocks.leaves, recipe.solidOreCount) });
+			} else if(recipe.solidInput != null) {
+				inItems.add(expandForNEI(recipe.solidInput));
+			}
 			if(recipe.fluidInput != null) inItems.add(ItemFluidIcon.make(recipe.fluidInput));
 
 			int[][] inPos = getInputSlotPositions(inItems.size());
@@ -159,8 +162,20 @@ public class IndustrialFermenterHandler extends TemplateRecipeHandler {
 		return false;
 	}
 
+	/** 矿辞输入：按 oreID 判断查询物品是否属于该矿辞（树叶等跨模组物品）。 */
+	private static boolean sameOre(String oreName, ItemStack stack) {
+		if(oreName == null || stack == null || stack.getItem() == null) return false;
+		int target = OreDictionary.getOreID(oreName);
+		if(target < 0) return false;
+		for(int id : OreDictionary.getOreIDs(stack)) {
+			if(id == target) return true;
+		}
+		return false;
+	}
+
 	private static boolean consumes(FermenterRecipe r, ItemStack stack) {
 		if(sameSolid(r.solidInput, stack)) return true;
+		if(sameOre(r.solidOre, stack)) return true;
 		if(sameFluid(r.fluidInput, stack)) return true;
 		return false;
 	}
@@ -237,21 +252,5 @@ public class IndustrialFermenterHandler extends TemplateRecipeHandler {
 
 	private static void drawSlot(int x, int y) {
 		drawTexturedModalRect(x - 1, y - 1, 5, 87, 18, 18);
-	}
-
-	@Override
-	public void drawExtras(int recipe) {
-		FermenterCachedRecipe rec = (FermenterCachedRecipe) this.arecipes.get(recipe);
-		FermenterRecipe r = rec.recipe;
-		Minecraft mc = Minecraft.getMinecraft();
-
-		if(r.duration > 0) {
-			String text = I18nUtil.resolveKey("gui.recipe.duration") + ": " + (r.duration / 20D) + "s";
-			mc.fontRenderer.drawString(text, 164 - mc.fontRenderer.getStringWidth(text), 45, 0x404040);
-		}
-		if(r.powerPerTick > 0) {
-			String text = I18nUtil.resolveKey("makentmgreatagain.gui.recipe.power") + ": " + BobMathUtil.getShortNumber(r.powerPerTick) + "HE/t";
-			mc.fontRenderer.drawString(text, 164 - mc.fontRenderer.getStringWidth(text), 57, 0x404040);
-		}
 	}
 }

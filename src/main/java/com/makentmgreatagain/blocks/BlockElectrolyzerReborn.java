@@ -27,47 +27,49 @@ import net.minecraftforge.client.event.RenderGameOverlayEvent.Pre;
 import net.minecraftforge.common.util.ForgeDirection;
 
 /**
- * 小型电解机：2×2×3 多方块，不做 GUI。
+ * 小型电解机：3×3×4 多方块，不做 GUI。
  *
- * <p>四个底部插座都是流体 / 电力口：四个接口都可输入或输出流体，也都可输入电力。</p>
+ * <p>底座四面角格共八个插座都是流体 / 电力口：八个接口都可输入或输出流体，也都可输入电力。</p>
  */
 public class BlockElectrolyzerReborn extends BlockDummyable implements ILookOverlay, ITooltipProvider {
 
 	public BlockElectrolyzerReborn() {
 		super(Material.iron);
-		// 2×2×3 的完整碰撞/选中框，坐标以核心方块中心为基准，按 rot 恒等（基准朝向 WEST）书写
-		this.bounding.add(AxisAlignedBB.getBoundingBox(-0.5D, 0D, -1.5D, 1.5D, 3D, 0.5D));
+		// 3×3×4 的完整碰撞/选中框，以核心方块中心为原点
+		this.bounding.add(AxisAlignedBB.getBoundingBox(-1.5D, 0D, -1.5D, 1.5D, 4D, 1.5D));
 	}
 
 	@Override
 	public int[] getDimensions() {
 		// {上, 下, 朝向+, 朝向-, 左, 右}
-		return new int[] {2, 0, 1, 0, 1, 0};
+		return new int[] {3, 0, 1, 1, 1, 1};
 	}
 
 	@Override
 	public int getOffset() {
-		return 0;
+		return 1;
 	}
 
 	@Override
 	public TileEntity createNewTileEntity(World world, int meta) {
 		if(meta >= 12) return new TileEntityElectrolyzerReborn();
-		// 底部三格是接口，全部挂流体、电力、物品代理
+		// 底座四角接口代理流体、电力、物品
 		if(meta >= 6) return new TileEntityProxyCombo().fluid().power().inventory();
 		return null;
 	}
 
 	@Override
 	public int[][] getAllPorts(ForgeDirection dir) {
-		// 基准朝向 SOUTH：局部 x 轴 = rot、局部 z 轴 = dir，面方向同样用这套轴书写
-		// 模型 +X = -dir、+Z = -rot：输入口（模型 +Z）在 -rot 侧，输出口（模型 -Z）在 +rot 侧
-		// 输出口：+rot 侧两格；输入口：核心格与 -dir 一格
+		// 3×3 底座四面角格共 8 个接口（四面各 2 个），全部支持流体与电力收发
 		return rotatePorts(new int[][] {
-			{1, 0, 0, ForgeDirection.EAST.ordinal()},
-			{1, 0, -1, ForgeDirection.EAST.ordinal()},
-			{0, 0, 0, ForgeDirection.WEST.ordinal()},
-			{0, 0, -1, ForgeDirection.WEST.ordinal()}
+			{ 1, 0,  1, ForgeDirection.EAST.ordinal()},
+			{ 1, 0, -1, ForgeDirection.EAST.ordinal()},
+			{-1, 0,  1, ForgeDirection.WEST.ordinal()},
+			{-1, 0, -1, ForgeDirection.WEST.ordinal()},
+			{-1, 0,  1, ForgeDirection.SOUTH.ordinal()},
+			{ 1, 0,  1, ForgeDirection.SOUTH.ordinal()},
+			{-1, 0, -1, ForgeDirection.NORTH.ordinal()},
+			{ 1, 0, -1, ForgeDirection.NORTH.ordinal()}
 		}, dir);
 	}
 

@@ -11,6 +11,7 @@ import com.hbm.inventory.fluid.Fluids;
 import com.hbm.items.ModItems;
 import com.hbm.items.machine.ItemFluidIcon;
 import com.hbm.lib.RefStrings;
+import com.hbm.util.ItemStackUtil;
 import com.hbm.util.i18n.I18nUtil;
 
 import com.makentmgreatagain.init.ModBlocks;
@@ -21,6 +22,7 @@ import codechicken.nei.recipe.TemplateRecipeHandler;
 import net.minecraft.client.Minecraft;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.EnumChatFormatting;
 
 /**
  * 海面立管钻机的 NEI 页：深海结核开采。
@@ -35,16 +37,16 @@ public class RiserRigHandler extends TemplateRecipeHandler {
 
 	public static final String KEY = "makentmgreatagain.riser_rig";
 
-	/** 输入槽：钻机、结核方块 */
-	private static final int RIG_X = 12;
-	private static final int RIG_Y = 24;
-	private static final int ORE_X = 30;
+	/** 左侧输入：深海结核方块；中间竖框下格：海面立管钻机 */
+	private static final int ORE_X = 48;
 	private static final int ORE_Y = 24;
+	private static final int RIG_X = 75;
+	private static final int RIG_Y = 31;
 
-	/** 输出列：三列等距，液体在上排、物品在下排 */
-	private static final int[] OUT_X = {96, 120, 144};
-	private static final int FLUID_Y = 6;
-	private static final int ITEM_Y = 42;
+	/** 右侧紧凑 3×2 输出网格（18px 标准槽距）：上排 3 流体、下排 3 精矿 */
+	private static final int[] OUT_X = {102, 120, 138};
+	private static final int FLUID_Y = 15;
+	private static final int ITEM_Y = 33;
 
 	public class RiserRecipe extends CachedRecipe {
 
@@ -56,14 +58,21 @@ public class RiserRigHandler extends TemplateRecipeHandler {
 			this.rig = new PositionedStack(new ItemStack(ModBlocks.riser_rig), RIG_X, RIG_Y);
 			this.ore = new PositionedStack(new ItemStack(ModBlocks.deep_sea_nodule), ORE_X, ORE_Y);
 
-			// 与 TileEntityRiserRig.ORE_FLUID_YIELD 保持一致
+			// 与 TileEntityRiserRig.ORE_FLUID_YIELD 保持一致（悬停自带 mB 数值）
 			addFluid(0, ModFluids.SEA_WATER.type, 8_000);
 			addFluid(1, ModFluids.TAILINGS_SLURRY.type, 3_000);
 			addFluid(2, ModFluids.HEAVY_SAND_SLURRY.type, 1_000);
 
-			this.outputs.add(new PositionedStack(new ItemStack(com.makentmgreatagain.init.ModItems.cobalt_polymetallic_concentrate), OUT_X[0], ITEM_Y));
-			this.outputs.add(new PositionedStack(new ItemStack(com.makentmgreatagain.init.ModItems.heavy_sand_concentrate), OUT_X[1], ITEM_Y));
-			this.outputs.add(new PositionedStack(new ItemStack(com.makentmgreatagain.init.ModItems.rare_earth_concentrate), OUT_X[2], ITEM_Y));
+			// 精矿概率沿用 HBM NEI 标准：直接写入悬停提示，保持 3×2 格子紧凑对齐
+			this.outputs.add(new PositionedStack(
+					ItemStackUtil.addTooltipToStack(new ItemStack(com.makentmgreatagain.init.ModItems.cobalt_polymetallic_concentrate), EnumChatFormatting.RED + "30%"),
+					OUT_X[0], ITEM_Y));
+			this.outputs.add(new PositionedStack(
+					ItemStackUtil.addTooltipToStack(new ItemStack(com.makentmgreatagain.init.ModItems.heavy_sand_concentrate), EnumChatFormatting.RED + "40%"),
+					OUT_X[1], ITEM_Y));
+			this.outputs.add(new PositionedStack(
+					ItemStackUtil.addTooltipToStack(new ItemStack(com.makentmgreatagain.init.ModItems.rare_earth_concentrate), EnumChatFormatting.RED + "65%"),
+					OUT_X[2], ITEM_Y));
 		}
 
 		private void addFluid(int column, FluidType type, int amount) {
@@ -167,10 +176,9 @@ public class RiserRigHandler extends TemplateRecipeHandler {
 	public void drawBackground(int recipe) {
 		super.drawBackground(recipe);
 
-		drawSlot(RIG_X, RIG_Y);
 		drawSlot(ORE_X, ORE_Y);
-		// HBM 通用配方页同一支箭头
-		drawTexturedModalRect(72, 14, 59, 87, 18, 36);
+		// 居中圆角竖框（上箭头 + 下钻机，与其余多方块机器 NEI 页统一）
+		drawTexturedModalRect(74, 14, 59, 87, 18, 36);
 		for(int x : OUT_X) {
 			drawSlot(x, FLUID_Y);
 			drawSlot(x, ITEM_Y);
@@ -184,20 +192,6 @@ public class RiserRigHandler extends TemplateRecipeHandler {
 	@Override
 	public void drawExtras(int recipe) {
 		Minecraft.getMinecraft().fontRenderer.drawString(
-				I18nUtil.resolveKey("nei.riser_rig.cycle"), 6, 7, 0x404040);
-
-		// 流体图标下方标产量、精矿图标下方标概率
-		int yFluid = FLUID_Y + 18;
-		int yItem = ITEM_Y + 18;
-		drawAmount(OUT_X[0], yFluid, "8000");
-		drawAmount(OUT_X[1], yFluid, "3000");
-		drawAmount(OUT_X[2], yFluid, "1000");
-		drawAmount(OUT_X[0], yItem, "30%");
-		drawAmount(OUT_X[1], yItem, "40%");
-		drawAmount(OUT_X[2], yItem, "65%");
-	}
-
-	private static void drawAmount(int x, int y, String text) {
-		Minecraft.getMinecraft().fontRenderer.drawString(text, x, y, 0x404040);
+				I18nUtil.resolveKey("nei.riser_rig.cycle"), 6, 54, 0x404040);
 	}
 }

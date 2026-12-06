@@ -12,9 +12,9 @@ import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
 
 /**
- * 工业燃气轮机容器。槽坐标与底图 {@code gui/industial_gas_turbine.png} 对齐：
- * 识别码0(8,66) 识别码1(60,66) 桶入(42,12) 桶出(42,48) 电池(152,66) 升级(96,66)/(116,66)。
- * 玩家背包 3×9 从 (8,111)、快捷栏 (8,169)。
+ * 工业燃气轮机容器。槽坐标与底图 {@code gui/gui_industrial_gas_turbine.png}（320×256，有效区 254×196）对齐：
+ * 识别码0(67,69) 识别码1(119,69) 桶入(101,15) 桶出(101,51) 电池输入(8,172) 升级(152,70)/(176,70)。
+ * 玩家背包 3×9 从 (42,114)、快捷栏 (42,172)。
  */
 public class ContainerIndustrialGasTurbine extends Container {
 
@@ -23,20 +23,20 @@ public class ContainerIndustrialGasTurbine extends Container {
 	public ContainerIndustrialGasTurbine(InventoryPlayer invPlayer, TileEntityIndustrialGasTurbine te) {
 		this.te = te;
 
-		this.addSlotToContainer(new SlotId(te, TileEntityIndustrialGasTurbine.SLOT_ID_LUBE, 8, 66));
-		this.addSlotToContainer(new SlotId(te, TileEntityIndustrialGasTurbine.SLOT_ID_FUEL, 60, 66));
-		this.addSlotToContainer(new SlotBucketIn(te, TileEntityIndustrialGasTurbine.SLOT_BUCKET_IN, 42, 12));
-		this.addSlotToContainer(new SlotOut(te, TileEntityIndustrialGasTurbine.SLOT_BUCKET_OUT, 42, 48));
-		this.addSlotToContainer(new SlotBattery(te, TileEntityIndustrialGasTurbine.SLOT_BATTERY, 152, 66));
-		this.addSlotToContainer(new SlotUpgrade(te, TileEntityIndustrialGasTurbine.SLOT_UPGRADE_1, 96, 66));
-		this.addSlotToContainer(new SlotUpgrade(te, TileEntityIndustrialGasTurbine.SLOT_UPGRADE_2, 116, 66));
+		this.addSlotToContainer(new SlotId(te, TileEntityIndustrialGasTurbine.SLOT_ID_LUBE, 67, 69));
+		this.addSlotToContainer(new SlotId(te, TileEntityIndustrialGasTurbine.SLOT_ID_FUEL, 119, 69));
+		this.addSlotToContainer(new SlotBucketIn(te, TileEntityIndustrialGasTurbine.SLOT_BUCKET_IN, 101, 15));
+		this.addSlotToContainer(new SlotOut(te, TileEntityIndustrialGasTurbine.SLOT_BUCKET_OUT, 101, 51));
+		this.addSlotToContainer(new SlotBattery(te, TileEntityIndustrialGasTurbine.SLOT_BATTERY, 8, 172));
+		this.addSlotToContainer(new SlotUpgrade(te, TileEntityIndustrialGasTurbine.SLOT_UPGRADE_1, 152, 70));
+		this.addSlotToContainer(new SlotUpgrade(te, TileEntityIndustrialGasTurbine.SLOT_UPGRADE_2, 176, 70));
 
 		for(int i = 0; i < 3; i++)
 			for(int j = 0; j < 9; j++)
-				this.addSlotToContainer(new Slot(invPlayer, j + i * 9 + 9, 8 + j * 18, 111 + i * 18));
+				this.addSlotToContainer(new Slot(invPlayer, j + i * 9 + 9, 42 + j * 18, 114 + i * 18));
 
 		for(int i = 0; i < 9; i++)
-			this.addSlotToContainer(new Slot(invPlayer, i, 8 + i * 18, 169));
+			this.addSlotToContainer(new Slot(invPlayer, i, 42 + i * 18, 172));
 	}
 
 	@Override

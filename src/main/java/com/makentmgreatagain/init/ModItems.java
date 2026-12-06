@@ -60,6 +60,8 @@ import net.minecraft.potion.PotionEffect;
 public class ModItems {
 
     public static Item ingot_advanced_alloy;
+    /** 工业酒瓶（meta 0 = 空瓶；meta 1 + NBT = 工业酿造机成品酒瓶，可饮用或摆件展示） */
+    public static Item industrial_bottle;
     public static Item cmb_electrode;
 	/** 石墨粉 */
 	public static Item powder_graphite;
@@ -1382,6 +1384,10 @@ public class ModItems {
                 .setTextureName("makentmgreatagain:crystal_xen_glitch")
                 .setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
         GameRegistry.registerItem(crystal_xen_glitch, "crystal_xen_glitch");
+
+        // 专属工业酒瓶（空瓶 / 成品特调酒瓶，支持自定义酒标 NBT 与桌面 3D 展示摆件）
+        industrial_bottle = new com.makentmgreatagain.items.ItemIndustrialBottle();
+        GameRegistry.registerItem(industrial_bottle, "industrial_bottle");
 
         System.out.println("[MakeNTMGreatAgain] Alloy Reborn gear registered (22 items).");
     }

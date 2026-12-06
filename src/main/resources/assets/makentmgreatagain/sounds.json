@@ -38,6 +38,33 @@
             }
         ]
     },
+    "block.gasTurbineStartup": {
+        "category": "block",
+        "sounds": [
+            {
+                "name": "makentmgreatagain:block/gas_turbine_startup",
+                "stream": false
+            }
+        ]
+    },
+    "block.gasTurbineLoop": {
+        "category": "block",
+        "sounds": [
+            {
+                "name": "makentmgreatagain:block/gas_turbine_loop",
+                "stream": false
+            }
+        ]
+    },
+    "block.gasTurbineShutdown": {
+        "category": "block",
+        "sounds": [
+            {
+                "name": "makentmgreatagain:block/gas_turbine_shutdown",
+                "stream": false
+            }
+        ]
+    },
     "block.supercriticalMhdMag": {
         "category": "block",
         "sounds": [

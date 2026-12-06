@@ -105,6 +105,7 @@ public class BlockAtomicProbe extends BlockContainer implements ITooltipProvider
 			probe.fireTicks = 0;
 			probe.state = probe.isReceiver ? TileEntityAtomicProbe.STATE_IDLE
 					: (probe.targets.isEmpty() ? TileEntityAtomicProbe.STATE_UNBOUND : TileEntityAtomicProbe.STATE_IDLE);
+			probe.autoPopulateFiltersFromHost(true);
 			probe.markDirty();
 			probe.syncState();
 			player.addChatMessage(new ChatComponentTranslation(
@@ -112,6 +113,7 @@ public class BlockAtomicProbe extends BlockContainer implements ITooltipProvider
 			return true;
 		}
 
+		probe.autoPopulateFiltersFromHost();
 		player.openGui(MakeNTMGreatAgain.instance, MakeNTMGreatAgain.GUI_ATOMIC_PROBE, world, x, y, z);
 		return true;
 	}

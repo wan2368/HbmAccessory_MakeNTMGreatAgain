@@ -14,7 +14,6 @@ import com.hbm.inventory.fluid.Fluids;
 import com.hbm.inventory.fluid.tank.FluidTank;
 import com.hbm.inventory.recipes.CrackingRecipes;
 import com.hbm.inventory.recipes.FractionRecipes;
-import com.hbm.inventory.recipes.RadiolysisRecipes;
 import com.hbm.items.machine.IItemFluidIdentifier;
 import com.hbm.lib.Library;
 import com.hbm.tileentity.IBufPacketReceiver;
@@ -500,17 +499,17 @@ public class TileEntityHybridCatalyticFractionTower extends TileEntityMachineBas
 	 * <p>放了催化转换器就先查催化裂化塔的 {@link CrackingRecipes}，
 	 * 没有对应裂化配方（或没放催化剂）才退回原版分馏 {@link FractionRecipes}。</p>
 	 *
+	 * <p><b>不再引用辐射裂解表</b>：辐射裂解室的 {@code RadiolysisRecipes} 是按 100 mB 进料
+	 * 写死的，本机一个周期吃 1000 mB，直接借过来会让 NEI 显示串位。而且那张表本来就等于
+	 * 「裂化表 + 水」——除去裂化表已经覆盖的条目，只有「水 → 过氧化氢 + 氢」是它独有的，
+	 * 这一条已经按本机周期写进 {@link HybridFractionRecipes}（CMB 催化，1000:800/200），
+	 * 所以这里只保留裂化和分馏两级兜底。</p>
+	 *
 	 * <p><b>注意</b>：套用裂化配方时本机<b>不</b>吃蒸汽、也<b>不</b>副产低压蒸汽——
 	 * 裂化塔那边是「进料 + 蒸汽 → 馏分 + 低压蒸汽」，这里只有进料和两路馏分。
 	 * 只借用它的产物表，不借用它的蒸汽账。</p>
 	 */
 	private Pair<FluidStack, FluidStack> splitOf(FluidType type) {
-
-		// CMB 催化剂优先走辐射裂解
-		if(resolveCatalystType() >= 3) {
-			Pair<FluidStack, FluidStack> radiolysis = RadiolysisRecipes.getRadiolysis(type);
-			if(radiolysis != null) return radiolysis;
-		}
 
 		if(hasCatalyst()) {
 			Pair<FluidStack, FluidStack> cracking = CrackingRecipes.getCracking(type);

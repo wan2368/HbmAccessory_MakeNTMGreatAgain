@@ -215,7 +215,7 @@ public final class ModConfig {
     /** 地形起伏上限。2.0 = 不限（小虫巢本身不看地形平坦度）。 */
     public static final float   DEF_ALIEN_HIVE_MAX_VARIATION = 2.0F;
     /** 是否允许海洋群系。小虫巢不筛群系，海底也会刷，所以默认开。 */
-    public static final boolean DEF_ALIEN_HIVE_ALLOW_OCEAN  = true;
+    public static final boolean DEF_ALIEN_HIVE_ALLOW_OCEAN  = false;
     /** 是否跟随 HBM 的地牢/虫巢总开关（enableDungeons、enableHives、地图特性）。 */
     public static final boolean DEF_ALIEN_HIVE_FOLLOW_HBM   = true;
     /** 内部空腔挖空：NBT 里没记录的格子，属于封闭内腔的清成空气，外腔维持地形。 */
@@ -804,7 +804,7 @@ public final class ModConfig {
                 DEF_ALIEN_HIVE_MAX_VARIATION, 0.0F, 2.0F,
                 "允许的地形起伏上限（2.0=不限）。");
         structureAlienHiveAllowOcean = cfgBool(CAT_STRUCT_HIVE, "structureAlienHiveAllowOcean", DEF_ALIEN_HIVE_ALLOW_OCEAN,
-                "是否允许在海洋群系生成。");
+                "是否允许在海洋/河流/水面生成（默认关闭，防止虫巢浮于水面）。");
         structureAlienHiveFollowHbm = cfgBool(CAT_STRUCT_HIVE, "structureAlienHiveFollowHbm", DEF_ALIEN_HIVE_FOLLOW_HBM,
                 "是否跟随 HBM 的地牢与虫巢总开关。");
         structureAlienHiveCarveInterior = cfgBool(CAT_STRUCT_HIVE, "structureAlienHiveCarveInterior", DEF_ALIEN_HIVE_CARVE,

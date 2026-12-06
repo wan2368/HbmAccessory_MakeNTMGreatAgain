@@ -3,8 +3,12 @@ package com.makentmgreatagain.tileentity;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.hbm.tileentity.machine.storage.TileEntityBatteryBase;
+import com.hbm.tileentity.TilePort;
 import com.hbm.tileentity.TilePort.PortDef;
+import com.hbm.tileentity.machine.storage.TileEntityBatteryBase;
+import com.hbm.uninos.NodeNet;
+import com.hbm.uninos.UniNodespace;
+import com.hbm.util.Compat;
 import com.hbm.util.fauxpointtwelve.BlockPos;
 import com.hbm.util.fauxpointtwelve.DirPos;
 import com.makentmgreatagain.blocks.BatteryCellSpec;
@@ -13,10 +17,14 @@ import com.makentmgreatagain.blocks.IBatteryCell;
 import com.makentmgreatagain.init.ModBlocks;
 
 import api.hbm.energymk2.IBatteryItem;
+import api.hbm.energymk2.Nodespace;
+import api.hbm.energymk2.PowerNetMK2;
 import net.minecraft.block.Block;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraftforge.common.util.ForgeDirection;
 
 /**
@@ -46,9 +54,16 @@ public class TileEntityBatteryArray extends TileEntityBatteryBase {
 	private long chargeRate;
 	private long dischargeRate;
 
-	/** 成型时记录的端口位置（电力转发用）。 */
+	/** 成型时记录的端口位置（每个端口各自独立建 PowerNode，彼此电气隔离不直通短接）。 */
 	private final List<BlockPos> portPositions = new ArrayList<BlockPos>();
 	private PortDef[] cachedPorts;
+	private TilePort[] isolatedPowerPorts;
+
+	/** 供燃气轮机等电网监测端穿透读取多端口电池矩阵的各独立子网连接。 */
+	public TilePort[] getIsolatedPowerPorts() {
+		return isolatedPowerPorts;
+	}
+	private short localModeCache = mode_buffer;
 
 	private final long[] log = new long[20];
 
@@ -69,26 +84,122 @@ public class TileEntityBatteryArray extends TileEntityBatteryBase {
 	public void updateEntity() {
 		if(!assembled) {
 			if(!worldObj.isRemote) {
-				// 未成型时不向 UniNodespace 注册空电力节点，仅保持客户端状态同步
-				if(this.node != null) rebuildNode();
+				// 未成型时不向 UniNodespace 注册电力节点，清理可能残留的节点并同步状态
+				if(this.node != null || this.isolatedPowerPorts != null) rebuildNode();
 				this.networkPackNT(50);
 			}
 			return;
 		}
 
+		if(worldObj.isRemote) return;
+
 		long prev = power;
 
-		// 基类已经用 getPortPos()/getConPos()（本类返回的是端口坐标）建好 PowerNode，
-		// 并按红石模式 addReceiver/addProvider。这里<b>不能</b>再调 setupPowerPorts
-		// 建第二套节点：同一个 owner 被两套网重复登记会互相覆盖，实测就是充不进电。
-		super.updateEntity();
-
-		if(!worldObj.isRemote) {
-			long avg = (power + prev) / 2;
-			delta = avg - log[0];
-			for(int i = 1; i < log.length; i++) log[i - 1] = log[i];
-			log[19] = avg;
+		if(priority == null || priority.ordinal() == 0 || priority.ordinal() == 4) {
+			priority = ConnectionPriority.LOW;
 		}
+
+		// 不调用 super.updateEntity()：基类会把所有端口合并成 1 个直通 PowerNode，
+		// 导致即便切为「仅输入」或「关闭」，电流也会从 A 口直通短接到 B 口给其他机器供电。
+		// 改为为每个端口各自建立独立的非直通 TilePort/PowerNode，严格按当前模式控制收/放。
+		short mode = this.getRelevantMode(false);
+		updateIsolatedPowerPorts(mode);
+
+		byte comp = this.getComparatorPower();
+		if(comp != this.lastRedstone) {
+			for(BlockPos port : this.getPortPos()) {
+				TileEntity tile = Compat.getTileStandard(worldObj, port.getX(), port.getY(), port.getZ());
+				if(tile != null) tile.markDirty();
+			}
+			this.markDirty();
+		}
+		this.lastRedstone = comp;
+
+		long avg = (power + prev) / 2;
+		delta = avg - log[0];
+		for(int i = 1; i < log.length; i++) log[i - 1] = log[i];
+		log[19] = avg;
+
+		prevPowerState = power;
+
+		this.networkPackNT(100);
+	}
+
+	private void updateIsolatedPowerPorts(short mode) {
+		if(isolatedPowerPorts == null) {
+			// 先清除可能遗留自旧版本单节点直通模型的僵尸 PowerNode
+			destroyLegacyAndPortNodes();
+
+			BlockPos[] ps = getPortPos();
+			java.util.Set<BlockPos> portSet = new java.util.HashSet<BlockPos>(java.util.Arrays.asList(ps));
+			isolatedPowerPorts = new TilePort[ps.length];
+			for(int i = 0; i < ps.length; i++) {
+				BlockPos p = ps[i];
+				List<ForgeDirection> dirs = new ArrayList<ForgeDirection>(6);
+				for(ForgeDirection d : ForgeDirection.VALID_DIRECTIONS) {
+					BlockPos adj = new BlockPos(p.getX() + d.offsetX, p.getY() + d.offsetY, p.getZ() + d.offsetZ);
+					// 排除指向相邻电池端口的内部方向，防止紧挨着摆放的两个端口在 UNINOS 中互相直通短接
+					if(!portSet.contains(adj)) {
+						dirs.add(d);
+					}
+				}
+				PortDef def = PortDef.make(p.getX(), p.getY(), p.getZ(), dirs.toArray(new ForgeDirection[0]));
+				isolatedPowerPorts[i] = new TilePort()
+						.setupOwner(this)
+						.setupPort(def)
+						.setupType(Nodespace.THE_POWER_PROVIDER);
+			}
+		}
+
+		for(TilePort port : isolatedPowerPorts) {
+			port.update(worldObj);
+			NodeNet net = port.getNetwork();
+			if(!(net instanceof PowerNetMK2)) continue;
+			PowerNetMK2 pnet = (PowerNetMK2) net;
+			switch(mode) {
+			case mode_input:
+				pnet.removeProvider(this);
+				pnet.addReceiver(this);
+				break;
+			case mode_output:
+				pnet.addProvider(this);
+				pnet.removeReceiver(this);
+				break;
+			case mode_buffer:
+				pnet.addProvider(this);
+				pnet.addReceiver(this);
+				break;
+			case mode_none:
+			default:
+				pnet.removeProvider(this);
+				pnet.removeReceiver(this);
+				break;
+			}
+		}
+	}
+
+	private void destroyLegacyAndPortNodes() {
+		if(worldObj == null || worldObj.isRemote) return;
+		if(this.node != null) {
+			UniNodespace.destroyNode(worldObj, this.node);
+			this.node = null;
+		}
+		UniNodespace.destroyNode(worldObj, xCoord, yCoord, zCoord, Nodespace.THE_POWER_PROVIDER);
+		for(BlockPos p : portPositions) {
+			UniNodespace.destroyNode(worldObj, p.getX(), p.getY(), p.getZ(), Nodespace.THE_POWER_PROVIDER);
+		}
+	}
+
+	@Override
+	public void invalidate() {
+		rebuildNode();
+		super.invalidate();
+	}
+
+	@Override
+	public void onChunkUnload() {
+		rebuildNode();
+		super.onChunkUnload();
 	}
 
 	/** 成型后由方块调用：记录端口、聚合容量。 */
@@ -114,17 +225,22 @@ public class TileEntityBatteryArray extends TileEntityBatteryBase {
 		markDirty();
 	}
 
-	/**
-	 * 端口坐标变了必须让基类节点重建：基类只在 {@code node == null || expired} 时才重建，
-	 * 否则电力仍连在成型前的旧坐标上，表现就是「成型后接了线却不充电」。
-	 */
+	/** 彻底清理所有独立端口节点与可能残留的旧直通节点，确保下次重新按当前端口坐标重建。 */
 	private void rebuildNode() {
 		if(worldObj == null || worldObj.isRemote) return;
-		if(this.node != null) {
-			com.hbm.uninos.UniNodespace.destroyNode(worldObj, xCoord, yCoord, zCoord,
-					api.hbm.energymk2.Nodespace.THE_POWER_PROVIDER);
-			this.node = null;
+		if(isolatedPowerPorts != null) {
+			for(TilePort port : isolatedPowerPorts) {
+				if(port == null) continue;
+				NodeNet net = port.getNetwork();
+				if(net instanceof PowerNetMK2) {
+					((PowerNetMK2) net).removeReceiver(this);
+					((PowerNetMK2) net).removeProvider(this);
+				}
+				port.disableIfPresent(worldObj);
+			}
+			isolatedPowerPorts = null;
 		}
+		destroyLegacyAndPortNodes();
 	}
 
 	private void applyStats(BatteryPackStats s) {
@@ -187,6 +303,33 @@ public class TileEntityBatteryArray extends TileEntityBatteryBase {
 	@Override
 	public long getMaxPower() {
 		return maxPower;
+	}
+
+	@Override
+	public short getRelevantMode(boolean useCache) {
+		if(useCache) return this.localModeCache;
+		boolean powered = worldObj != null && worldObj.isBlockIndirectlyGettingPowered(xCoord, yCoord, zCoord);
+		if(!powered && worldObj != null) {
+			for(BlockPos pos : getPortPos()) {
+				if(worldObj.isBlockIndirectlyGettingPowered(pos.getX(), pos.getY(), pos.getZ())) {
+					powered = true;
+					break;
+				}
+			}
+		}
+		this.localModeCache = powered ? this.redHigh : this.redLow;
+		return this.localModeCache;
+	}
+
+	@Override
+	public void receiveControl(EntityPlayer player, NBTTagCompound data) {
+		super.receiveControl(player, data);
+		if(worldObj != null && !worldObj.isRemote) {
+			short mode = getRelevantMode(false);
+			if(assembled) updateIsolatedPowerPorts(mode);
+			markDirty();
+			this.networkPackNT(100);
+		}
 	}
 
 	@Override

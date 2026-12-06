@@ -68,4 +68,12 @@ public class TileEntityLargeThermalPowerStationPort extends TileEntityProxyCombo
 				? ((IFluidStandardSenderMK2) core).getSendingTanks()
 				: new FluidTank[0];
 	}
+
+	@Override
+	public int[] getReceivingPressureRange(com.hbm.inventory.fluid.FluidType type) {
+		TileEntity core = this.getTile();
+		return core instanceof api.hbm.fluidmk2.IFluidReceiverMK2
+				? ((api.hbm.fluidmk2.IFluidReceiverMK2) core).getReceivingPressureRange(type)
+				: DEFAULT_PRESSURE_RANGE;
+	}
 }

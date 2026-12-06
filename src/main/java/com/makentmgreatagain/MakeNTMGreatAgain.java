@@ -77,7 +77,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 
     public static final String MODID = "makentmgreatagain";
     public static final String NAME = "Make NTM Great Again";
-    public static final String VERSION = "1.0.41_5894-5853H261";
+    public static final String VERSION = "1.0.42_5894-5853H261";
 
     /** 统一用这个 logger 打日志，输出会带上模组名，比 System.out.println 好排查。 */
     public static final Logger LOG = LogManager.getLogger(NAME);
@@ -136,6 +136,8 @@ public class MakeNTMGreatAgain implements IGuiHandler {
     public static final int GUI_TACHYON_TRANSITION_SYSTEM = 24;
     /** GUI ID：工业发酵器 */
     public static final int GUI_INDUSTRIAL_FERMENTER = 25;
+    /** GUI ID：工业酿造机 */
+    public static final int GUI_INDUSTRIAL_BREWER = 26;
 
     /** 让 Forge 把"打开 GUI"转发到本模组实例 */
     public void registerGuiHandler() {
@@ -288,6 +290,12 @@ public class MakeNTMGreatAgain implements IGuiHandler {
             if(world.getTileEntity(x, y, z) instanceof com.makentmgreatagain.tileentity.TileEntityIndustrialFermenter)
                 return new com.makentmgreatagain.container.ContainerIndustrialFermenter(player.inventory,
                         (com.makentmgreatagain.tileentity.TileEntityIndustrialFermenter) world.getTileEntity(x, y, z));
+        }
+        if(id == GUI_INDUSTRIAL_BREWER) {
+            if(world.getTileEntity(x, y, z) instanceof com.makentmgreatagain.tileentity.TileEntityIndustrialBrewer) {
+                return new com.makentmgreatagain.container.ContainerIndustrialBrewer(player.inventory,
+                        (com.makentmgreatagain.tileentity.TileEntityIndustrialBrewer) world.getTileEntity(x, y, z));
+            }
         }
         return null;
     }
@@ -577,6 +585,8 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 				ModRecipes.addElectricBlastFurnaceRecipe();        // 电力高炉
 				ModRecipes.addParallelUpgradeAssemblyRecipes();    // 1~3级并行升级（非528装配机）
 				ModRecipes.addQuantumPulseAssemblyRecipe();
+				ModRecipes.addIndustrialFermenterAssemblyRecipe(); // 工业发酵器
+				ModRecipes.addIndustrialBrewerAssemblyRecipe();    // 工业酿造机
 				}
 				// ===== 铂细线替代（金/铅细线 → 铂细线，产出翻倍，原配方保留）=====
 				// 这三台机器要挂监听器，否则玩家删掉 config/hbmRecipes 的 json 后

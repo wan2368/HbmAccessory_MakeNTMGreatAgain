@@ -28,7 +28,7 @@ import net.minecraftforge.common.util.ForgeDirection;
 /**
  * 小型电解机核心。
  *
- * <p>2×2×3 多方块，四个底部插座都可输入或输出流体，也都可输入电力。每个插座独立成网节点，
+ * <p>3×3×4 多方块，底座四面角格共八个插座都可输入或输出流体，也都可输入电力。每个插座独立成网节点，
  * 避免多位置端口把互不相连的外部管线桥接在一起；流体仍使用一个输入罐和两个输出罐。</p>
  *
  * <p>配方直接读 {@link ElectrolyserFluidRecipes#recipes}，每 tick 现查，
@@ -129,15 +129,17 @@ public class TileEntityElectrolyzerReborn extends TileEntityMachineBase implemen
 			ForgeDirection dir = ForgeDirection.getOrientation(this.getBlockMetadata() - BlockDummyable.offset);
 			ForgeDirection rot = dir.getRotation(ForgeDirection.UP);
 
-			// 模型 +X = -dir、+Z = -rot：
-			// 输出口（模型 -Z）在 +rot 侧，侧排两格
-			PortDef out1 = PortDef.make(xCoord + rot.offsetX, yCoord, zCoord + rot.offsetZ, rot);
-			PortDef out2 = PortDef.make(xCoord - dir.offsetX + rot.offsetX, yCoord, zCoord - dir.offsetZ + rot.offsetZ, rot);
-			// 输入口（模型 +Z）在 -rot 侧，核心格 + 沿 dir 后一格
-			PortDef in1 = PortDef.make(xCoord, yCoord, zCoord, rot.getOpposite());
-			PortDef in2 = PortDef.make(xCoord - dir.offsetX, yCoord, zCoord - dir.offsetZ, rot.getOpposite());
+			// 3×3 底座四面角格共 8 个接口（±rot ± dir），均支持流体与电力收发
+			PortDef out1   = PortDef.make(xCoord + rot.offsetX + dir.offsetX, yCoord, zCoord + rot.offsetZ + dir.offsetZ, rot);
+			PortDef out2   = PortDef.make(xCoord + rot.offsetX - dir.offsetX, yCoord, zCoord + rot.offsetZ - dir.offsetZ, rot);
+			PortDef in1    = PortDef.make(xCoord - rot.offsetX + dir.offsetX, yCoord, zCoord - rot.offsetZ + dir.offsetZ, rot.getOpposite());
+			PortDef in2    = PortDef.make(xCoord - rot.offsetX - dir.offsetX, yCoord, zCoord - rot.offsetZ - dir.offsetZ, rot.getOpposite());
+			PortDef back1  = PortDef.make(xCoord - rot.offsetX + dir.offsetX, yCoord, zCoord - rot.offsetZ + dir.offsetZ, dir);
+			PortDef back2  = PortDef.make(xCoord + rot.offsetX + dir.offsetX, yCoord, zCoord + rot.offsetZ + dir.offsetZ, dir);
+			PortDef front1 = PortDef.make(xCoord - rot.offsetX - dir.offsetX, yCoord, zCoord - rot.offsetZ - dir.offsetZ, dir.getOpposite());
+			PortDef front2 = PortDef.make(xCoord + rot.offsetX - dir.offsetX, yCoord, zCoord + rot.offsetZ - dir.offsetZ, dir.getOpposite());
 
-			cachedPorts = new PortDef[] {out1, out2, in1, in2};
+			cachedPorts = new PortDef[] {out1, out2, in1, in2, back1, back2, front1, front2};
 		}
 
 		return cachedPorts;
@@ -271,10 +273,10 @@ public class TileEntityElectrolyzerReborn extends TileEntityMachineBase implemen
 		ForgeDirection dir = ForgeDirection.getOrientation(this.getBlockMetadata() - BlockDummyable.offset);
 		ForgeDirection rot = dir.getRotation(ForgeDirection.UP);
 		int[][] portCoords = new int[][] {
-			{ xCoord, yCoord, zCoord },
-			{ xCoord - dir.offsetX, yCoord, zCoord - dir.offsetZ },
-			{ xCoord + rot.offsetX, yCoord, zCoord + rot.offsetZ },
-			{ xCoord - dir.offsetX + rot.offsetX, yCoord, zCoord - dir.offsetZ + rot.offsetZ }
+			{ xCoord + rot.offsetX + dir.offsetX, yCoord, zCoord + rot.offsetZ + dir.offsetZ },
+			{ xCoord + rot.offsetX - dir.offsetX, yCoord, zCoord + rot.offsetZ - dir.offsetZ },
+			{ xCoord - rot.offsetX + dir.offsetX, yCoord, zCoord - rot.offsetZ + dir.offsetZ },
+			{ xCoord - rot.offsetX - dir.offsetX, yCoord, zCoord - rot.offsetZ - dir.offsetZ }
 		};
 
 		for(int i = 0; i < this.slots.length; i++) {
@@ -394,12 +396,10 @@ public class TileEntityElectrolyzerReborn extends TileEntityMachineBase implemen
 		return new FluidTank[] {this.tanks[0]};
 	}
 
-	/** 四个实体接口位于 ±rot 两侧；其连接方向由各自 PortDef 限定。 */
+	/** 底座四面角格共八个水平接口；其具体朝向由各自 PortDef 限定。 */
 	@Override
 	public boolean canConnect(FluidType type, ForgeDirection side) {
-		ForgeDirection dir = ForgeDirection.getOrientation(this.getBlockMetadata() - BlockDummyable.offset);
-		ForgeDirection rot = dir.getRotation(ForgeDirection.UP);
-		return side == rot || side == rot.getOpposite();
+		return side != ForgeDirection.UP && side != ForgeDirection.DOWN;
 	}
 
 	/* ---- 存档与同步 ---- */
@@ -471,12 +471,12 @@ public class TileEntityElectrolyzerReborn extends TileEntityMachineBase implemen
 
 		if(bb == null) {
 			bb = AxisAlignedBB.getBoundingBox(
-				xCoord - 1,
-				yCoord - 1,
-				zCoord - 1,
-				xCoord + 2,
-				yCoord + 4,
-				zCoord + 2);
+				xCoord - 2,
+				yCoord,
+				zCoord - 2,
+				xCoord + 3,
+				yCoord + 5,
+				zCoord + 3);
 		}
 
 		return bb;

@@ -171,25 +171,32 @@ public class ItemHoverJetPack extends JetpackBase {
 
 	@Override
 	public String getArmorTexture(ItemStack stack, net.minecraft.entity.Entity entity, int slot, String type) {
-		return MakeNTMGreatAgain.MODID + ":textures/models/hover_jetpack.png";
+		return MakeNTMGreatAgain.MODID + ":textures/models/armor/hover_jetpack.png";
 	}
 
 	@Override
 	@SideOnly(Side.CLIENT)
 	public void addInformation(ItemStack stack, EntityPlayer player, List list, boolean ext) {
 
-		list.add(EnumChatFormatting.GRAY + "模式: " + (getMode(stack) == MODE_HOVER ? "悬浮（空格升/Shift降）" : "矢量（沿视线机动）"));
-		list.add(EnumChatFormatting.DARK_GRAY + "切换模式按键: " + com.makentmgreatagain.client.HoverJetpackKeys.getBoundKeyDisplay());
+		String modeText = net.minecraft.util.StatCollector.translateToLocal(
+				getMode(stack) == MODE_HOVER ? "mnga.hover_jetpack.mode.hover" : "mnga.hover_jetpack.mode.vector");
+		list.add(EnumChatFormatting.GRAY + net.minecraft.util.StatCollector.translateToLocalFormatted(
+				"mnga.hover_jetpack.tip.mode", modeText));
+		list.add(EnumChatFormatting.DARK_GRAY + net.minecraft.util.StatCollector.translateToLocalFormatted(
+				"mnga.hover_jetpack.tip.key", com.makentmgreatagain.client.HoverJetpackKeys.getBoundKeyDisplay()));
 
 		if (player != null) {
 			ItemStack armor = findPowerArmor(player);
 			if (armor != null) {
 				IBatteryItem bat = (IBatteryItem) armor.getItem();
-				list.add(EnumChatFormatting.BLUE + "供能盔甲: " + armor.getDisplayName()
-						+ " " + BobMathUtil.getShortNumber(bat.getCharge(armor))
-						+ "/" + BobMathUtil.getShortNumber(bat.getMaxCharge(armor)) + "HE");
+				list.add(EnumChatFormatting.BLUE + net.minecraft.util.StatCollector.translateToLocalFormatted(
+						"mnga.hover_jetpack.tip.power_armor",
+						armor.getDisplayName(),
+						BobMathUtil.getShortNumber(bat.getCharge(armor)),
+						BobMathUtil.getShortNumber(bat.getMaxCharge(armor))));
 			} else {
-				list.add(EnumChatFormatting.DARK_RED + "需要穿着带电力的动力装甲");
+				list.add(EnumChatFormatting.DARK_RED + net.minecraft.util.StatCollector.translateToLocal(
+						"mnga.hover_jetpack.tip.need_armor"));
 			}
 		}
 		list.add("");

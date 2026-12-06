@@ -66,7 +66,9 @@ public class GUILargeThermalPowerStation extends com.hbm.inventory.gui.GuiInfoCo
     }
 
     @Override protected void drawGuiContainerForegroundLayer(int mouseX, int mouseY) {
-        fontRendererObj.drawString(I18n.format("mnga.thermal_station.gui_title"), 96, 7, 4210752);
+        String title = I18n.format("mnga.thermal_station.gui_title");
+        int titleX = Math.max(88, 113 - fontRendererObj.getStringWidth(title) / 2);
+        fontRendererObj.drawString(title, titleX, 7, 4210752);
         fontRendererObj.drawString(I18n.format("container.inventory"), 8, 108, 4210752);
     }
 

@@ -15,6 +15,7 @@ import com.hbm.tileentity.IBufPacketReceiver;
 import com.hbm.tileentity.IUpgradeInfoProvider;
 import com.hbm.tileentity.TileEntityMachineBase;
 import com.hbm.tileentity.TilePort.PortDef;
+import com.hbm.util.BobMathUtil;
 import com.hbm.util.i18n.I18nUtil;
 import com.makentmgreatagain.blocks.BlockIndustrialFermenter;
 import com.makentmgreatagain.init.ModBlocks;
@@ -35,7 +36,7 @@ import net.minecraftforge.common.util.ForgeDirection;
 /**
  * 工业发酵器（5×3×5 多方块机器）完整逻辑：
  * <ul>
- *   <li>槽位 0：电池放电槽；槽位 1：输入流体识别码槽；槽位 2 / 6：双升级槽（仅支持红色速度 SPEED 与绿色效率 EFFECT）；</li>
+ *   <li>槽位 0：电池放电槽；槽位 1：输入流体识别码槽；槽位 2 / 6：双升级槽（红色速度 SPEED、绿色效率 EFFECT、黑色超速传动 OVERDRIVE）；</li>
  *   <li>槽位 3：固体输入槽；槽位 4..5：2 格固体输出槽；</li>
  *   <li>储液槽 0：输入流体槽（16,000 mB）；储液槽 1：主输出流体槽（16,000 mB，实时同步到 3D 正面视窗）；储液槽 2：副输出流体槽（16,000 mB）；</li>
  *   <li>支持「固体+流体」「纯固体」「纯流体」三类自动匹配配方。</li>
@@ -68,9 +69,10 @@ public class TileEntityIndustrialFermenter extends TileEntityMachineBase
 
 	public long power = 0L;
 	public int progress = 0;
-	public int maxProgress = 100;
+	public int maxProgress = 200;
 	public long currentPowerRate = 0L;
 	public boolean isRunning = false;
+	private FermenterRecipe activeRecipe = null;
 
 	/** tanks[0]: 输入流体槽；tanks[1]: 主输出槽（同步到 3D 视窗）；tanks[2]: 副输出槽 */
 	public FluidTank[] tanks;
@@ -94,7 +96,7 @@ public class TileEntityIndustrialFermenter extends TileEntityMachineBase
 	public static boolean isValidUpgrade(ItemStack stack) {
 		if(stack == null || !(stack.getItem() instanceof ItemMachineUpgrade)) return false;
 		UpgradeType type = ((ItemMachineUpgrade) stack.getItem()).type;
-		return type == UpgradeType.SPEED || type == UpgradeType.EFFECT;
+		return type == UpgradeType.SPEED || type == UpgradeType.EFFECT || type == UpgradeType.OVERDRIVE;
 	}
 
 	private PortDef[] getPorts() {
@@ -123,26 +125,40 @@ public class TileEntityIndustrialFermenter extends TileEntityMachineBase
 		this.setupAllPorts(ports);
 		this.updatePortPIFIFO();
 
-		// 3. 计算双升级芯片等级（仅支持红色速度 SPEED 与绿色效率 EFFECT，同类叠加封顶 Mk.III）
+		// 3. 计算双升级芯片等级（红色速度 SPEED、绿色效率 EFFECT、黑色超速传动 OVERDRIVE，同类叠加封顶 Mk.III）
 		int speedTier = 0;
 		int effectTier = 0;
+		int overTier = 0;
 		for(int upgSlot : new int[] { SLOT_UPGRADE_1, SLOT_UPGRADE_2 }) {
 			ItemStack upg = slots[upgSlot];
 			if(upg != null && upg.getItem() instanceof ItemMachineUpgrade) {
 				ItemMachineUpgrade itemUpg = (ItemMachineUpgrade) upg.getItem();
 				if(itemUpg.type == UpgradeType.SPEED) speedTier += itemUpg.tier;
 				else if(itemUpg.type == UpgradeType.EFFECT) effectTier += itemUpg.tier;
+				else if(itemUpg.type == UpgradeType.OVERDRIVE) overTier += itemUpg.tier;
 			}
 		}
 		speedTier = Math.max(0, Math.min(3, speedTier));
 		effectTier = Math.max(0, Math.min(3, effectTier));
+		overTier = Math.max(0, Math.min(3, overTier));
 
 		// 4. 匹配当前发酵配方并推进进度（绿色效率芯片仅对含固体输入的配方生效，纯流体配方不增加产出）
 		FermenterRecipe recipe = IndustrialFermenterRecipes.match(slots[SLOT_SOLID_IN], tanks[0]);
-		int appliedEffectTier = (recipe != null && recipe.solidInput != null) ? effectTier : 0;
+		// 切换配方时立即打断并清空当前进度
+		if(recipe != this.activeRecipe) {
+			if(this.progress != 0) {
+				this.progress = 0;
+				this.markDirty();
+			}
+			this.activeRecipe = recipe;
+		}
+		int appliedEffectTier = (recipe != null && recipe.hasSolid()) ? effectTier : 0;
 		if(recipe != null && canOutput(recipe, appliedEffectTier)) {
-			int effDuration = Math.max(5, Math.round(recipe.duration / (1.0F + SPEED_BONUS[speedTier])));
-			long effPower = Math.max(1L, Math.round(recipe.powerPerTick * (1.0D + SPEED_POWER_PENALTY[speedTier])));
+			// 黑色超速传动：耗时按 2^等级 缩短、耗电按 4^等级 放大（与大型离心机、大型催化化工厂同一套倍率）
+			double speedFactor = (1.0D + SPEED_BONUS[speedTier]) * Math.pow(2.0D, overTier);
+			double powerFactor = (1.0D + SPEED_POWER_PENALTY[speedTier]) * Math.pow(4.0D, overTier);
+			int effDuration = Math.max(5, (int) Math.round(recipe.duration / speedFactor));
+			long effPower = Math.max(1L, Math.round(recipe.powerPerTick * powerFactor));
 			this.maxProgress = effDuration;
 			this.currentPowerRate = effPower;
 
@@ -157,10 +173,19 @@ public class TileEntityIndustrialFermenter extends TileEntityMachineBase
 				}
 				this.markDirty();
 			} else {
-				this.isRunning = false;
+				// 断电时打断当前配方进度
+				if(this.progress != 0 || this.isRunning) {
+					this.progress = 0;
+					this.isRunning = false;
+					this.markDirty();
+				}
 			}
 		} else {
+			if(this.progress != 0 || this.isRunning) {
+				this.markDirty();
+			}
 			this.progress = 0;
+			this.activeRecipe = null;
 			this.currentPowerRate = 0L;
 			this.isRunning = false;
 		}
@@ -197,8 +222,8 @@ public class TileEntityIndustrialFermenter extends TileEntityMachineBase
 	}
 
 	private void craft(FermenterRecipe r, int effectTier) {
-		if(r.solidInput != null) {
-			this.decrStackSize(SLOT_SOLID_IN, r.solidInput.stackSize);
+		if(r.hasSolid()) {
+			this.decrStackSize(SLOT_SOLID_IN, r.getSolidCount());
 		}
 		if(r.fluidInput != null) {
 			tanks[0].setFill(Math.max(0, tanks[0].getFill() - r.fluidInput.fill));
@@ -222,7 +247,7 @@ public class TileEntityIndustrialFermenter extends TileEntityMachineBase
 	// ==================== IUpgradeInfoProvider 芯片提示 ====================
 	@Override
 	public boolean canProvideInfo(UpgradeType type, int level, boolean extendedInfo) {
-		return type == UpgradeType.SPEED || type == UpgradeType.EFFECT;
+		return type == UpgradeType.SPEED || type == UpgradeType.EFFECT || type == UpgradeType.OVERDRIVE;
 	}
 
 	@Override
@@ -234,6 +259,8 @@ public class TileEntityIndustrialFermenter extends TileEntityMachineBase
 			info.add(EnumChatFormatting.RED + I18nUtil.resolveKey(IUpgradeInfoProvider.KEY_CONSUMPTION, "+" + SPEED_POWER_PCT[tier] + "%"));
 		} else if(type == UpgradeType.EFFECT) {
 			info.add(EnumChatFormatting.GREEN + I18nUtil.resolveKey("upgrade.industrial_fermenter.fluid_output", "+" + EFFECT_FLUID_PCT[tier] + "%"));
+		} else if(type == UpgradeType.OVERDRIVE) {
+			info.add((BobMathUtil.getBlink() ? EnumChatFormatting.RED : EnumChatFormatting.DARK_GRAY) + "YES");
 		}
 	}
 
@@ -242,6 +269,7 @@ public class TileEntityIndustrialFermenter extends TileEntityMachineBase
 		HashMap<UpgradeType, Integer> upgrades = new HashMap<UpgradeType, Integer>();
 		upgrades.put(UpgradeType.SPEED, 3);
 		upgrades.put(UpgradeType.EFFECT, 3);
+		upgrades.put(UpgradeType.OVERDRIVE, 3);
 		return upgrades;
 	}
 

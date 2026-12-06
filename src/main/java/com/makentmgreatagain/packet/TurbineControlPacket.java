@@ -12,7 +12,7 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 
 /**
- * 工业燃气轮机控制包（C→S）：kind0=开关，kind1=节流阀挡位。
+ * 工业燃气轮机控制包（C→S）：kind0=启停开关，kind1=节流阀开度(0~100)，kind2=AUTO自动控流开关，kind3=满电停机开关。
  * 世界操作入队由 {@link ExtractorSwitchPacket.ServerTaskPump} 搬回主线程。
  */
 public class TurbineControlPacket implements IMessage {
@@ -56,7 +56,23 @@ public class TurbineControlPacket implements IMessage {
 							&& MachinePacketSecurity.canOperate(player, te)) {
 						TileEntityIndustrialGasTurbine t = (TileEntityIndustrialGasTurbine) te;
 						if(msg.kind == 0) t.trySetRunning(msg.value != 0);
-						else if(msg.kind == 1) t.setThrottle(msg.value);
+						else if(msg.kind == 1) {
+							t.setAutoThrottle(false);
+							t.setThrottle(msg.value);
+						} else if(msg.kind == 2) {
+							if(msg.value == 0) {
+								t.setAutoThrottle(false);
+								t.setAutoStopWhenFull(false);
+							} else if(msg.value == 2) {
+								t.setAutoStopWhenFull(true);
+								t.setAutoThrottle(true);
+							} else {
+								t.setAutoStopWhenFull(false);
+								t.setAutoThrottle(true);
+							}
+						} else if(msg.kind == 3) {
+							t.setAutoStopWhenFull(msg.value != 0);
+						}
 					}
 				}
 			});

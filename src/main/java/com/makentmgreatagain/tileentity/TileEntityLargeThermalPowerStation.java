@@ -131,27 +131,34 @@ public class TileEntityLargeThermalPowerStation extends com.hbm.tileentity.TileE
 
         if(worldObj.isRemote) {
             updateAudio();
+            updateChimneySmoke();
             return;
         }
 
-        // 电力输出：4 个接口全部作为供电端口
+        // 首次 tick 自检 6 个接口的代理 TE（保证旧存档/块更新后均有转发代理）
+        ensurePortProxies();
+
+        // 电力输出：6 个接口全部作为供电端口
         this.setupPowerPorts(this.getPowerPorts());
         for(TilePort port : this.powerPorts) port.update(worldObj);
         this.providePower();
 
-        // 流体收发端口：收压缩空气/液氧，发烟雾（接排气管→烟囱冒烟）
-        this.setupFluidPorts(this.getPowerPorts());
-        this.updatePortFIFO();
+        // 烟雾排气输出端口（只注册发送端，避免与下方流体输入端口在同一坐标冲突）
+        this.setupFluidOutPorts(this.getSendingTanks(), PortDef.combine(this.getPowerPorts()));
+        if(this.fluidOutPorts != null) {
+            for(TilePort port : this.fluidOutPorts) port.update(worldObj);
+            this.provideFluid(this.getSendingTanks());
+        }
 
-        // 流体输入端口（罐型变化时重建，参照工业燃气轮机）
-        updateFluidInputPorts();
-
-        // 识别码：只认压缩空气/液氧，其他流体不改变罐型
+        // 先处理内部识别码（只认压缩空气/液氧），再按当前罐型重建流体输入端口，确保完全以内部识别码为准
         if(slots[SLOT_FLUID_ID] != null && slots[SLOT_FLUID_ID].getItem() instanceof com.hbm.items.machine.IItemFluidIdentifier) {
             FluidType f = ((com.hbm.items.machine.IItemFluidIdentifier) slots[SLOT_FLUID_ID].getItem())
                     .getType(worldObj, xCoord, yCoord, zCoord, slots[SLOT_FLUID_ID]);
             if(isBoostFluid(f)) ensureTankType(tanks[0], f);
         }
+
+        // 流体输入端口（严格按当前罐型注册，罐型变化时自动重建）
+        updateFluidInputPorts();
 
         // 桶入 / 满桶出
         tanks[0].loadTank(SLOT_BUCKET_IN, SLOT_BUCKET_OUT, slots);
@@ -203,10 +210,10 @@ public class TileEntityLargeThermalPowerStation extends com.hbm.tileentity.TileE
             power = Math.min(MAX_POWER, power + prod);
             lastProduction = prod;
 
-            // 污染：燃烧期间每秒 0.32 烟炱，不排重金属。
+            // 污染：燃烧期间每秒 0.08 烟炱（较原版 0.32 降低 75%），不排重金属。
             // 烟雾进罐经接口/排气管送烟囱冒烟；不接烟囱时罐满溢出直排，同样污染周围
             if(worldObj.getTotalWorldTime() % 20 == 0) {
-                this.pollute(PollutionType.SOOT, 0.32F);
+                this.pollute(PollutionType.SOOT, 0.08F);
             }
 
             // 灰烬：每 3 热值 +1（与耗热同比）；灰烬槽满时暂停积攒，避免吞进度
@@ -328,14 +335,57 @@ public class TileEntityLargeThermalPowerStation extends com.hbm.tileentity.TileE
         if(!enabled || heat < heatPerTick()) return;
 
         // 与 HBM 火箱同款：燃烧期间平均约每秒一次火焰噼啪，音调随机偏低沉。
-        // 燃烧视觉是 GUI 内 (192,0)→(105,34) 的火焰块覆盖，不在世界里喷粒子
         if(worldObj.rand.nextInt(15) == 0 && !muffled) {
             worldObj.playSoundEffect(xCoord + 0.5D, yCoord + 0.5D, zCoord + 0.5D,
                     "fire.fire", 1.0F, 0.5F + worldObj.rand.nextFloat() * 0.5F);
         }
     }
 
+    /** 客户端烟囱口烟雾渲染：仅在开机且正在燃烧时从烟囱正中缓慢升起高烟柱 */
+    private void updateChimneySmoke() {
+        if(!enabled || heat < heatPerTick()) return;
+
+        double ox = 0.0D, oz = -2.75D;
+        switch(this.getBlockMetadata() - BlockDummyable.offset) {
+        case 2: ox =  0.0D; oz =  2.75D; break; // NORTH
+        case 3: ox =  0.0D; oz = -2.75D; break; // SOUTH
+        case 4: ox =  2.75D; oz =  0.0D; break; // WEST
+        case 5: ox = -2.75D; oz =  0.0D; break; // EAST
+        }
+        com.makentmgreatagain.MakeNTMGreatAgain.proxy.spawnThermalSmoke(
+                worldObj, xCoord + 0.5D + ox, yCoord + 13.75D, zCoord + 0.5D + oz);
+    }
+
     /* ========================== 流体端口 / 白名单 ========================== */
+
+    private boolean portsVerified;
+
+    /** 确保 6 个接口方块均挂有代理 TE 并缓存核心坐标，避免管道/电线/漏斗找不到转发目标 */
+    private void ensurePortProxies() {
+        if(portsVerified) return;
+        portsVerified = true;
+        if(!(this.getBlockType() instanceof BlockLargeThermalPowerStation)) return;
+        BlockLargeThermalPowerStation block = (BlockLargeThermalPowerStation) this.getBlockType();
+        ForgeDirection dir = ForgeDirection.getOrientation(this.getBlockMetadata() - BlockDummyable.offset);
+        for(int[] port : block.getPortsAtCore(dir)) {
+            int px = xCoord + port[0], py = yCoord + port[1], pz = zCoord + port[2];
+            if(worldObj.getBlock(px, py, pz) != block) continue;
+            int meta = worldObj.getBlockMetadata(px, py, pz);
+            if(!block.hasExtra(meta) && meta <= 5) {
+                block.makeExtra(worldObj, px, py, pz);
+            }
+            net.minecraft.tileentity.TileEntity te = worldObj.getTileEntity(px, py, pz);
+            if(!(te instanceof TileEntityLargeThermalPowerStationPort)) {
+                te = new TileEntityLargeThermalPowerStationPort();
+                worldObj.setTileEntity(px, py, pz, te);
+            }
+            TileEntityLargeThermalPowerStationPort proxy = (TileEntityLargeThermalPowerStationPort) te;
+            if(proxy.cachedPosition == null) {
+                proxy.cachedPosition = new com.hbm.util.fauxpointtwelve.BlockPos(xCoord, yCoord, zCoord);
+                proxy.markDirty();
+            }
+        }
+    }
 
     protected PortDef[] cachedPowerPorts;
     public PortDef[] getPowerPorts() {
@@ -344,8 +394,9 @@ public class TileEntityLargeThermalPowerStation extends com.hbm.tileentity.TileE
             int[][] ports = ((BlockLargeThermalPowerStation) this.getBlockType()).getPortsAtCore(dir);
             cachedPowerPorts = new PortDef[ports.length];
             for(int i = 0; i < ports.length; i++) {
+                ForgeDirection sideFace = ForgeDirection.getOrientation(ports[i][3]);
                 cachedPowerPorts[i] = PortDef.make(xCoord + ports[i][0], yCoord + ports[i][1], zCoord + ports[i][2],
-                        ForgeDirection.getOrientation(ports[i][3]));
+                        sideFace, ForgeDirection.DOWN);
             }
         }
         return cachedPowerPorts;
@@ -364,24 +415,20 @@ public class TileEntityLargeThermalPowerStation extends com.hbm.tileentity.TileE
         if(rebuild) {
             if(fluidInputPorts != null) for(TilePort port : fluidInputPorts) port.disableIfPresent(worldObj);
             PortDef[] ports = getPowerPorts();
-            java.util.List<FluidType> types = new java.util.ArrayList<FluidType>();
-            for(FluidTank tank : tanks) {
-                FluidType type = tank.getTankType();
-                if(type == null || sameFluid(type, Fluids.NONE)) continue;
-                boolean found = false;
-                for(FluidType existing : types) if(sameFluid(existing, type)) found = true;
-                if(!found) types.add(type);
-            }
-            fluidInputPorts = new TilePort[types.size() * ports.length];
-            for(int t = 0; t < types.size(); t++) {
+            // 严格只为当前罐型（由内部识别码决定）注册流体输入端口，不被外部管道强改流体
+            FluidType activeType = tanks[0].getTankType();
+            if(activeType != null && isBoostFluid(activeType)) {
+                fluidInputPorts = new TilePort[ports.length];
                 for(int p = 0; p < ports.length; p++) {
                     PortDef def = ports[p];
                     TilePort port = new TilePort().setupOwner(this)
                             .setupPositions(def.portPositions)
                             .setupConnections(def.portConnections);
-                    port.setupType(types.get(t).getNetworkProvider());
-                    fluidInputPorts[t * ports.length + p] = port;
+                    port.setupType(activeType.getNetworkProvider());
+                    fluidInputPorts[p] = port;
                 }
+            } else {
+                fluidInputPorts = new TilePort[0];
             }
             configuredFluidTypes = new FluidType[tanks.length];
             for(int i = 0; i < tanks.length; i++) configuredFluidTypes[i] = tanks[i].getTankType();
@@ -431,31 +478,27 @@ public class TileEntityLargeThermalPowerStation extends com.hbm.tileentity.TileE
     @Override public FluidTank[] getSendingTanks() { return getSmokeTanks(); }
 
     @Override public boolean canConnect(FluidType type, ForgeDirection dir) {
-        // 烟雾是外送流体：连接判定必须放行，排气管/烟囱的连接纹理才画得出来
-        // （实际接收仍由 getDemand/transferFluid 的白名单把关，不会收进烟雾）
-        if(type == Fluids.SMOKE || type == Fluids.SMOKE_LEADED || type == Fluids.SMOKE_POISON) return true;
-        return isBoostFluid(type) && getDemand(type, tanks[0].getPressure()) > 0;
+        // 允许任意方向与空流体/助推流体/烟雾管道视觉连接（参照 HBM 本体燃气轮机等机器）；
+        // 实际进液仍由 getDemand/transferFluid 严格白名单把关，只收压缩空气/液氧
+        return dir != ForgeDirection.UNKNOWN;
     }
 
     @Override public long getDemand(FluidType type, int pressure) {
-        if(!isBoostFluid(type)) return 0;
-        if(sameFluid(tanks[0].getTankType(), type) && tanks[0].getPressure() == pressure)
+        if(!isBoostFluid(type) || !sameFluid(tanks[0].getTankType(), type)) return 0;
+        if(pressure < 0 || pressure > HIGHEST_VALID_PRESSURE) return 0;
+        if(tanks[0].getFill() == 0) return tanks[0].getMaxFill();
+        if(tanks[0].getPressure() == pressure)
             return Math.max(0, tanks[0].getMaxFill() - tanks[0].getFill());
-        // 空罐可认领两种助推流体之一
-        if(sameFluid(tanks[0].getTankType(), Fluids.NONE) && tanks[0].getFill() == 0
-                && pressure >= 0 && pressure <= HIGHEST_VALID_PRESSURE)
-            return tanks[0].getMaxFill();
         return 0;
     }
 
     @Override public long transferFluid(FluidType type, int pressure, long amount) {
-        if(amount <= 0 || !isBoostFluid(type)) return amount;
-        if(sameFluid(tanks[0].getTankType(), Fluids.NONE) && tanks[0].getFill() == 0
-                && pressure >= 0 && pressure <= HIGHEST_VALID_PRESSURE) {
-            ensureTankType(tanks[0], type);
+        if(amount <= 0 || !isBoostFluid(type) || !sameFluid(tanks[0].getTankType(), type)) return amount;
+        if(pressure < 0 || pressure > HIGHEST_VALID_PRESSURE) return amount;
+        if(tanks[0].getFill() == 0) {
             tanks[0].withPressure(pressure);
         }
-        if(sameFluid(tanks[0].getTankType(), type) && tanks[0].getPressure() == pressure) {
+        if(tanks[0].getPressure() == pressure) {
             int add = (int) Math.min(amount, Math.max(0, tanks[0].getMaxFill() - tanks[0].getFill()));
             tanks[0].setFill(tanks[0].getFill() + add);
             amount -= add;
@@ -464,10 +507,9 @@ public class TileEntityLargeThermalPowerStation extends com.hbm.tileentity.TileE
     }
 
     @Override public int[] getReceivingPressureRange(FluidType type) {
-        if(!isBoostFluid(type)) return DEFAULT_PRESSURE_RANGE;
-        if(sameFluid(tanks[0].getTankType(), type)) return new int[] { tanks[0].getPressure(), tanks[0].getPressure() };
-        if(sameFluid(tanks[0].getTankType(), Fluids.NONE)) return new int[] { 0, HIGHEST_VALID_PRESSURE };
-        return DEFAULT_PRESSURE_RANGE;
+        if(!isBoostFluid(type) || !sameFluid(tanks[0].getTankType(), type)) return DEFAULT_PRESSURE_RANGE;
+        if(tanks[0].getFill() == 0) return new int[] { 0, HIGHEST_VALID_PRESSURE };
+        return new int[] { tanks[0].getPressure(), tanks[0].getPressure() };
     }
 
     /* ========================== 物品 / 自动化 ========================== */
@@ -563,7 +605,7 @@ public class TileEntityLargeThermalPowerStation extends com.hbm.tileentity.TileE
 
     @Override @SideOnly(Side.CLIENT)
     public AxisAlignedBB getRenderBoundingBox() {
-        return AxisAlignedBB.getBoundingBox(xCoord - 2, yCoord - 1, zCoord - 4, xCoord + 3, yCoord + 6, zCoord + 4);
+        return AxisAlignedBB.getBoundingBox(xCoord - 5, yCoord - 1, zCoord - 5, xCoord + 6, yCoord + 15, zCoord + 6);
     }
 
     @Override @SideOnly(Side.CLIENT)

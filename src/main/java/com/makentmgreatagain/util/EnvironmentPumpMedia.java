@@ -127,14 +127,6 @@ public final class EnvironmentPumpMedia {
 
 	/** Ⅳ 钙溶液 —— 产 钙溶液 500｜耗 水 2,000｜实际 10,500 HE/t（3,500 × 3.0）｜钙的下游用途窄，产量压到同级最低 */
 	public static final Medium CALCIUM = add("calcium", "calcium", Fluids.CALCIUM_SOLUTION, 500, Fluids.WATER, 2_000, 3_500, 4);
-	/**
-	 * Ⅳ 氦-4 —— 产 氦-4 100｜耗 水 1,000｜实际 10,500 HE/t（3,500 × 3.0）
-	 *
-	 * 产量刻意压到同级最低：氦-4 的主来源是聚变堆副产（D-D / D-T 各 1,000 mB / 100t，
-	 * 约 200 mB/s）与 PUREX 的 ICF 靶丸回收（每个 1,250），泵只是「没开聚变时的小补」。
-	 * 泵不消耗燃料、只烧电，若给到与聚变同量级就成了无限白送。
-	 */
-	public static final Medium HELIUM = add("helium", "helium", Fluids.HELIUM4, 100, Fluids.WATER, 1_000, 3_500, 4);
 	/** Ⅳ 末影果汁 —— 产 末影果汁 1,000｜耗 水 2,000｜实际 10,500 HE/t（末地专属） */
 	public static final Medium ENDER = add("ender", "enderjuice", Fluids.ENDERJUICE, 1_000, Fluids.WATER, 2_000, 3_500, 4);
 	/** Ⅳ 铝土矿溶液 —— 产 铝土矿溶液 1,000 + 副产 水 3,000｜耗 碱液 2,000（1 进 2 出）｜实际 10,500 HE/t */
@@ -188,8 +180,6 @@ public final class EnvironmentPumpMedia {
 		bind(LAVA, "hell");
 		// 山地 / 山地边缘 / 山地+ → 钙溶液
 		bind(CALCIUM, "extremehills", "extremehillsedge", "extremehillsplus");
-		// 石滩 → 氦-4（花岗岩基岩中的放射性衰变产物）
-		bind(HELIUM, "stonebeach");
 		// 恶地 / 恶地高原 F / 恶地高原 → 铝土矿溶液
 		bind(BAUXITE, "mesa", "mesaplateauf", "mesaplateau");
 		// 末地 → 末影果汁（维度判定优先）
