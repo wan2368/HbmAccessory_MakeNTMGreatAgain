@@ -18,27 +18,58 @@ import com.hbm.inventory.fluid.trait.FT_Flammable;
 import com.hbm.inventory.fluid.trait.FT_PWRModerator;
 import com.hbm.inventory.fluid.trait.FT_Pheromone;
 import com.hbm.inventory.fluid.trait.FT_Poison;
+import com.hbm.inventory.fluid.trait.FT_Polluting;
 import com.hbm.inventory.fluid.trait.FT_Toxin;
+import com.hbm.inventory.fluid.trait.FT_Toxin.ToxinDirectDamage;
+import com.hbm.inventory.fluid.trait.FT_Toxin.ToxinEffects;
+import com.hbm.inventory.fluid.trait.FT_Toxin.ToxinEntry;
 import com.hbm.inventory.fluid.trait.FT_VentRadiation;
 import com.hbm.inventory.fluid.trait.FluidTrait;
+import com.hbm.render.util.EnumSymbol;
+import com.hbm.inventory.material.Mats;
+import com.hbm.inventory.material.Mats.MaterialStack;
+import com.hbm.inventory.material.NTMMaterial;
 import com.hbm.items.ItemEnums.EnumPlantType;
 import com.hbm.items.ModItems;
+import com.hbm.items.machine.ItemBreedingRod;
+import com.hbm.items.machine.ItemFluidTank;
+import com.hbm.items.machine.ItemFuelRod;
+import com.hbm.items.machine.ItemPWRFuel;
+import com.hbm.items.machine.ItemPileRod;
+import com.hbm.items.machine.ItemPileRodMK2;
+import com.hbm.items.machine.ItemRBMKPellet;
+import com.hbm.items.machine.ItemRBMKRod;
+import com.hbm.items.machine.ItemRTGPellet;
+import com.hbm.items.machine.ItemWatzPellet;
+import com.hbm.items.machine.ItemZirnoxRod;
 import com.hbm.potion.HbmPotion;
 import com.makentmgreatagain.brew.BrewData.BrewEffect;
 import com.makentmgreatagain.init.ModFluids;
 import com.makentmgreatagain.items.ItemIndustrialBottle;
 
+import api.hbm.energymk2.IBatteryItem;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockBush;
+import net.minecraft.enchantment.Enchantment;
+import net.minecraft.enchantment.EnchantmentHelper;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.Item;
+import net.minecraft.item.ItemArmor;
 import net.minecraft.item.ItemBlock;
+import net.minecraft.item.ItemBow;
+import net.minecraft.item.ItemEnchantedBook;
 import net.minecraft.item.ItemFood;
 import net.minecraft.item.ItemPotion;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.ItemSword;
+import net.minecraft.item.ItemTool;
 import net.minecraft.potion.Potion;
 import net.minecraft.potion.PotionEffect;
+import net.minecraft.tileentity.TileEntityFurnace;
+import net.minecraftforge.fluids.FluidContainerRegistry;
+import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.fluids.IFluidContainerItem;
 import net.minecraftforge.oredict.OreDictionary;
 
 /**
@@ -54,8 +85,9 @@ public final class BrewRegistry {
 	public static final int CAT_FRUIT = 2;    // 果蔬/风味
 	public static final int CAT_HERB = 3;     // 药材/萃取料
 	public static final int CAT_WOOD = 4;     // 橡木/木炭/增香过滤
-	public static final int CAT_NUCLEAR = 5;  // 核科技/奇葩特调料
-	public static final int CAT_TOXIC = 6;    // 工业毒物/黑暗料理
+	public static final int CAT_NUCLEAR = 5;    // 核科技/奇葩特调料
+	public static final int CAT_TOXIC = 6;      // 工业毒物/黑暗料理
+	public static final int CAT_INDUSTRIAL = 7; // 非食用工业零件/工具/奇葩杂料
 
 	/** 陈酿/酿造器皿分类（放入 SLOT_CATALYST 槽位触发不同独特酿造法） */
 	public static final int VESSEL_NONE = 0;
@@ -213,14 +245,14 @@ public final class BrewRegistry {
 				6, 14, 22, 18, 0F, 0F, 0, false, false, true, Potion.damageBoost.id, 1800, 1, "铁锈腥烈"));
 		regFluid(Fluids.COLLOID, new FluidProfile("胶质", 0x8A7A68, 8.0F, 8.0F,
 				8, 12, 18, 10, 0F, 0F, 0, false, false, true, -1, 0, 0, "黏稠挂杯"));
-		regFluid(Fluids.SCHRABIDIC, new FluidProfile("铯蓝奇点", 0x4DF5FF, 45.0F, 12.0F,
-				10, 15, 15, 35, 8.0F, 0F, 20, true, true, false, Potion.resistance.id, 3600, 2, "超重核悸动"));
-		regFluid(Fluids.BALEFIRE, new FluidProfile("野火", 0x7CFF3B, 55.0F, 8.0F,
-				0, 10, 25, 60, 18.0F, 0F, 0, true, true, false, Potion.fireResistance.id, 4800, 0, "绿焰灼喉"));
+		regFluid(Fluids.SCHRABIDIC, new FluidProfile("铯蓝奇点", 0x4DF5FF, 45.0F, -10.0F,
+				4, 65, 25, 40, 12.0F, 0F, 20, true, true, false, Potion.harm.id, 20, 2, "强酸蚀骨"));
+		regFluid(Fluids.BALEFIRE, new FluidProfile("野火", 0x7CFF3B, 55.0F, -6.0F,
+				0, 42, 28, 72, 18.0F, 0F, 0, true, true, false, Potion.harm.id, 20, 1, "绿焰灼喉"));
 		regFluid(Fluids.OIL, new FluidProfile("石油", 0x1A1A1A, 4.0F, -18.0F,
 				0, 5, 55, 30, 0F, 0F, 0, false, true, false, Potion.poison.id, 400, 0, "工业废液"));
-		regFluid(Fluids.SULFURIC_ACID, new FluidProfile("酸蚀", 0xC8D926, 2.0F, -20.0F,
-				0, 75, 25, 40, 0F, 0F, 0, false, true, false, Potion.wither.id, 200, 0, "蚀喉强酸"));
+		regFluid(Fluids.SULFURIC_ACID, new FluidProfile("酸蚀", 0xC8D926, 2.0F, -22.0F,
+				0, 75, 25, 40, 0F, 0F, 0, false, true, false, Potion.harm.id, 20, 1, "蚀喉强酸"));
 
 		if(ModFluids.METHANOL != null && ModFluids.METHANOL.type != null) {
 			regFluid(ModFluids.METHANOL.type, new FluidProfile("工业假酒", 0xDCEAF0, 48.0F, -12.0F,
@@ -255,12 +287,29 @@ public final class BrewRegistry {
 			regFluid(ModFluids.FUSEL_OIL.type, new FluidProfile("杂醇", 0xC4A44E, 44.0F, 4.0F,
 					6, 8, 26, 40, 0F, 0F, 0, false, false, true, Potion.damageBoost.id, 1800, 1, "重馏油香"));
 		}
+		// 精馏塔 (WD 模式) 4 种高纯精馏基液（阶梯 3：恢复满血属性并对口配方额外加成）
+		if(ModFluids.GRAIN_SPIRIT != null && ModFluids.GRAIN_SPIRIT.type != null) {
+			regFluid(ModFluids.GRAIN_SPIRIT.type, new FluidProfile("酒心", 0xF5E7B8, 46.0F, 28.0F,
+					18, 4, 8, 18, 0F, 0F, 5, false, false, true, Potion.damageBoost.id, 2200, 0, "精馏酒心"));
+		}
+		if(ModFluids.FRUIT_BRANDY != null && ModFluids.FRUIT_BRANDY.type != null) {
+			regFluid(ModFluids.FRUIT_BRANDY.type, new FluidProfile("果香", 0xD4525E, 38.0F, 28.0F,
+					30, 16, 6, 10, 0F, 0F, 5, false, false, true, Potion.regeneration.id, 1600, 0, "果香酒心"));
+		}
+		if(ModFluids.NUKA_DISTILLATE != null && ModFluids.NUKA_DISTILLATE.type != null) {
+			regFluid(ModFluids.NUKA_DISTILLATE.type, new FluidProfile("核心", 0xD9652B, 42.0F, 27.0F,
+					34, 10, 8, 16, 0F, 0F, 12, false, false, true, Potion.moveSpeed.id, 2600, 0, "焦糖酒心"));
+		}
+		if(ModFluids.XEN_ESSENCE != null && ModFluids.XEN_ESSENCE.type != null) {
+			regFluid(ModFluids.XEN_ESSENCE.type, new FluidProfile("异精", 0x8C6CFF, 40.0F, 29.0F,
+					22, 10, 8, 14, 0.2F, 0F, 65, true, false, true, Potion.nightVision.id, 4200, 0, "异星精粹"));
+		}
 
 		// 更多 HBM 特色基底流体专属档案（其余所有流体由下方全特性引擎自动推导独特属性）
 		regFluid(Fluids.ENDERJUICE, new FluidProfile("末影", 0x1E8F7A, 20.0F, 18.0F,
 				18, 12, 14, 16, 0F, 0F, 25, true, false, false, Potion.nightVision.id, 3600, 0, "虚空幽韵"));
-		regFluid(Fluids.LAVA, new FluidProfile("熔岩", 0xFF5A14, 38.0F, 8.0F,
-				2, 6, 22, 68, 0F, 0F, 10, false, false, false, Potion.fireResistance.id, 4800, 0, "熔岩灼喉"));
+		regFluid(Fluids.LAVA, new FluidProfile("熔岩", 0xFF5A14, 38.0F, -4.0F,
+				2, 6, 22, 78, 0F, 0F, 10, false, true, false, Potion.harm.id, 20, 0, "熔岩灼喉"));
 		regFluid(Fluids.COOLANT, new FluidProfile("冷媒", 0x72C8FF, 6.0F, 12.0F,
 				10, 14, 8, -12, 0F, 0F, 0, false, false, false, Potion.fireResistance.id, 2400, 0, "工业冰爽"));
 		regFluid(Fluids.COOLANT_HOT, new FluidProfile("热冷媒", 0xFF9E5C, 10.0F, 9.0F,
@@ -279,8 +328,8 @@ public final class BrewRegistry {
 				18, 16, 16, 26, 0F, 0F, 12, false, false, false, Potion.damageBoost.id, 2800, 1, "虫群狂躁"));
 		regFluid(Fluids.PHEROMONE_M, new FluidProfile("异化费洛蒙", 0x9F4DFF, 26.0F, 14.0F,
 				16, 18, 18, 34, 0F, 0F, 20, true, false, false, Potion.damageBoost.id, 3200, 2, "异化狂潮"));
-		regFluid(Fluids.DEATH, new FluidProfile("死神王水", 0x4D2C7A, 64.0F, 10.0F,
-				4, 48, 30, 52, 6.0F, 0F, 45, true, true, false, Potion.damageBoost.id, 3600, 2, "锇铱王水"));
+		regFluid(Fluids.DEATH, new FluidProfile("死神王水", 0x4D2C7A, 58.0F, -22.0F,
+				0, 82, 34, 58, 8.0F, 0F, 45, true, true, false, Potion.harm.id, 20, 2, "锇铱王水"));
 		regFluid(Fluids.RADIOSOLVENT, new FluidProfile("辐照溶剂", 0x42FFA8, 34.0F, 11.0F,
 				6, 18, 22, 32, 3.0F, 0F, 15, true, false, false, Potion.digSpeed.id, 3000, 1, "荧光溶剂"));
 		regFluid(Fluids.NITAN, new FluidProfile("百倍辛烷", 0xB82CFF, 58.0F, 12.0F,
@@ -305,6 +354,10 @@ public final class BrewRegistry {
 				6, 10, 8, 24, 0F, 0F, 8, false, false, false, Potion.digSpeed.id, 2400, 1, "高压炙雾"));
 		regFluid(Fluids.ULTRAHOTSTEAM, new FluidProfile("超临汽", 0xFFE0A3, 24.0F, 14.0F,
 				4, 12, 10, 34, 0F, 0F, 15, true, false, false, Potion.digSpeed.id, 3000, 1, "超临界沸腾"));
+		if(Fluids.ESTRADIOL != null) {
+			regFluid(Fluids.ESTRADIOL, new FluidProfile("雌韵", 0xD8A8F0, 6.0F, 18.0F,
+					26, 8, 4, 2, 0F, 0F, 0, false, false, false, Potion.moveSpeed.id, 2400, 0, "柔润微甜"));
+		}
 
 		// ==================== 2. 谷物、果蔬、增香原料 ====================
 		regItem(Items.wheat, -1, new IngredientProfile("麦芽", CAT_GRAIN, 0xDFB44E, 10.0F, 10.0F,
@@ -331,6 +384,8 @@ public final class BrewRegistry {
 				20, 6, 8, 4, 0F, 0F, 0, false, false, Potion.nightVision.id, 3600, 0, "明目回甘"));
 		regItem(Items.dye, 3, new IngredientProfile("可可", CAT_FRUIT, 0x5E3822, 5.0F, 11.0F,
 				18, 4, 26, 6, 0F, 0F, 0, false, false, Potion.digSpeed.id, 1800, 0, "丝绒可可"));
+		regItem(Items.dye, 5, new IngredientProfile("紫韵", CAT_HERB, 0x9B4DFF, 4.0F, 12.0F,
+				16, 10, 6, 4, 0F, 0F, 0, false, false, Potion.jump.id, 1800, 0, "紫罗兰香"));
 		regItem(Item.getItemFromBlock(Blocks.red_mushroom), -1, new IngredientProfile("红菇", CAT_HERB, 0xC93838, 7.0F, 6.0F,
 				6, 10, 18, 10, 0F, 0F, 6, false, false, Potion.jump.id, 1800, 1, "林间菌韵"));
 		regItem(Item.getItemFromBlock(Blocks.brown_mushroom), -1, new IngredientProfile("棕菇", CAT_HERB, 0x8F6B4B, 7.0F, 8.0F,
@@ -389,6 +444,10 @@ public final class BrewRegistry {
 				4, 10, 30, 8, 0F, 25.0F, 0, false, false, HbmPotion.radx != null ? HbmPotion.radx.id : Potion.resistance.id, 3600, 0, "防辐微苦"));
 		regItem(ModItems.pill_iodine, -1, new IngredientProfile("碘护", CAT_HERB, 0xB89CE6, 1.0F, 11.0F,
 				4, 14, 24, 4, 0F, 45.0F, 0, false, false, HbmPotion.radx != null ? HbmPotion.radx.id : Potion.resistance.id, 3000, 0, "碘片护盾"));
+		if(ModItems.pill_red != null) {
+			regItem(ModItems.pill_red, -1, new IngredientProfile("雌韵", CAT_HERB, 0xE84C88, 5.0F, 14.0F,
+					20, 8, 6, 2, 0F, 0F, 0, false, false, Potion.moveSpeed.id, 2400, 0, "丝柔甜韵"));
+		}
 		regItem(ModItems.siox, -1, new IngredientProfile("硅氧净", CAT_HERB, 0xD4F5FA, 1.0F, 12.0F,
 				6, 10, 20, 2, 0F, 30.0F, 0, false, false, Potion.regeneration.id, 1800, 0, "解毒澄清"));
 		regItem(ModItems.xanax, -1, new IngredientProfile("镇静", CAT_HERB, 0xE8EEF2, 0.0F, 11.0F,
@@ -512,6 +571,8 @@ public final class BrewRegistry {
 				14, 14, 18, 10, 0F, 45.0F, 0, false, false, Potion.resistance.id, 3000, 1, "铅盾果香"));
 		regItem(ModItems.apple_schrabidium, -1, new IngredientProfile("Sa圣果", CAT_NUCLEAR, 0x3DF2FF, 20.0F, 24.0F,
 				32, 12, 8, 18, 3.0F, 0F, 60, true, false, Potion.resistance.id, 4800, 2, "超重圣果"));
+		regItem(ModItems.meltdown_tool, -1, new IngredientProfile("达洛夫", CAT_NUCLEAR, 0xFF5522, 14.0F, -4.0F,
+				0, 12, 26, 36, 3.6F, 0F, 12, true, true, Potion.fireResistance.id, 3000, 0, "3.6伦琴"));
 
 		// ==================== 6. 原版冰/奶/甜点/宝石扩展 ====================
 		regItem(Items.milk_bucket, -1, new IngredientProfile("奶昔", CAT_FRUIT, 0xF7F5EE, -4.0F, 12.0F,
@@ -530,6 +591,22 @@ public final class BrewRegistry {
 				8, 12, 16, 20, 0F, 0F, 15, true, false, Potion.nightVision.id, 3000, 0, "虚空幽香"));
 		regItem(Items.emerald, -1, new IngredientProfile("翡翠", CAT_HERB, 0x3CE074, 4.0F, 13.0F,
 				12, 12, 10, 6, 0F, 0F, 20, false, false, Potion.digSpeed.id, 2400, 1, "宝石清韵"));
+		regItem(Items.clay_ball, -1, new IngredientProfile("窖泥", CAT_HERB, 0xA89E94, 2.0F, 11.0F,
+				6, 6, 10, 4, 0F, 0F, 0, false, false, -1, 0, 0, "泥窖曲香"));
+		regItem(Items.brick, -1, new IngredientProfile("陶曲", CAT_HERB, 0xB5644C, 2.0F, 11.0F,
+				8, 4, 10, 6, 0F, 0F, 0, false, false, -1, 0, 0, "红砖曲香"));
+		regItem(Item.getItemFromBlock(Blocks.cactus), -1, new IngredientProfile("龙舌兰", CAT_FRUIT, 0x4C9E42, 12.0F, 11.0F,
+				16, 12, 14, 18, 0F, 0F, 0, false, false, Potion.moveSpeed.id, 1800, 0, "荒漠清辛"));
+		regItem(Item.getItemFromBlock(Blocks.yellow_flower), -1, new IngredientProfile("花露", CAT_HERB, 0xF2D43B, 5.0F, 12.0F,
+				22, 10, 8, 4, 0F, 0F, 0, false, false, Potion.moveSpeed.id, 1600, 0, "清雅花香"));
+		regItem(Item.getItemFromBlock(Blocks.red_flower), -1, new IngredientProfile("赤花", CAT_HERB, 0xD94545, 6.0F, 11.0F,
+				14, 10, 18, 10, 0F, 0F, 0, false, false, Potion.damageBoost.id, 1400, 0, "草本辛芳"));
+		regItem(Item.getItemFromBlock(Blocks.double_plant), 0, new IngredientProfile("桂金", CAT_HERB, 0xF5C838, 6.0F, 13.0F,
+				28, 8, 6, 4, 0F, 0F, 0, false, false, Potion.regeneration.id, 1000, 0, "金蕊甜香"));
+		regItem(Item.getItemFromBlock(Blocks.sapling), 1, new IngredientProfile("杜松", CAT_HERB, 0x3E7D54, 7.0F, 12.0F,
+				6, 10, 20, 14, 0F, 0F, 0, false, false, Potion.nightVision.id, 2400, 0, "松柏清辛"));
+		regItem(Item.getItemFromBlock(Blocks.tallgrass), 2, new IngredientProfile("蕨草", CAT_HERB, 0x3B8A4E, 6.0F, 11.0F,
+				8, 8, 24, 12, 0F, 0F, 0, false, false, Potion.resistance.id, 1800, 0, "林野百草"));
 
 		// ==================== 7. MNGA 附属 & 塔科夫食物联动 ====================
 		regItem(com.makentmgreatagain.init.ModItems.crystal_xen, -1, new IngredientProfile("稳态X", CAT_NUCLEAR, 0x6B52FF, 16.0F, 18.0F,
@@ -542,6 +619,12 @@ public final class BrewRegistry {
 				12, 10, 10, 18, 0F, 10.0F, 12, true, false, Potion.jump.id, 2400, 1, "紫金回响"));
 		regItem(com.makentmgreatagain.init.ModItems.powder_salt, -1, new IngredientProfile("海盐", CAT_FRUIT, 0xEEF4F7, 2.0F, 10.0F,
 				-4, 16, 8, 6, 0F, 0F, 0, false, false, Potion.waterBreathing.id, 2400, 0, "海盐提鲜"));
+		regItem(com.makentmgreatagain.init.ModItems.distill_lees, -1, new IngredientProfile("曲糟", CAT_GRAIN, 0xB87A38, 1.5F, 3.0F,
+				8, 4, 4, 3, 0F, 0F, 2, false, false, Potion.field_76443_y.id, 20, 0, "精馏曲糟"));
+		regItem(com.makentmgreatagain.init.ModItems.aroma_concentrate, -1, new IngredientProfile("凝香", CAT_HERB, 0xF2BA4E, 2.0F, 6.0F,
+				10, 5, 3, 4, 0F, 0F, 5, false, false, Potion.regeneration.id, 600, 0, "真空凝香"));
+		regItem(com.makentmgreatagain.init.ModItems.meth_pill, -1, new IngredientProfile("冰晶", CAT_HERB, 0x42E8FF, 6.0F, 12.0F,
+				8, 16, 26, 8, 0F, 120.0F, 10, true, false, Potion.digSpeed.id, 3600, 1, "透心凉"));
 
 		regItem(com.makentmgreatagain.init.ModTarkovFood.get("pack_sugar"), -1, new IngredientProfile("方糖", CAT_GRAIN, 0xFFF9EC, 14.0F, 12.0F,
 				38, 2, 0, 2, 0F, 0F, 0, false, false, Potion.moveSpeed.id, 1800, 0, "诺文斯克甘甜"));
@@ -603,32 +686,42 @@ public final class BrewRegistry {
 
 		boolean amat = hasTraitNamed(type, "amat");
 		boolean plasma = hasTraitNamed(type, "plasma") || name.contains("PLASMA");
-		boolean rad = type.hasTrait(FT_VentRadiation.class);
-		boolean corr = type.hasTrait(FT_Corrosive.class);
-		boolean poison = type.hasTrait(FT_Toxin.class) || type.hasTrait(FT_Poison.class);
+		boolean rad = type.hasTrait(FT_VentRadiation.class) || type.symbol == EnumSymbol.RADIATION;
+		boolean corr = type.hasTrait(FT_Corrosive.class) || type.symbol == EnumSymbol.ACID;
+		boolean hasToxin = type.hasTrait(FT_Toxin.class);
+		boolean hasPoisonTrait = type.hasTrait(FT_Poison.class);
 		boolean comb = type.hasTrait(FT_Combustible.class) || type.hasTrait(FT_Flammable.class);
 		boolean delicious = hasTraitNamed(type, "delicious");
 		boolean gaseous = hasTraitNamed(type, "gaseous") || hasTraitNamed(type, "gaseous_art");
 		boolean viscous = hasTraitNamed(type, "viscous");
 		boolean pwrMod = type.hasTrait(FT_PWRModerator.class);
 		boolean phero = type.hasTrait(FT_Pheromone.class);
+		boolean leadCon = hasTraitNamed(type, "leadContainer") || name.contains("LEAD") || name.contains("MERCURY") || name.contains("CADMIUM");
+		boolean asphyxiant = type.symbol == EnumSymbol.ASPHYXIANT;
+		boolean chemWeapon = (type == Fluids.PHOSGENE || type == Fluids.MUSTARDGAS || type == Fluids.CHLORINE);
+		boolean steamLike = name.contains("STEAM");
 		boolean cryo = temp <= -50;
 		boolean molten = temp >= 300;
+		boolean extremeHot = temp >= 800;
+		boolean nfpaToxic = !delicious && !steamLike && !cryo && type.poison >= 2;
+		boolean isToxic = corr || hasToxin || hasPoisonTrait || chemWeapon || nfpaToxic || leadCon || extremeHot;
 
-		// 1) 反物质流体：终极奇点特调
+		// 1) 反物质 / 反Sa326 流体：极端湮灭危害基底
 		if(amat) {
-			return new FluidProfile(shortFluidPrefix(type, "反物质"), color, 72.0F, 14.0F,
-					12, 16, 16, 56, 14.0F, 0F, 80, true, true, false,
-					Potion.damageBoost.id, 4200, 2, "反物质湮灭");
+			String pref = (type == Fluids.ASCHRAB) ? "反Sa326" : shortFluidPrefix(type, "反物质");
+			return new FluidProfile(pref, color, 72.0F, -12.0F,
+					4, 20, 24, 62, 16.0F, 0F, 80, true, true, false,
+					Potion.harm.id, 20, 2, "反物质湮灭");
 		}
-		// 2) 等离子体流体：恒星聚变特调
+		// 2) 等离子体流体：超高热聚变灼烧基底
 		if(plasma) {
-			return new FluidProfile(shortFluidPrefix(type, "等离子"), color, 58.0F, 15.0F,
-					8, 14, 14, 52, 6.5F, 0F, 50, true, false, false,
-					Potion.fireResistance.id, 4800, 0, "恒星聚变");
+			int harmAmp = (temp >= 5000 || type == Fluids.PLASMA_BF) ? 2 : 1;
+			return new FluidProfile(shortFluidPrefix(type, "等离子"), color, 58.0F, -8.0F,
+					2, 14, 18, 72, 10.0F, 0F, 50, true, true, false,
+					Potion.harm.id, 20, harmAmp, "恒星聚变");
 		}
 
-		// 3) 综合全部流体特性动态合成基础参数与专属词条
+		// 3) 综合全部流体特性、NFPA 毒/燃/反应值与温度动态合成真实匹配的属性
 		float baseAbv = 6.0F;
 		float harmony = 10.0F;
 		int sweet = 8 + (hash % 8);
@@ -659,47 +752,127 @@ public final class BrewRegistry {
 		if(rad) {
 			FT_VentRadiation vr = type.getTrait(FT_VentRadiation.class);
 			float rmb = vr != null ? vr.getRadPerMB() : 0.02F;
-			radAdd += Math.min(24.0F, Math.max(1.5F, rmb * 180.0F));
-			baseAbv += 14.0F; spicy += 16; xp += 15; glow = true;
-			pot = Potion.nightVision.id; potDur = 3200; tag = "放射同位素";
+			radAdd += Math.min(35.0F, Math.max(2.0F, rmb * 180.0F));
+			baseAbv += 12.0F; spicy += 16; xp += 15; glow = true;
+			if(pot < 0 && !isToxic) { pot = Potion.nightVision.id; potDur = 3200; }
+			tag = "放射同位素";
 		}
 		if(comb) {
 			FT_Combustible fc = type.getTrait(FT_Combustible.class);
 			long energy = fc != null ? fc.getCombustionEnergy() : 100_000L;
 			float fuelScale = Math.min(34.0F, 14.0F + (float) Math.log10(Math.max(10.0D, energy)) * 3.0F);
 			baseAbv += fuelScale; spicy += 24;
-			if(pot < 0) { pot = Potion.moveSpeed.id; potDur = 2600; potAmp = energy >= 500_000L ? 1 : 0; }
+			if(pot < 0 && !isToxic) {
+				pot = Potion.moveSpeed.id; potDur = 2400; potAmp = energy >= 500_000L ? 1 : 0;
+			}
 			tag = "高能烈燃";
 		}
+		// 强腐蚀 / 酸碱：绝不给正面急迫，按腐蚀等级直接施加对应阶数的瞬间伤害或剧毒
 		if(corr) {
 			FT_Corrosive fc = type.getTrait(FT_Corrosive.class);
 			int rating = fc != null ? fc.getRating() : 30;
-			sour += Math.min(60, 28 + rating / 2);
-			spicy += 16; harmony -= 6.0F;
-			pot = Potion.digSpeed.id; potDur = 2600; potAmp = rating >= 60 ? 1 : 0; tag = "强酸蚀喉";
+			sour += Math.min(72, 30 + rating / 2);
+			spicy += 22;
+			harmony -= (rating >= 60 ? 22.0F : (rating >= 40 ? 16.0F : 10.0F));
+			if(rating >= 75) {
+				pot = Potion.harm.id; potDur = 20; potAmp = 2; tag = "强酸蚀骨";
+			} else if(rating >= 50) {
+				pot = Potion.harm.id; potDur = 20; potAmp = 1; tag = "强酸蚀喉";
+			} else if(rating >= 25) {
+				pot = Potion.harm.id; potDur = 20; potAmp = 0; tag = "酸蚀刺激";
+			} else {
+				pot = Potion.poison.id; potDur = 20 * 10; potAmp = 0; tag = "酸蚀刺激";
+			}
 		}
-		if(poison) {
-			bitter += 24; spicy += 14; harmony -= 7.0F;
-			if(pot < 0) { pot = Potion.damageBoost.id; potDur = 2400; potAmp = 1; }
-			tag = "毒雾辛烈";
+		// 毒剂（FT_Toxin，含直伤毒气如胂/湿氯气与药水毒雾）
+		if(hasToxin) {
+			FT_Toxin tox = type.getTrait(FT_Toxin.class);
+			bitter += 26; spicy += 18; harmony -= 15.0F;
+			boolean directDmg = false;
+			float maxDps = 0.0F;
+			if(tox != null && tox.entries != null) {
+				for(int i = 0; i < tox.entries.size(); i++) {
+					ToxinEntry te = tox.entries.get(i);
+					if(te instanceof ToxinDirectDamage) {
+						ToxinDirectDamage dd = (ToxinDirectDamage) te;
+						directDmg = true;
+						float dps = dd.delay > 0 ? (dd.amount * 20.0F / dd.delay) : dd.amount;
+						if(dps > maxDps) maxDps = dps;
+					}
+				}
+			}
+			if(directDmg) {
+				pot = Potion.harm.id; potDur = 20; potAmp = maxDps >= 2.0F ? 1 : 0;
+			} else if(pot < 0 || pot != Potion.harm.id) {
+				pot = Potion.poison.id; potDur = 20 * 12; potAmp = 1;
+			}
+			tag = "毒剂灼肺";
 		}
+		// 传统毒液（FT_Poison，如水银、酸气、苦痛液等）
+		if(hasPoisonTrait) {
+			FT_Poison fp = type.getTrait(FT_Poison.class);
+			bitter += 28; spicy += 14; harmony -= 14.0F;
+			if(fp != null && fp.isWithering()) {
+				if(pot != Potion.harm.id) {
+					pot = Potion.wither.id; potDur = 20 * 10; potAmp = Math.min(2, Math.max(0, fp.getLevel() / 2));
+				}
+			} else if(pot != Potion.harm.id) {
+				pot = Potion.poison.id; potDur = 20 * 12; potAmp = fp != null ? Math.min(2, Math.max(0, fp.getLevel())) : 0;
+			}
+			if("特异基底".equals(tag) || "高能烈燃".equals(tag)) tag = "剧毒辛烈";
+		}
+		// 化学武器毒气 & NFPA 高毒等级（如光气、芥子气、氯气、苯胺、二硝基苯、重金属液）
+		if(chemWeapon || (nfpaToxic && type.poison >= 4)) {
+			bitter += 32; spicy += 20; harmony -= 18.0F;
+			if(type == Fluids.PHOSGENE || type == Fluids.MUSTARDGAS) {
+				pot = Potion.harm.id; potDur = 20; potAmp = 1;
+			} else if(pot != Potion.harm.id) {
+				pot = Potion.wither.id; potDur = 20 * 12; potAmp = 1;
+			}
+			tag = "剧毒呛肺";
+		} else if(nfpaToxic && type.poison == 3 && pot != Potion.harm.id && pot != Potion.wither.id) {
+			bitter += 24; harmony -= 12.0F;
+			pot = Potion.poison.id; potDur = 20 * 12; potAmp = 0;
+			if("特异基底".equals(tag) || "高能烈燃".equals(tag)) tag = "工业毒液";
+		} else if(leadCon && pot != Potion.harm.id && pot != Potion.wither.id) {
+			bitter += 22; harmony -= 12.0F;
+			pot = Potion.poison.id; potDur = 20 * 12; potAmp = 1;
+			tag = "重金属毒";
+		} else if(nfpaToxic && pot < 0) {
+			bitter += 16; harmony -= 7.0F;
+			pot = Potion.confusion.id; potDur = 20 * 10; potAmp = 0;
+			if("特异基底".equals(tag) || "高能烈燃".equals(tag)) tag = "工业杂液";
+		}
+		// 窒息性气体（CO2、氨、氙、氦等）
+		if(asphyxiant && !corr && !hasToxin && !chemWeapon) {
+			harmony -= 6.0F;
+			if(pot < 0) { pot = Potion.weakness.id; potDur = 20 * 12; potAmp = 0; }
+			if("特异基底".equals(tag)) tag = "窒息气闷";
+		}
+		// 超低温 / 熔融超高温
 		if(cryo) {
 			spicy = Math.max(0, spicy - 16); sweet += 8; harmony += 4.0F;
 			if(pot < 0) { pot = Potion.fireResistance.id; potDur = 3200; }
 			tag = "冰晶极寒";
+		} else if(extremeHot) {
+			baseAbv += 18.0F; spicy += 38; glow = true; xp += 10; harmony -= 10.0F;
+			if(pot != Potion.harm.id) {
+				pot = Potion.harm.id; potDur = 20; potAmp = temp >= 1500 ? 1 : 0;
+			}
+			tag = "熔融炽灼";
 		} else if(molten) {
-			baseAbv += 16.0F; spicy += 28; glow = true; xp += 10;
-			if(pot < 0) { pot = Potion.fireResistance.id; potDur = 3600; }
-			tag = "熔融炽烈";
+			baseAbv += 14.0F; spicy += 26; glow = true; xp += 8;
+			if(pot < 0) { pot = Potion.fireResistance.id; potDur = 3200; }
+			if("特异基底".equals(tag)) tag = "熔融炽烈";
 		}
 		if(gaseous) {
 			bitter = Math.max(0, bitter - 6); sour += 10;
-			if(pot < 0) { pot = Potion.jump.id; potDur = 2400; potAmp = 1; }
+			if(pot < 0 && !isToxic) { pot = Potion.jump.id; potDur = 2400; potAmp = 1; }
 			if("特异基底".equals(tag)) tag = "高压气泡";
 		}
 		if(viscous) {
 			sweet += 6; bitter += 8;
-			if(pot < 0) { pot = Potion.resistance.id; potDur = 2400; }
+			if(pot < 0 && !isToxic) { pot = Potion.resistance.id; potDur = 2400; }
 			if("特异基底".equals(tag)) tag = "厚重挂杯";
 		}
 		if(pot < 0) {
@@ -711,55 +884,185 @@ public final class BrewRegistry {
 		}
 
 		return new FluidProfile(shortFluidPrefix(type, "异液"), color, Math.min(75.0F, baseAbv), harmony,
-				sweet, sour, bitter, spicy, radAdd, cleanse, xp, glow, (poison || corr), false,
+				sweet, sour, bitter, spicy, radAdd, cleanse, xp, glow, isToxic, false,
 				pot, potDur, potAmp, tag);
 	}
 
-	/** 抽取任意基底流体基于自身特性（反物质/等离子/超低温/高温/易燃/气体/黏稠/美味等）的额外衍生药效。 */
+	/** 抽取任意基底流体基于自身特性（腐蚀/剧毒/毒剂/反物质/高温/超低温/易燃/美味等）的真实衍生药效。 */
 	public static List<BrewEffect> extractFluidExtraEffects(FluidType type) {
 		List<BrewEffect> extras = new ArrayList<BrewEffect>();
 		if(type == null || type == Fluids.NONE) return extras;
 		String name = type.getName() != null ? type.getName() : "";
 
-		if(hasTraitNamed(type, "amat")) {
-			extras.add(new BrewEffect(Potion.resistance.id, 20 * 240, 1));
-			extras.add(new BrewEffect(Potion.moveSpeed.id, 20 * 240, 1));
-			extras.add(new BrewEffect(Potion.digSpeed.id, 20 * 240, 1));
-		} else if(hasTraitNamed(type, "plasma") || name.contains("PLASMA")) {
-			extras.add(new BrewEffect(Potion.damageBoost.id, 20 * 210, 1));
-			extras.add(new BrewEffect(Potion.digSpeed.id, 20 * 210, 1));
+		boolean amat = hasTraitNamed(type, "amat");
+		boolean plasma = hasTraitNamed(type, "plasma") || name.contains("PLASMA");
+		boolean corr = type.hasTrait(FT_Corrosive.class) || type.symbol == EnumSymbol.ACID;
+		boolean hasToxin = type.hasTrait(FT_Toxin.class);
+		boolean hasPoisonTrait = type.hasTrait(FT_Poison.class);
+		boolean polluting = type.hasTrait(FT_Polluting.class);
+		boolean delicious = hasTraitNamed(type, "delicious");
+		boolean chemWeapon = (type == Fluids.PHOSGENE || type == Fluids.MUSTARDGAS || type == Fluids.CHLORINE);
+		boolean leadCon = hasTraitNamed(type, "leadContainer") || name.contains("LEAD") || name.contains("MERCURY") || name.contains("CADMIUM");
+		boolean asphyxiant = type.symbol == EnumSymbol.ASPHYXIANT;
+		boolean hazardous = corr || hasToxin || hasPoisonTrait || polluting || chemWeapon || leadCon || asphyxiant
+				|| (!delicious && !name.contains("STEAM") && type.temperature > -50 && type.poison >= 1);
+
+		// 1) 腐蚀性流体：按腐蚀等级给予不同强度的瞬间伤害 (Potion.harm) + 蚀骨凋零/中毒
+		if(corr) {
+			FT_Corrosive fc = type.getTrait(FT_Corrosive.class);
+			int rating = fc != null ? fc.getRating() : 30;
+			if(rating >= 90) {
+				extras.add(new BrewEffect(Potion.harm.id, 20, 3));
+				extras.add(new BrewEffect(Potion.wither.id, 20 * 15, 1));
+			} else if(rating >= 65) {
+				extras.add(new BrewEffect(Potion.harm.id, 20, 2));
+				extras.add(new BrewEffect(Potion.wither.id, 20 * 12, 1));
+			} else if(rating >= 40) {
+				extras.add(new BrewEffect(Potion.harm.id, 20, 1));
+				extras.add(new BrewEffect(Potion.wither.id, 20 * 10, 0));
+			} else {
+				extras.add(new BrewEffect(Potion.harm.id, 20, 0));
+				extras.add(new BrewEffect(Potion.poison.id, 20 * 8, 0));
+			}
+		}
+
+		// 2) 有毒化学 (FT_Toxin)：直接提取全部特有药水效果与直伤，并保证赋予凋零效果
+		if(hasToxin) {
+			FT_Toxin tox = type.getTrait(FT_Toxin.class);
+			boolean addedWither = false;
+			if(tox != null && tox.entries != null) {
+				for(int i = 0; i < tox.entries.size(); i++) {
+					ToxinEntry te = tox.entries.get(i);
+					if(te instanceof ToxinDirectDamage) {
+						ToxinDirectDamage dd = (ToxinDirectDamage) te;
+						float dps = dd.delay > 0 ? (dd.amount * 20.0F / dd.delay) : dd.amount;
+						int harmAmp = dps >= 8.0F ? 2 : (dps >= 3.0F ? 1 : 0);
+						extras.add(new BrewEffect(Potion.harm.id, 20, harmAmp));
+						extras.add(new BrewEffect(Potion.wither.id, 20 * 10, dps >= 6.0F ? 1 : 0));
+						addedWither = true;
+					} else if(te instanceof ToxinEffects) {
+						ToxinEffects effs = (ToxinEffects) te;
+						for(int k = 0; k < effs.effects.size(); k++) {
+							PotionEffect pe = effs.effects.get(k);
+							if(pe != null) {
+								if(pe.getPotionID() == Potion.wither.id) addedWither = true;
+								extras.add(new BrewEffect(pe.getPotionID(), Math.max(120, pe.getDuration() * 2), pe.getAmplifier()));
+							}
+						}
+					}
+				}
+			}
+			if(!addedWither) {
+				extras.add(new BrewEffect(Potion.wither.id, 20 * 10, 0));
+			}
+		}
+
+		// 3) 有毒化学 (FT_Poison / HBM poison 等级)：赋予凋零效果
+		if(hasPoisonTrait) {
+			FT_Poison fp = type.getTrait(FT_Poison.class);
+			if(fp != null) {
+				if(fp.isWithering()) {
+					extras.add(new BrewEffect(Potion.wither.id, 20 * (10 + fp.getLevel() * 2), Math.min(2, fp.getLevel() / 2)));
+					if(fp.getLevel() >= 3) {
+						extras.add(new BrewEffect(Potion.harm.id, 20, 1));
+					}
+				} else {
+					extras.add(new BrewEffect(Potion.wither.id, 20 * (8 + fp.getLevel() * 2), Math.min(1, fp.getLevel() / 2)));
+					extras.add(new BrewEffect(Potion.poison.id, 20 * (10 + fp.getLevel() * 3), Math.min(2, fp.getLevel())));
+				}
+			}
+		} else if(!delicious && !hasToxin && type.poison >= 1) {
+			int wAmp = type.poison >= 3 ? 1 : 0;
+			int wSec = type.poison >= 3 ? 12 : (type.poison == 2 ? 10 : 6);
+			extras.add(new BrewEffect(Potion.wither.id, 20 * wSec, wAmp));
+		}
+
+		// 3B) 污染物 (FT_Polluting)：喝下或溅到给予中毒效果
+		if(polluting && !delicious) {
+			FT_Polluting pol = type.getTrait(FT_Polluting.class);
+			float weight = 0.0F;
+			if(pol != null) {
+				for(Float v : pol.releaseMap.values()) if(v != null) weight += v.floatValue();
+				for(Float v : pol.burnMap.values()) if(v != null) weight += v.floatValue() * 0.5F;
+			}
+			int pAmp = weight >= 0.01F ? 1 : 0;
+			extras.add(new BrewEffect(Potion.poison.id, 20 * (pAmp > 0 ? 16 : 12), pAmp));
+		}
+
+		// 4) 军用毒气（光气/芥子气/氯气）与重金属/含铅液体
+		if(type == Fluids.PHOSGENE || type == Fluids.MUSTARDGAS) {
+			extras.add(new BrewEffect(Potion.harm.id, 20, 1));
+			extras.add(new BrewEffect(Potion.wither.id, 20 * 12, 1));
+			extras.add(new BrewEffect(Potion.blindness.id, 20 * 10, 0));
+		} else if(type == Fluids.CHLORINE) {
+			extras.add(new BrewEffect(Potion.harm.id, 20, 0));
+			extras.add(new BrewEffect(Potion.poison.id, 20 * 12, 1));
+			extras.add(new BrewEffect(Potion.blindness.id, 20 * 6, 0));
+		}
+		if(leadCon) {
+			extras.add(new BrewEffect(Potion.poison.id, 20 * 12, 0));
+			extras.add(new BrewEffect(Potion.moveSlowdown.id, 20 * 14, 0));
+		}
+		if(type == Fluids.OIL || type == Fluids.CRACKOIL || type == Fluids.COALOIL || type == Fluids.BITUMEN) {
+			extras.add(new BrewEffect(Potion.confusion.id, 20 * 12, 0));
+		}
+
+		// 5) 特色高危/奇异基底保留高风险高回报特性
+		if(amat) {
+			extras.add(new BrewEffect(Potion.harm.id, 20, 2));
+			extras.add(new BrewEffect(Potion.damageBoost.id, 20 * 180, 1));
+			extras.add(new BrewEffect(Potion.moveSpeed.id, 20 * 180, 1));
+		} else if(plasma) {
+			extras.add(new BrewEffect(Potion.harm.id, 20, (type.temperature >= 5000 || type == Fluids.PLASMA_BF) ? 2 : 1));
+			extras.add(new BrewEffect(Potion.fireResistance.id, 20 * 240, 0));
+			extras.add(new BrewEffect(Potion.damageBoost.id, 20 * 180, 1));
 		} else if(type == Fluids.DEATH) {
-			extras.add(new BrewEffect(Potion.resistance.id, 20 * 210, 1));
-			extras.add(new BrewEffect(Potion.nightVision.id, 20 * 240, 0));
+			extras.add(new BrewEffect(Potion.damageBoost.id, 20 * 180, 1));
+		} else if(type == Fluids.SCHRABIDIC) {
+			extras.add(new BrewEffect(Potion.resistance.id, 20 * 180, 1));
+		} else if(type == Fluids.BALEFIRE) {
+			extras.add(new BrewEffect(Potion.fireResistance.id, 20 * 240, 0));
 		} else if(type == Fluids.ENDERJUICE) {
 			extras.add(new BrewEffect(Potion.jump.id, 20 * 210, 1));
 		} else if(type == Fluids.NITAN) {
 			extras.add(new BrewEffect(Potion.digSpeed.id, 20 * 210, 1));
 			extras.add(new BrewEffect(Potion.jump.id, 20 * 180, 1));
 		} else if(type == Fluids.LAVA) {
-			extras.add(new BrewEffect(Potion.damageBoost.id, 20 * 180, 1));
+			extras.add(new BrewEffect(Potion.fireResistance.id, 20 * 240, 0));
+			extras.add(new BrewEffect(Potion.damageBoost.id, 20 * 160, 1));
 		} else if(type == Fluids.FISHOIL) {
 			extras.add(new BrewEffect(Potion.nightVision.id, 20 * 200, 0));
 		}
 
+		// 6) 温度物理效应（超低温防烧+极寒冻僵；超高温熔融烫伤+抗火）
 		if(type.temperature <= -50) {
 			extras.add(new BrewEffect(Potion.fireResistance.id, 20 * 180, 0));
-			extras.add(new BrewEffect(Potion.moveSpeed.id, 20 * 150, 0));
-		} else if(type.temperature >= 300) {
-			extras.add(new BrewEffect(Potion.fireResistance.id, 20 * 200, 0));
-			extras.add(new BrewEffect(Potion.damageBoost.id, 20 * 160, 0));
+			if(type.temperature <= -150) {
+				extras.add(new BrewEffect(Potion.moveSlowdown.id, 20 * 8, 0));
+			} else if(!hazardous) {
+				extras.add(new BrewEffect(Potion.moveSpeed.id, 20 * 150, 0));
+			}
+		} else if(type.temperature >= 800 && !plasma && type != Fluids.LAVA && type != Fluids.BALEFIRE) {
+			extras.add(new BrewEffect(Potion.harm.id, 20, type.temperature >= 1500 ? 1 : 0));
+			extras.add(new BrewEffect(Potion.fireResistance.id, 20 * 180, 0));
+		} else if(type.temperature >= 300 && !hazardous) {
+			extras.add(new BrewEffect(Potion.fireResistance.id, 20 * 180, 0));
 		}
-		if(hasTraitNamed(type, "delicious")) {
+
+		if(delicious) {
 			extras.add(new BrewEffect(Potion.field_76444_x.id, 20 * 160, 0));
 		}
-		if(hasTraitNamed(type, "gaseous") || hasTraitNamed(type, "gaseous_art")) {
-			extras.add(new BrewEffect(Potion.moveSpeed.id, 20 * 140, 0));
-		}
-		if(hasTraitNamed(type, "viscous")) {
-			extras.add(new BrewEffect(Potion.resistance.id, 20 * 150, 0));
-		}
-		if(type.hasTrait(FT_Combustible.class) || type.hasTrait(FT_Flammable.class)) {
-			extras.add(new BrewEffect(Potion.damageBoost.id, 20 * 150, 0));
+		// 仅非毒/非腐蚀/非窒息的安全基底才给通用正面衍生效果（防止强酸/毒气平白附带加速力量）
+		if(!hazardous) {
+			if(hasTraitNamed(type, "gaseous") || hasTraitNamed(type, "gaseous_art")) {
+				extras.add(new BrewEffect(Potion.moveSpeed.id, 20 * 140, 0));
+			}
+			if(hasTraitNamed(type, "viscous")) {
+				extras.add(new BrewEffect(Potion.resistance.id, 20 * 150, 0));
+			}
+			if(type.hasTrait(FT_Combustible.class) || type.hasTrait(FT_Flammable.class)) {
+				extras.add(new BrewEffect(Potion.damageBoost.id, 20 * 150, 0));
+			}
 		}
 		return extras;
 	}
@@ -776,12 +1079,7 @@ public final class BrewRegistry {
 
 	private static String shortFluidPrefix(FluidType type, String fallback) {
 		try {
-			String ln = type.getLocalizedName();
-			if(ln != null) {
-				ln = ln.replaceAll("§.", "").trim();
-				if(ln.length() >= 2 && ln.length() <= 3) return ln;
-				if(ln.length() > 3) return ln.substring(0, 2);
-			}
+			return smartShortName(type.getLocalizedName(), fallback);
 		} catch(Throwable ignored) {}
 		return fallback;
 	}
@@ -793,9 +1091,14 @@ public final class BrewRegistry {
 	 */
 	public static boolean isAllowedIngredient(ItemStack stack) {
 		if(stack == null || stack.getItem() == null) return false;
+		// 无标酒瓶禁止放入酿造机
+		if(ItemIndustrialBottle.isBlind(stack)) return false;
 		if(stack.getItem() instanceof ItemBlock) {
 			Block b = Block.getBlockFromItem(stack.getItem());
 			return b instanceof BlockBush
+					|| b == Blocks.cactus
+					|| b == Blocks.tnt
+					|| HazardSystem.getHazardLevelFromStack(stack, HazardRegistry.EXPLOSIVE) > 0.0F
 					|| (ModBlocks.plant_flower != null && b == ModBlocks.plant_flower)
 					|| (ModBlocks.plant_tall != null && b == ModBlocks.plant_tall)
 					|| (ModBlocks.mush != null && b == ModBlocks.mush);
@@ -811,17 +1114,25 @@ public final class BrewRegistry {
 		int meta = stack.getItemDamage();
 
 		// 0) 已酿好的成品酒瓶投入配料槽：继承其液色、酒精度、风味、辐射/清辐与经验（药效由 BrewEngine 选一半以上继续叠加）
+		// 复酿成品酒不截取旧酒名作为新酒词根，新酒名仅由实际酿造原料/流体成分决定
 		if(ItemIndustrialBottle.isFilled(stack)) {
 			BrewData child = BrewData.fromStack(stack);
 			if(child != null) {
-				String shortName = shortLabel(stack, "陈酿");
+				// 陈年老醋回炉复酿：作为极品酸爽催化引子大幅提升和谐度与风味
+				if(child.hasCellarFlag(BrewData.CELLAR_BIT_VINEGAR)) {
+					return new IngredientProfile("陈醋", CAT_HERB, child.color, 4.0F, 11.0F,
+							10, 44, 8, 6,
+							child.residualRad, Math.max(15.0F, child.cleanseRad * 0.75F),
+							Math.max(12, Math.round(child.xpBonus * 0.65F)), child.cherenkovGlow, false,
+							Potion.digSpeed.id, 20 * 180, 0, "老醋引香");
+				}
 				float abvAdd = Math.max(4.0F, Math.min(34.0F, child.abv * 0.38F));
 				// 克制复酿的基础和谐度（避免多瓶相加无脑锁死 S+；差酒复酿反而拉低和谐度）
 				float harmAdd = Math.max(-8.0F, Math.min(7.0F, 1.5F + (child.score - 65.0F) * 0.16F));
-				return new IngredientProfile(shortName, CAT_HERB, child.color, abvAdd, harmAdd,
+				return new IngredientProfile("", CAT_HERB, child.color, abvAdd, harmAdd,
 						Math.round(child.sweet * 0.42F), Math.round(child.sour * 0.42F),
 						Math.round(child.bitter * 0.42F), Math.round(child.spicy * 0.42F),
-						child.residualRad * 0.55F, child.cleanseRad * 0.55F,
+						child.residualRad, child.cleanseRad * 0.65F,
 						Math.round(child.xpBonus * 0.55F), child.cherenkovGlow, child.igniteBurp,
 						-1, 0, 0, "复酿勾兑");
 			}
@@ -855,10 +1166,107 @@ public final class BrewRegistry {
 			}
 		}
 
+		// 1B) 所有核反应堆燃料棒 / 核燃料芯块通用解析（RBMK/ZIRNOX/PWR/WATZ/RTG/繁殖棒等，无论新棒还是乏料均有真实核属性）
+		if(item instanceof ItemRBMKRod) {
+			ItemRBMKRod rod = (ItemRBMKRod) item;
+			float itemRad = HazardSystem.getHazardLevelFromStack(stack, HazardRegistry.RADIATION);
+			// 纯只读方式读取富集度与堆芯温度，不修改未初始化物品的 NBT
+			double enrichment = 1.0D;
+			double coreHeat = 20.0D;
+			if(stack.hasTagCompound()) {
+				if(rod.yield > 0.0D && stack.stackTagCompound.hasKey("yield")) {
+					enrichment = Math.max(0.0D, Math.min(1.0D, stack.stackTagCompound.getDouble("yield") / rod.yield));
+				}
+				if(stack.stackTagCompound.hasKey("core")) {
+					coreHeat = stack.stackTagCompound.getDouble("core");
+				}
+			}
+			float depleted = (float) (1.0D - enrichment);
+			double react = Math.max(0.0D, rod.reactivity);
+			float radAdd = Math.min(500.0F, Math.max(8.0F, itemRad * 0.85F + (float) react * 0.25F + depleted * 40.0F));
+			float abvAdd = Math.min(28.0F, 12.0F + (float) Math.log1p(Math.max(1.0D, react)) * 3.5F);
+			int xp = Math.min(55, 16 + (int) Math.min(25, react * 0.45D) + Math.round(depleted * 15.0F));
+			int dur = Math.min(6000, 2400 + (int) Math.min(2400, react * 35.0D) + Math.round(depleted * 800.0F));
+			int amp = (react >= 35.0D || rod.heat >= 2.0D || depleted >= 0.4F) ? 2 : 1;
+			int pid = (react >= 20.0D || rod.heat >= 1.2D) ? Potion.damageBoost.id : Potion.digSpeed.id;
+			boolean hot = (rod.heat >= 1.5D || react >= 25.0D || coreHeat >= 300.0D || itemRad >= 10.0F);
+			int col = (rod.colorTint != 0) ? (rod.colorTint | 0x204838) : 0x3BFF9E;
+			String tag = depleted >= 0.40F ? "乏料强辐"
+					: ((rod.selfRate > 0.0D || react >= 35.0D) ? "临界裂变"
+					: (coreHeat >= 300.0D || rod.heat >= 2.0D ? "堆芯炽热" : "高浓裂变"));
+			String rodName = extractFuelRodShortName(stack, "燃料棒");
+			return new IngredientProfile(rodName, CAT_NUCLEAR, col, abvAdd, 5.0F,
+					2, 12, 22, Math.min(52, 22 + (int) Math.min(26, react * 0.5D + rod.heat * 5.0D)),
+					radAdd, 0F, xp, true, hot, pid, dur, amp, tag);
+		}
+		if(isNuclearFuelItem(item)) {
+			float itemRad = HazardSystem.getHazardLevelFromStack(stack, HazardRegistry.RADIATION);
+			float radAdd = Math.min(400.0F, Math.max(6.0F, itemRad * 0.80F));
+			float abvAdd = Math.min(24.0F, 11.0F + (float) Math.log1p(Math.max(1.0F, itemRad)) * 3.2F);
+			int dur = (int) Math.min(5400, 2200 + itemRad * 60.0F);
+			int amp = itemRad >= 12.0F ? 2 : 1;
+			int pid = itemRad >= 6.0F ? Potion.damageBoost.id : Potion.digSpeed.id;
+			int xp = (int) Math.min(45, Math.max(12, 10 + itemRad * 1.2F));
+			String rodName = extractFuelRodShortName(stack, "燃料棒");
+			return new IngredientProfile(rodName, CAT_NUCLEAR, itemRad >= 10.0F ? 0x3BFF9E : 0x4CE6FF,
+					abvAdd, 4.0F, 2, 10, 20, Math.min(46, 20 + (int) Math.min(22, itemRad)),
+					radAdd, 0F, xp, true, itemRad >= 8.0F, pid, dur, amp,
+					itemRad >= 12.0F ? "核芯裂变" : "堆芯燃料");
+		}
+
+		// 1C) 电池 / 储能元件：按真实剩余电量区分「带电麻舌」与「空电酸涩」
+		if(item instanceof IBatteryItem) {
+			IBatteryItem bat = (IBatteryItem) item;
+			long maxCharge = Math.max(1L, bat.getMaxCharge(stack));
+			long curCharge = Math.max(0L, bat.getCharge(stack));
+			double ratio = Math.min(1.0D, (double) curCharge / (double) maxCharge);
+			if(ratio >= 0.15D) {
+				float abvAdd = (float) (10.0D + ratio * 12.0D);
+				int dur = 20 * (120 + (int) Math.round(ratio * 150.0D));
+				int amp = ratio >= 0.75D ? 1 : 0;
+				return new IngredientProfile(shortLabel(stack, "电解"), CAT_NUCLEAR, 0x46C8FF,
+						abvAdd, 4.0F + (float) (ratio * 5.0D),
+						4, 18, 16, 20 + (int) (ratio * 18.0D),
+						0F, 0F, 12 + (int) (ratio * 18.0D), true, false,
+						Potion.moveSpeed.id, dur, amp, "带电麻舌");
+			}
+			return new IngredientProfile(shortLabel(stack, "废电"), CAT_INDUSTRIAL, 0x56605A,
+					3.0F, -8.0F, 0, 26, 28, 10, 0F, 0F, 2, false, false,
+					Potion.digSpeed.id, 1200, 0, "漏液酸苦");
+		}
+
+		// 1D) 附魔书：直接读附魔词条，走出「附魔药酒」风味，不再掉进工业杂料
+		if(item instanceof ItemEnchantedBook) {
+			@SuppressWarnings("unchecked")
+			Map<Integer, Integer> enchs = EnchantmentHelper.getEnchantments(stack);
+			if(enchs != null && !enchs.isEmpty()) {
+				BrewEffect first = mapEnchantToBrewEffect(enchs);
+				int pid = first != null ? first.potionId : Potion.digSpeed.id;
+				int dur = first != null ? first.durationTicks : 2600;
+				int amp = first != null ? first.amplifier : 1;
+				return new IngredientProfile("附魔", CAT_HERB, 0x9B6BFF,
+						8.0F, 11.0F, 14, 10, 14, 10,
+						0F, 0F, 24 + enchs.size() * 12, true, false,
+						pid, dur, amp, "纸墨附魔");
+			}
+		}
+
+		// 1E) 流体容器自动解包（HBM 储罐/流体桶 或 Forge 流体桶）：直接取出里头的液体入酒
+		FluidType containedHbm = extractContainedHbmFluid(stack);
+		if(containedHbm != null && containedHbm != Fluids.NONE) {
+			FluidProfile cfp = resolveFluid(containedHbm);
+			return new IngredientProfile(cfp.namePrefix, cfp.toxic ? CAT_TOXIC : (cfp.cherenkov ? CAT_NUCLEAR : CAT_HERB),
+					cfp.color, Math.max(4.0F, Math.min(26.0F, cfp.baseAbv * 0.65F)),
+					Math.max(-10.0F, Math.min(12.0F, cfp.harmonyBase * 0.55F)),
+					cfp.sweet, cfp.sour, cfp.bitter, cfp.spicy,
+					cfp.radAdd, cfp.cleanseRad, cfp.xpBonus, cfp.cherenkov,
+					containedHbm.temperature >= 300, cfp.potionId, cfp.potionDur, cfp.potionAmp, cfp.tag);
+		}
+
 		// 2) 任意带辐射的物品：按实际活度分段映射不同强度与风味
 		float itemRad = HazardSystem.getHazardLevelFromStack(stack, HazardRegistry.RADIATION);
 		if(itemRad > 0.01F) {
-			float radAdd = Math.min(28.0F, Math.max(0.4F, itemRad * 0.35F));
+			float radAdd = Math.min(300.0F, Math.max(0.5F, itemRad * 0.75F));
 			int dur = (int) Math.min(6000, 1800 + itemRad * 80.0F);
 			int amp = itemRad >= 15.0F ? 2 : (itemRad >= 3.0F ? 1 : 0);
 			int pid = itemRad >= 8.0F ? Potion.damageBoost.id : (itemRad >= 2.0F ? Potion.digSpeed.id : Potion.nightVision.id);
@@ -932,24 +1340,82 @@ public final class BrewRegistry {
 				int pid = (h % 3 == 0) ? Potion.resistance.id : (h % 3 == 1 ? Potion.fireResistance.id : Potion.damageBoost.id);
 				int amp = (ore.contains("Titanium") || ore.contains("Tungsten") || ore.contains("Diamond") || ore.contains("Gold") || ore.contains("Steel")) ? 1 : 0;
 				int col = 0x8A9AA8 ^ ((h & 0x3F3F3F));
-				return new IngredientProfile(shortLabel(stack, "矿冽"), CAT_NUCLEAR, col, 10.0F, 4.0F,
+				return new IngredientProfile(shortLabel(stack, "矿冽"), CAT_NUCLEAR, col, 10.0F, 1.0F,
 						4, 10, 22, 22, 0F, 8.0F, 6, false, false, pid, 2800, amp, "矿物醇冽");
 			}
 		}
 
-		// 5) 其余任意材料：按物品自身哈希映射不同成分、颜色与风味，不重复千篇一律
+		// 4B) 固体燃料热值嗅探（煤块/焦炭/火箭燃料块/木馏油压块等未单独注册的可燃物）
+		int burnTime = TileEntityFurnace.getItemBurnTime(stack);
+		if(burnTime >= 400) {
+			double logBurn = Math.log10(Math.max(10.0D, burnTime));
+			float abvAdd = (float) Math.min(24.0D, 6.0D + logBurn * 3.8D);
+			boolean hotFuel = burnTime >= 1600;
+			int spicyAdd = Math.min(44, 12 + (int) (logBurn * 7.0D));
+			return new IngredientProfile(shortLabel(stack, "焦炭"), CAT_NUCLEAR, hotFuel ? 0xC45828 : 0x524844,
+					abvAdd, hotFuel ? 2.0F : -2.0F,
+					2, 6, 24, spicyAdd, 0F, 0F, hotFuel ? 8 : 3, false, hotFuel,
+					hotFuel ? Potion.fireResistance.id : Potion.damageBoost.id, 20 * (90 + (int) (logBurn * 30.0D)), 0,
+					hotFuel ? "焦油烈气" : "煤焦呛口");
+		}
+
+		// 4C) HBM 坩埚材质系统直连（零件/废料/板材/线材/弹壳等自动取真实金属色与材质风味）
+		List<MaterialStack> matList = Mats.getMaterialsFromItem(stack);
+		if(matList != null && !matList.isEmpty() && matList.get(0) != null && matList.get(0).material != null) {
+			NTMMaterial mat = matList.get(0).material;
+			int matCol = (mat.moltenColor != 0) ? mat.moltenColor : mat.solidColorLight;
+			if(mat == Mats.MAT_GOLD) {
+				return new IngredientProfile(shortLabel(stack, "金箔"), CAT_HERB, matCol,
+						7.0F, 8.0F, 12, 6, 10, 6, 0F, 0F, 18, false, false,
+						Potion.field_76444_x.id, 2400, 1, "金箔挂杯");
+			}
+			if(mat == Mats.MAT_LEAD || mat == Mats.MAT_BISMUTH) {
+				return new IngredientProfile(shortLabel(stack, "铅沉"), CAT_NUCLEAR, matCol,
+						6.0F, 1.0F, 2, 10, 22, 12, 0F, 18.0F, 4, false, false,
+						Potion.resistance.id, 2600, 0, "铅质沉底");
+			}
+			if(mat == Mats.MAT_COPPER) {
+				return new IngredientProfile(shortLabel(stack, "铜韵"), CAT_NUCLEAR, matCol,
+						8.0F, 5.0F, 6, 4, 8, 12, 0F, 0F, 6, false, false,
+						Potion.digSpeed.id, 2400, 0, "铜釜清冽");
+			}
+			if(mat == Mats.MAT_TITANIUM || mat == Mats.MAT_TUNGSTEN || mat == Mats.MAT_STEEL || mat == Mats.MAT_DURA || mat == Mats.MAT_TCALLOY) {
+				return new IngredientProfile(shortLabel(stack, "硬钢"), CAT_NUCLEAR, matCol,
+						9.0F, 1.0F, 2, 8, 22, 18, 0F, 6.0F, 6, false, false,
+						Potion.resistance.id, 2600, 1, "冷钢涩韵");
+			}
+			return new IngredientProfile(shortLabel(stack, "熔金"), CAT_INDUSTRIAL, matCol,
+					5.0F, -4.0F, 2, 10, 24, 16, 0F, 0F, 4, false, false,
+					Potion.resistance.id, 1800, 0, "重金属涩");
+		}
+
+		// 5) 双语语义词根嗅探 + 非食用杂料兜底：让陌生第三方模组物品的颜色、风味、效果与名称严丝合缝
+		IngredientProfile semantic = resolveBySemanticStems(stack);
+		if(semantic != null) return semantic;
+
 		int hash = Math.abs((item.getUnlocalizedName() + ":" + meta).hashCode());
-		int col = 0x484848 | (hash & 0x9F9F9F);
+		int col = 0x42464A | (hash & 0x6F6F5F);
+		boolean isGear = (item instanceof ItemTool) || (item instanceof ItemSword)
+				|| (item instanceof ItemArmor) || (item instanceof ItemBow);
+		if(isGear) {
+			int[] gearPots = new int[] { Potion.resistance.id, Potion.damageBoost.id, Potion.digSpeed.id };
+			String[] gearTags = new String[] { "淬铁腥味", "冷钢涩韵", "兵刃铁锈" };
+			int idx = hash % gearPots.length;
+			return new IngredientProfile(shortLabel(stack, "铁酿"), CAT_INDUSTRIAL, col, 4.0F + (hash % 6), -7.0F + (hash % 4),
+					2, 8 + (hash % 8), 24 + ((hash >> 3) % 14), 16 + ((hash >> 6) % 14),
+					0F, 0F, 3, false, false,
+					gearPots[idx], 1400 + (hash % 3) * 300, 0, gearTags[idx]);
+		}
 		int[] fallbackPots = new int[] {
 				Potion.digSpeed.id, Potion.moveSpeed.id, Potion.resistance.id,
 				Potion.fireResistance.id, Potion.jump.id, Potion.nightVision.id
 		};
-		String[] fallbackTags = new String[] { "矿物余韵", "工业辛香", "神秘奇味", "烈性干涩", "异质微苦", "冷冽回甘" };
+		String[] fallbackTags = new String[] { "机油铁锈", "焊锡焦味", "工业异物", "怪异杂料", "重金属涩", "古怪残渣" };
 		int idx = hash % fallbackPots.length;
-		return new IngredientProfile(shortLabel(stack, "奇酿"), CAT_NEUTRAL, col, 5.0F + (hash % 8), 2.0F + (hash % 6),
-				6 + (hash % 14), 6 + ((hash >> 3) % 14), 10 + ((hash >> 6) % 16), 8 + ((hash >> 9) % 16),
-				0F, 0F, 4, false, false,
-				fallbackPots[idx], 1800 + (hash % 4) * 400, 0, fallbackTags[idx]);
+		return new IngredientProfile(shortLabel(stack, "奇酿"), CAT_INDUSTRIAL, col, 3.0F + (hash % 6), -9.0F + (hash % 5),
+				2 + (hash % 6), 10 + ((hash >> 3) % 14), 26 + ((hash >> 6) % 18), 14 + ((hash >> 9) % 16),
+				0F, 0F, 2, false, false,
+				fallbackPots[idx], 1200 + (hash % 3) * 300, 0, fallbackTags[idx]);
 	}
 
 	/** 抽取单件原料的额外联动药效（原版药水全效果 + 高阶/特色原料双效加成，决定具体等级与时长）。 */
@@ -970,6 +1436,39 @@ public final class BrewRegistry {
 				}
 			}
 			return extras;
+		}
+
+		// 核燃料棒 / 核芯块：附带真实的裂变热能、切伦科夫夜视与高能机动效果
+		if(item instanceof ItemRBMKRod) {
+			ItemRBMKRod rod = (ItemRBMKRod) item;
+			extras.add(new BrewEffect(Potion.fireResistance.id, 20 * 240, 0));
+			extras.add(new BrewEffect(Potion.nightVision.id, 20 * 260, 0));
+			if(rod.reactivity >= 25.0D || rod.heat >= 1.5D || rod.selfRate > 0.0D) {
+				extras.add(new BrewEffect(Potion.moveSpeed.id, 20 * 200, 1));
+			}
+			return extras;
+		}
+		if(isNuclearFuelItem(item)) {
+			extras.add(new BrewEffect(Potion.fireResistance.id, 20 * 200, 0));
+			extras.add(new BrewEffect(Potion.nightVision.id, 20 * 220, 0));
+			return extras;
+		}
+		if(item == ModItems.meltdown_tool) {
+			extras.add(new BrewEffect(Potion.damageBoost.id, 20 * 200, 1));
+			return extras;
+		}
+		if(item == com.makentmgreatagain.init.ModItems.meth_pill) {
+			if(HbmPotion.radx != null) extras.add(new BrewEffect(HbmPotion.radx.id, 20 * 180, 0));
+			extras.add(new BrewEffect(Potion.moveSpeed.id, 20 * 180, 0));
+			extras.add(new BrewEffect(Potion.weakness.id, 20 * 120, 1));
+			return extras;
+		}
+		// 任意附魔物品/附魔书：将附魔词条一并转化为酒液效果
+		appendEnchantEffects(stack, extras);
+		// 流体容器解包：附带其内部流体的额外联动效果
+		FluidType containedFluid = extractContainedHbmFluid(stack);
+		if(containedFluid != null && containedFluid != Fluids.NONE) {
+			extras.addAll(extractFluidExtraEffects(containedFluid));
 		}
 
 		// 高阶特色原料附带专属第二/第三效果
@@ -1125,29 +1624,332 @@ public final class BrewRegistry {
 				|| item == com.makentmgreatagain.init.ModItems.crystal_xen_unstable) {
 			out.specialTrait = BrewData.TRAIT_PHASE_BLINK;
 		} else if(item == ModItems.egg_balefire_shard || item == Items.blaze_powder
-				|| item == Items.gunpowder || item == ModItems.balefire_and_ham) {
+				|| item == Items.gunpowder || item == ModItems.balefire_and_ham
+				|| item == ModItems.meltdown_tool) {
 			if(out.specialTrait == BrewData.TRAIT_NONE) out.specialTrait = BrewData.TRAIT_THERMAL_SHOCK;
+		} else if(item instanceof ItemRBMKRod) {
+			ItemRBMKRod rod = (ItemRBMKRod) item;
+			if(out.specialTrait == BrewData.TRAIT_NONE) {
+				out.specialTrait = (rod.heat >= 2.5D || rod.selfRate > 0.0D)
+						? BrewData.TRAIT_THERMAL_SHOCK : BrewData.TRAIT_RAD_PULSE;
+			}
+		} else if(isNuclearFuelItem(item)) {
+			if(out.specialTrait == BrewData.TRAIT_NONE) out.specialTrait = BrewData.TRAIT_RAD_PULSE;
 		} else if(item == ModItems.apple_lead || item == ModItems.powder_cadmium
 				|| (item == ModItems.plant_item && meta == EnumPlantType.MUSTARDWILLOW.ordinal())) {
 			out.antiDizzy = true;
 			if(out.specialTrait == BrewData.TRAIT_NONE) out.specialTrait = BrewData.TRAIT_IRON_STOMACH;
+		} else if(item instanceof IBatteryItem) {
+			IBatteryItem bat = (IBatteryItem) item;
+			long maxCharge = Math.max(1L, bat.getMaxCharge(stack));
+			if(bat.getCharge(stack) * 100L / maxCharge >= 15L) {
+				if(out.specialTrait == BrewData.TRAIT_NONE) out.specialTrait = BrewData.TRAIT_ARC_DISCHARGE;
+			}
 		} else if((ModBlocks.plant_flower != null && item == Item.getItemFromBlock(ModBlocks.plant_flower))
 				|| (ModBlocks.mush != null && item == Item.getItemFromBlock(ModBlocks.mush))
 				|| item == ModItems.pill_herbal) {
 			if(out.specialTrait == BrewData.TRAIT_NONE) out.specialTrait = BrewData.TRAIT_BOTANICAL_AURA;
 		}
+		// 附魔物品/附魔书的特有机制映射（火焰附加→烈焰冲击，时运/抢夺→灵感涌现，经验加持）
+		applyEnchantSpecialAttributes(stack, out);
+	}
+
+	/** 解包 HBM 流体储罐或原版/Forge 流体桶内部的 HBM 流体类型。 */
+	public static FluidType extractContainedHbmFluid(ItemStack stack) {
+		if(stack == null || stack.getItem() == null) return null;
+		Item item = stack.getItem();
+		if(item instanceof ItemFluidTank) {
+			FluidType ft = Fluids.fromID(stack.getItemDamage());
+			return (ft != null && ft != Fluids.NONE) ? ft : null;
+		}
+		FluidStack fs = FluidContainerRegistry.getFluidForFilledItem(stack);
+		if(fs == null && item instanceof IFluidContainerItem) {
+			fs = ((IFluidContainerItem) item).getFluid(stack);
+		}
+		if(fs != null && fs.getFluid() != null && fs.amount > 0) {
+			String fname = fs.getFluid().getName();
+			if(fname != null) {
+				FluidType hbmFt = Fluids.fromName(fname.toUpperCase(java.util.Locale.ROOT));
+				if(hbmFt != null && hbmFt != Fluids.NONE) return hbmFt;
+			}
+		}
+		return null;
+	}
+
+	@SuppressWarnings("unchecked")
+	private static BrewEffect mapEnchantToBrewEffect(Map<Integer, Integer> enchs) {
+		if(enchs == null || enchs.isEmpty()) return null;
+		for(Map.Entry<Integer, Integer> e : enchs.entrySet()) {
+			BrewEffect eff = singleEnchantToEffect(e.getKey().intValue(), e.getValue().intValue());
+			if(eff != null) return eff;
+		}
+		return null;
+	}
+
+	@SuppressWarnings("unchecked")
+	private static void appendEnchantEffects(ItemStack stack, List<BrewEffect> out) {
+		if(stack == null || (!stack.isItemEnchanted() && !(stack.getItem() instanceof ItemEnchantedBook))) return;
+		Map<Integer, Integer> enchs = EnchantmentHelper.getEnchantments(stack);
+		if(enchs == null || enchs.isEmpty()) return;
+		int added = 0;
+		for(Map.Entry<Integer, Integer> e : enchs.entrySet()) {
+			if(added >= 3) break;
+			BrewEffect eff = singleEnchantToEffect(e.getKey().intValue(), e.getValue().intValue());
+			if(eff != null) {
+				out.add(eff);
+				added++;
+			}
+		}
+	}
+
+	private static BrewEffect singleEnchantToEffect(int id, int lvl) {
+		int amp = Math.max(0, Math.min(2, (lvl - 1) / 2));
+		int dur = 20 * (140 + Math.min(4, lvl) * 35);
+		if(id == Enchantment.fireAspect.effectId || id == Enchantment.flame.effectId || id == Enchantment.fireProtection.effectId) {
+			return new BrewEffect(Potion.fireResistance.id, dur, 0);
+		}
+		if(id == Enchantment.sharpness.effectId || id == Enchantment.smite.effectId
+				|| id == Enchantment.baneOfArthropods.effectId || id == Enchantment.power.effectId) {
+			return new BrewEffect(Potion.damageBoost.id, dur, amp);
+		}
+		if(id == Enchantment.efficiency.effectId) {
+			return new BrewEffect(Potion.digSpeed.id, dur, amp);
+		}
+		if(id == Enchantment.protection.effectId || id == Enchantment.blastProtection.effectId
+				|| id == Enchantment.projectileProtection.effectId || id == Enchantment.thorns.effectId) {
+			return new BrewEffect(Potion.resistance.id, dur, amp);
+		}
+		if(id == Enchantment.featherFalling.effectId) {
+			return new BrewEffect(Potion.jump.id, dur, amp);
+		}
+		if(id == Enchantment.respiration.effectId || id == Enchantment.aquaAffinity.effectId) {
+			return new BrewEffect(Potion.waterBreathing.id, dur, 0);
+		}
+		if(id == Enchantment.fortune.effectId || id == Enchantment.looting.effectId) {
+			return new BrewEffect(Potion.moveSpeed.id, dur, amp);
+		}
+		return null;
+	}
+
+	@SuppressWarnings("unchecked")
+	private static void applyEnchantSpecialAttributes(ItemStack stack, BrewData out) {
+		if(stack == null || out == null) return;
+		if(!stack.isItemEnchanted() && !(stack.getItem() instanceof ItemEnchantedBook)) return;
+		Map<Integer, Integer> enchs = EnchantmentHelper.getEnchantments(stack);
+		if(enchs == null || enchs.isEmpty()) return;
+		for(Map.Entry<Integer, Integer> e : enchs.entrySet()) {
+			int id = e.getKey().intValue();
+			int lvl = e.getValue().intValue();
+			out.xpBonus += 10 + lvl * 5;
+			if(id == Enchantment.fireAspect.effectId || id == Enchantment.flame.effectId) {
+				out.igniteBurp = true;
+				if(out.specialTrait == BrewData.TRAIT_NONE) out.specialTrait = BrewData.TRAIT_THERMAL_SHOCK;
+			} else if(id == Enchantment.fortune.effectId || id == Enchantment.looting.effectId) {
+				if(out.specialTrait == BrewData.TRAIT_NONE) out.specialTrait = BrewData.TRAIT_LUCKY_SURGE;
+			}
+		}
+	}
+
+	/** 双语语义词根嗅探：对未注册的第三方模组物品，按名称关键字推导合乎直觉的液色、风味与效果。 */
+	private static IngredientProfile resolveBySemanticStems(ItemStack stack) {
+		String raw = "";
+		try { raw = stack.getDisplayName(); } catch(Throwable ignored) {}
+		String unloc = stack.getItem().getUnlocalizedName(stack);
+		String probe = ((raw != null ? raw : "") + " " + (unloc != null ? unloc : "")).toLowerCase(java.util.Locale.ROOT);
+		if(probe.trim().length() == 0) return null;
+
+		if(containsAny(probe, "冰", "霜", "雪", "寒", "冻", "cryo", "frost", "ice", "snow", "glaci")) {
+			return new IngredientProfile(shortLabel(stack, "霜酿"), CAT_HERB, 0x8CE6FF,
+					7.0F, 5.0F, 12, 10, 6, -6, 0F, 0F, 5, false, false,
+					Potion.fireResistance.id, 2400, 0, "冰渣冻牙");
+		}
+		if(containsAny(probe, "火", "炎", "焰", "熔", "炽", "灼", "blaze", "flame", "pyro", "magma", "inferno", "ember")) {
+			return new IngredientProfile(shortLabel(stack, "焰酿"), CAT_NUCLEAR, 0xFF6B24,
+					14.0F, 3.0F, 4, 6, 14, 34, 0F, 0F, 8, false, true,
+					Potion.damageBoost.id, 2200, 0, "余烬焦香");
+		}
+		if(containsAny(probe, "电", "雷", "磁", "等离子", "特斯拉", "volt", "tesla", "plasma", "arc", "electro", "lightning", "spark")) {
+			return new IngredientProfile(shortLabel(stack, "电酿"), CAT_NUCLEAR, 0x52D0FF,
+					12.0F, 3.0F, 4, 16, 14, 22, 0F, 0F, 10, true, false,
+					Potion.moveSpeed.id, 2400, 1, "电弧酥麻");
+		}
+		if(containsAny(probe, "虚空", "末影", "量子", "星辰", "星界", "异界", "void", "ender", "quantum", "astral", "cosmos", "aether")) {
+			return new IngredientProfile(shortLabel(stack, "星酿"), CAT_HERB, 0x8A5CFF,
+					11.0F, 7.0F, 10, 12, 14, 12, 0F, 0F, 16, true, false,
+					Potion.nightVision.id, 2800, 0, "虚空发飘");
+		}
+		if(containsAny(probe, "毒", "酸", "腐", "瘴", "venom", "acid", "toxic", "blight", "rot")) {
+			return new IngredientProfile(shortLabel(stack, "酸毒"), CAT_TOXIC, 0x6AA832,
+					9.0F, -10.0F, 0, 32, 28, 16, 0F, 0F, 4, false, false,
+					Potion.poison.id, 20 * 12, 0, "酸腐刺鼻");
+		}
+		if(containsAny(probe, "血", "肉", "心", "骨", "blood", "flesh", "heart", "crimson")) {
+			return new IngredientProfile(shortLabel(stack, "猩酿"), CAT_GRAIN, 0xA82028,
+					10.0F, 2.0F, 8, 10, 20, 14, 0F, 0F, 6, false, false,
+					Potion.damageBoost.id, 2200, 0, "铁腥浓稠");
+		}
+		return null;
+	}
+
+	private static boolean containsAny(String haystack, String... needles) {
+		for(int i = 0; i < needles.length; i++) {
+			if(haystack.contains(needles[i])) return true;
+		}
+		return false;
+	}
+
+	/** 判断物品是否属于 HBM 各类核反应堆燃料棒或燃料芯块（覆盖 RBMK/ZIRNOX/PWR/WATZ/RTG/繁殖棒等）。 */
+	public static boolean isNuclearFuelItem(Item item) {
+		if(item == null) return false;
+		return (item instanceof ItemRBMKRod)
+				|| (item instanceof ItemZirnoxRod)
+				|| (item instanceof ItemPWRFuel)
+				|| (item instanceof ItemFuelRod)
+				|| (item instanceof ItemRBMKPellet)
+				|| (item instanceof ItemRTGPellet)
+				|| (item instanceof ItemWatzPellet)
+				|| (item instanceof ItemBreedingRod)
+				|| (item instanceof ItemPileRod)
+				|| (item instanceof ItemPileRodMK2);
+	}
+
+	/** 从燃料棒显示名中提取简练的同位素代号（如「HEU-235 RBMK反应堆...」→「HEU-235」），回退到通用智能短名。 */
+	private static String extractFuelRodShortName(ItemStack stack, String fallback) {
+		try {
+			String raw = stack.getDisplayName();
+			if(raw != null) {
+				String s = raw.replaceAll("§.", "").trim();
+				int sp = s.indexOf(' ');
+				if(sp >= 2 && sp <= 10) {
+					String lead = s.substring(0, sp).trim();
+					boolean asciiCode = true;
+					boolean hasAlphaNum = false;
+					for(int i = 0; i < lead.length(); i++) {
+						char c = lead.charAt(i);
+						if((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+							hasAlphaNum = true;
+						} else if(c != '-' && c != '_') {
+							asciiCode = false;
+							break;
+						}
+					}
+					if(asciiCode && hasAlphaNum) return lead;
+				}
+				return smartShortName(s, fallback);
+			}
+		} catch(Throwable ignored) {}
+		return fallback;
 	}
 
 	private static String shortLabel(ItemStack stack, String fallback) {
 		try {
-			String dn = stack.getDisplayName();
-			if(dn != null) {
-				dn = dn.replaceAll("§.", "").trim();
-				if(dn.length() >= 2 && dn.length() <= 3) return dn;
-				if(dn.length() > 3) return dn.substring(0, 2);
-			}
+			return smartShortName(stack.getDisplayName(), fallback);
 		} catch(Throwable ignored) {}
 		return fallback;
+	}
+
+	/**
+	 * 智能提取物品/流体的核心名词短名，避免暴力截前两字或拦腰截断双字词（如「穿在木棍上的棉花糖 -> 穿在」「达洛夫快速熔毁装置 -> 毁装置」）：
+	 * <ul>
+	 *   <li>中文：优先取最后一个「的」之后的核心名词，循环剥离泛用尾部设备/形态词（溶液/装置/模块/燃料棒等），
+	 *       超 4 字时按末字是否单字中心语决定取尾 3 字或尾 2 字；</li>
+	 *   <li>英文：剥离括号与 {@code on a / in a / with} 修饰短语，取核心词（如 {@code Marshmallow on a Stick} → {@code Marshmallow}）。</li>
+	 * </ul>
+	 */
+	public static String smartShortName(String raw, String fallback) {
+		if(raw == null) return fallback;
+		String s = raw.replaceAll("§.", "");
+		s = s.replaceAll("\\([^)]*\\)", "").replaceAll("（[^）]*）", "")
+				.replaceAll("\\[[^\\]]*\\]", "").replaceAll("【[^】]*】", "").trim();
+		if(s.length() == 0) return fallback;
+
+		boolean hasCjk = false;
+		for(int i = 0; i < s.length(); i++) {
+			char c = s.charAt(i);
+			if(c >= '\u4e00' && c <= '\u9fff') { hasCjk = true; break; }
+		}
+
+		if(hasCjk) {
+			int de = s.lastIndexOf('的');
+			if(de >= 0 && de + 1 < s.length()) {
+				s = s.substring(de + 1).trim();
+			}
+			int sep = Math.max(s.lastIndexOf('·'), Math.max(s.lastIndexOf('-'), s.lastIndexOf(' ')));
+			if(sep >= 0 && sep + 1 < s.length()) {
+				String tail = s.substring(sep + 1).trim();
+				if(tail.length() >= 2) s = tail;
+			}
+			// 剥离泛用容器/形态/设备尾词（避免「达洛夫快速熔毁装置」被拦腰截成「毁装置」）
+			String[] fillers = new String[] {
+					"燃料棒", "控制棒", "溶液", "液体", "原液", "方块", "物品", "组件", "零件", "部件",
+					"粉末", "装置", "设备", "仪器", "模块", "单元", "核心", "机器", "系统", "容器", "工具", "材料", "原料"
+			};
+			boolean stripped = true;
+			while(stripped && s.length() > 3) {
+				stripped = false;
+				for(int i = 0; i < fillers.length; i++) {
+					if(s.length() > fillers[i].length() + 1 && s.endsWith(fillers[i])) {
+						s = s.substring(0, s.length() - fillers[i].length()).trim();
+						stripped = true;
+						break;
+					}
+				}
+			}
+			if(s.length() >= 2 && s.length() <= 4) return s;
+			if(s.length() > 4) {
+				char lastCh = s.charAt(s.length() - 1);
+				String headNouns = "机堆棒瓶罐桶枪剑甲帽靴糖果花草药酒水油酸盐粉锭矿晶石木肉饼汤茶奶弹炮核球片丸糕豆莓瓜梨桃杏枣露浆膏汁";
+				if(headNouns.indexOf(lastCh) >= 0) {
+					return s.substring(s.length() - 3);
+				}
+				return s.substring(s.length() - 2);
+			}
+			return fallback;
+		} else {
+			String lower = s.toLowerCase(java.util.Locale.ROOT);
+			String[] stripAfter = new String[] { " on a ", " on ", " in a ", " in ", " with " };
+			for(int i = 0; i < stripAfter.length; i++) {
+				int idx = lower.indexOf(stripAfter[i]);
+				if(idx >= 3) {
+					s = s.substring(0, idx).trim();
+					lower = s.toLowerCase(java.util.Locale.ROOT);
+					break;
+				}
+			}
+			int ofIdx = lower.lastIndexOf(" of ");
+			if(ofIdx >= 0 && ofIdx + 4 < s.length()) {
+				s = s.substring(ofIdx + 4).trim();
+				lower = s.toLowerCase(java.util.Locale.ROOT);
+			}
+			// 剥离英文前导冠词（the / a / an）
+			if(lower.startsWith("the ")) s = s.substring(4).trim();
+			else if(lower.startsWith("an ")) s = s.substring(3).trim();
+			else if(lower.startsWith("a ")) s = s.substring(2).trim();
+
+			// 剥离泛用英文尾部设备/容器词（如 "Osmiridic Solution" → "Osmiridic"，"Meltdown Applicator" → "Meltdown"）
+			String[] rawWords = s.split("\\s+");
+			int end = rawWords.length;
+			String[] enFillers = new String[] {
+					"solution", "liquid", "fluid", "device", "applicator", "module", "unit",
+					"component", "part", "assembly", "block", "item", "powder", "dust",
+					"rod", "core", "machine", "system", "tool", "container"
+			};
+			while(end > 1) {
+				String tailLow = rawWords[end - 1].toLowerCase(java.util.Locale.ROOT);
+				boolean matched = false;
+				for(int i = 0; i < enFillers.length; i++) {
+					if(enFillers[i].equals(tailLow)) { matched = true; break; }
+				}
+				if(matched) end--;
+				else break;
+			}
+			if(end == 0) return fallback;
+			if(end == 1) return rawWords[0].length() > 14 ? rawWords[0].substring(0, 14) : rawWords[0];
+			String last = rawWords[end - 1];
+			String prev = rawWords[end - 2];
+			if(prev.length() + 1 + last.length() <= 14) return prev + " " + last;
+			return last.length() > 14 ? last.substring(0, 14) : last;
+		}
 	}
 
 	/** 读取陈酿/辐照槽的放射源活度（RAD/s），供伽马速陈计算使用。 */
@@ -1161,10 +1963,61 @@ public final class BrewRegistry {
 		return getVesselType(stack) == VESSEL_WOOD;
 	}
 
+	/**
+	 * 返回基底流体在酿酒产线中的工艺阶梯：
+	 * <ul>
+	 *   <li>{@code 2}：精馏塔 (WD) 精馏基液（谷物酒心 / 果香原液 / 核子精馏液 / 异星精华液）—— 满血 + 对口加成；</li>
+	 *   <li>{@code 1}：工业发酵器/酒窖发酵原醪（麦芽汁 / 果酒原醪 / 核子糖浆 / 异星发酵液）—— 中档品质；</li>
+	 *   <li>{@code 0}：水 / 乙醇及其他普通基液直酿 —— 零门槛但品质与属性低一档（保留欧皇概率）。</li>
+	 * </ul>
+	 */
+	public static int getFluidBrewTier(FluidType ft) {
+		if(ft == null) return 0;
+		if(isModFluid(ft, ModFluids.GRAIN_SPIRIT)
+				|| isModFluid(ft, ModFluids.FRUIT_BRANDY)
+				|| isModFluid(ft, ModFluids.NUKA_DISTILLATE)
+				|| isModFluid(ft, ModFluids.XEN_ESSENCE)) {
+			return 2;
+		}
+		if(isModFluid(ft, ModFluids.MALT_WORT)
+				|| isModFluid(ft, ModFluids.FRUIT_MUST)
+				|| isModFluid(ft, ModFluids.NUKA_SYRUP)
+				|| isModFluid(ft, ModFluids.XEN_NECTAR)) {
+			return 1;
+		}
+		return 0;
+	}
+
+	/** 判断精馏塔 (WD) 产出的精馏基液是否与当前酿造路线/配料流派对口匹配。 */
+	public static boolean isDistilledFluidMatched(FluidType ft, int routeId,
+			int grainCount, int fruitCount, int herbCount, int nucCount) {
+		if(ft == null) return false;
+		if(isModFluid(ft, ModFluids.GRAIN_SPIRIT)) {
+			return routeId == BrewData.ROUTE_DISTILL || grainCount > 0;
+		}
+		if(isModFluid(ft, ModFluids.FRUIT_BRANDY)) {
+			return routeId == BrewData.ROUTE_CRAFT || fruitCount > 0;
+		}
+		if(isModFluid(ft, ModFluids.NUKA_DISTILLATE)) {
+			return routeId == BrewData.ROUTE_CRAFT || routeId == BrewData.ROUTE_NUCLEAR
+					|| fruitCount > 0 || grainCount > 0 || nucCount > 0;
+		}
+		if(isModFluid(ft, ModFluids.XEN_ESSENCE)) {
+			return routeId == BrewData.ROUTE_NUCLEAR || routeId == BrewData.ROUTE_PHARMA
+					|| nucCount > 0 || herbCount > 0;
+		}
+		return false;
+	}
+
+	private static boolean isModFluid(FluidType ft, ModFluids.FluidDef def) {
+		return ft != null && def != null && def.type != null && ft == def.type;
+	}
+
 	/** 判定陈酿/器皿槽（SLOT_CATALYST）对应的独特酿造法类型。 */
 	public static int getVesselType(ItemStack stack) {
 		init();
 		if(stack == null || stack.getItem() == null) return VESSEL_NONE;
+		if(ItemIndustrialBottle.isBlind(stack)) return VESSEL_NONE;
 
 		// 1. 放射性物品优先走伽马辐照速陈（不消耗）
 		if(getCatalystRadiation(stack) > 0.05F) return VESSEL_GAMMA;

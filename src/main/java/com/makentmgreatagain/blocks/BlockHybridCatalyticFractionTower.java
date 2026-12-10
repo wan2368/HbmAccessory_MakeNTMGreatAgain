@@ -69,8 +69,8 @@ public class BlockHybridCatalyticFractionTower extends BlockDummyable {
 		this.bounding.add(AxisAlignedBB.getBoundingBox(-0.5D, 9.0D, -3.5D,  1.5D, 32.0D, -1.5D)); // 蓝塔
 		this.bounding.add(AxisAlignedBB.getBoundingBox(-0.5D, 9.0D, -0.5D,  1.5D, 32.0D,  1.5D)); // 橙塔
 
-		// 5. 直梯背板（紧贴梯井西侧，y = 9..28；底层已由主体设备区兜底）
-		this.bounding.add(AxisAlignedBB.getBoundingBox( 1.0D, 9.0D, -1.45D, 1.56D, 28.0D, -0.55D));
+		// 5. 直梯背板（紧贴梯井西侧，y = 8.75..28 与底层设备区无缝衔接且与 x = 1.50 齐平，避免向上爬至第一层平台时被凸檐卡住）
+		this.bounding.add(AxisAlignedBB.getBoundingBox( 1.0D, 8.75D, -1.5D, 1.5D, 28.0D, -0.5D));
 
 		// 5. 9 格检修平台（可站人，梯井 [1.5..2.5, -1.5..-0.5] 留空便于上下攀爬）
 		this.bounding.add(AxisAlignedBB.getBoundingBox(-1.5D, 8.75D, -4.5D, -0.5D,  9.0D,  2.5D)); // 西侧全长走道

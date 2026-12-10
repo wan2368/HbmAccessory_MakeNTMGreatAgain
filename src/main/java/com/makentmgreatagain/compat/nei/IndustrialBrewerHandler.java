@@ -13,8 +13,10 @@ import com.hbm.inventory.fluid.FluidType;
 import com.hbm.inventory.fluid.Fluids;
 import com.hbm.items.ItemEnums.EnumPlantType;
 import com.hbm.items.ModItems;
+import com.hbm.items.food.ItemConserve;
 import com.hbm.items.machine.ItemFluidIcon;
 import com.hbm.lib.RefStrings;
+import com.makentmgreatagain.brew.BrewCatalog;
 import com.makentmgreatagain.brew.BrewData;
 import com.makentmgreatagain.brew.BrewEngine;
 import com.makentmgreatagain.brew.BrewLocalization;
@@ -69,11 +71,18 @@ public class IndustrialBrewerHandler extends TemplateRecipeHandler {
 		final List<Object> inputGroups;
 		final List<ItemStack> catalystOptions;
 		final List<ItemStack> outputs;
-		final String signatureName; // 非空时表示具体经典名酒（供 R 键按成品酒名精准反查）
+		final String signatureName; // 非空时表示具体名酒/藏酒（供 R 键按成品酒名精准反查）
+		final boolean isCellar;
 
 		BrewerEntry(String title, String dialSummary, String[] machineTooltip,
 				List<Object> inputGroups, List<ItemStack> catalystOptions,
 				List<ItemStack> outputs, String signatureName) {
+			this(title, dialSummary, machineTooltip, inputGroups, catalystOptions, outputs, signatureName, false);
+		}
+
+		BrewerEntry(String title, String dialSummary, String[] machineTooltip,
+				List<Object> inputGroups, List<ItemStack> catalystOptions,
+				List<ItemStack> outputs, String signatureName, boolean isCellar) {
 			this.title = title;
 			this.dialSummary = dialSummary;
 			this.machineTooltip = machineTooltip;
@@ -81,6 +90,7 @@ public class IndustrialBrewerHandler extends TemplateRecipeHandler {
 			this.catalystOptions = catalystOptions;
 			this.outputs = outputs;
 			this.signatureName = signatureName;
+			this.isCellar = isCellar;
 		}
 	}
 
@@ -324,7 +334,7 @@ public class IndustrialBrewerHandler extends TemplateRecipeHandler {
 							EnumChatFormatting.GRAY + tr("mnga.brew.nei.classic.bordeaux.tip1"),
 							EnumChatFormatting.GRAY + tr("mnga.brew.nei.classic.bordeaux.tip2")
 					},
-					fluidList(fluidOf(ModFluids.FRUIT_MUST)),
+					fluidList(fluidOf(ModFluids.FRUIT_MUST), fluidOf(ModFluids.FRUIT_BRANDY)),
 					Arrays.<List<ItemStack>>asList(
 							stackList(new ItemStack(Items.apple), new ItemStack(Items.golden_apple, 1, 0))),
 					oakAgingList(),
@@ -347,7 +357,7 @@ public class IndustrialBrewerHandler extends TemplateRecipeHandler {
 							EnumChatFormatting.GRAY + tr("mnga.brew.nei.classic.whisky.tip1"),
 							EnumChatFormatting.GRAY + tr("mnga.brew.nei.classic.whisky.tip2")
 					},
-					fluidList(fluidOf(ModFluids.MALT_WORT)),
+					fluidList(fluidOf(ModFluids.MALT_WORT), fluidOf(ModFluids.GRAIN_SPIRIT)),
 					Arrays.<List<ItemStack>>asList(
 							stackList(new ItemStack(Items.wheat), new ItemStack(Items.bread), safeItem(ModTarkovFood.get("bread_baguette")))),
 					oakAgingList(),
@@ -392,7 +402,7 @@ public class IndustrialBrewerHandler extends TemplateRecipeHandler {
 							EnumChatFormatting.GRAY + tr("mnga.brew.nei.classic.elixir.tip1"),
 							EnumChatFormatting.GREEN + tr("mnga.brew.nei.classic.elixir.tip2")
 					},
-					fluidList(Fluids.WATER, Fluids.ETHANOL, fluidOf(ModFluids.FRUIT_MUST)),
+					fluidList(Fluids.WATER, Fluids.ETHANOL, fluidOf(ModFluids.FRUIT_MUST), fluidOf(ModFluids.FRUIT_BRANDY)),
 					Arrays.<List<ItemStack>>asList(
 							stackList(new ItemStack(ModItems.radaway)),
 							stackList(new ItemStack(Items.golden_apple, 1, 0), new ItemStack(Items.ghast_tear))),
@@ -419,7 +429,7 @@ public class IndustrialBrewerHandler extends TemplateRecipeHandler {
 							EnumChatFormatting.GRAY + tr("mnga.brew.nei.classic.quantum.tip1"),
 							EnumChatFormatting.GRAY + tr("mnga.brew.nei.classic.quantum.tip2")
 					},
-					fluidList(fluidOf(ModFluids.NUKA_SYRUP), Fluids.ETHANOL),
+					fluidList(fluidOf(ModFluids.NUKA_SYRUP), fluidOf(ModFluids.NUKA_DISTILLATE), Fluids.ETHANOL),
 					Arrays.<List<ItemStack>>asList(
 							stackList(safeItem(ModItems.bottle_quantum), safeItem(ModItems.bottle_sparkle)),
 							stackList(new ItemStack(Items.sugar), new ItemStack(Items.glowstone_dust), safeItem(ModTarkovFood.get("pack_sugar")))),
@@ -443,7 +453,7 @@ public class IndustrialBrewerHandler extends TemplateRecipeHandler {
 							EnumChatFormatting.GRAY + tr("mnga.brew.nei.classic.xen.tip1"),
 							EnumChatFormatting.GRAY + tr("mnga.brew.nei.classic.xen.tip2")
 					},
-					fluidList(fluidOf(ModFluids.XEN_NECTAR)),
+					fluidList(fluidOf(ModFluids.XEN_NECTAR), fluidOf(ModFluids.XEN_ESSENCE)),
 					Arrays.<List<ItemStack>>asList(
 							stackList(
 									safeItem(com.makentmgreatagain.init.ModItems.crystal_xen),
@@ -470,7 +480,7 @@ public class IndustrialBrewerHandler extends TemplateRecipeHandler {
 							EnumChatFormatting.GRAY + tr("mnga.brew.nei.classic.herbal.tip1"),
 							EnumChatFormatting.GRAY + tr("mnga.brew.nei.classic.herbal.tip2")
 					},
-					fluidList(Fluids.WATER, fluidOf(ModFluids.FRUIT_MUST), Fluids.ETHANOL),
+					fluidList(Fluids.WATER, fluidOf(ModFluids.FRUIT_MUST), fluidOf(ModFluids.FRUIT_BRANDY), Fluids.ETHANOL),
 					Arrays.<List<ItemStack>>asList(
 							stackList(flowerStack(EnumFlowerType.FOXGLOVE), safeItem(ModItems.pill_herbal))),
 					stoneAgingList(),
@@ -495,7 +505,7 @@ public class IndustrialBrewerHandler extends TemplateRecipeHandler {
 							EnumChatFormatting.GRAY + tr("mnga.brew.nei.classic.willow.tip2"),
 							EnumChatFormatting.GREEN + tr("mnga.brew.nei.classic.willow.tip3")
 					},
-					fluidList(fluidOf(ModFluids.MALT_WORT), Fluids.WATER, Fluids.ETHANOL),
+					fluidList(fluidOf(ModFluids.MALT_WORT), fluidOf(ModFluids.GRAIN_SPIRIT), Fluids.WATER, Fluids.ETHANOL),
 					Arrays.<List<ItemStack>>asList(
 							stackList(willowLeaf, flowerStack(EnumFlowerType.CD0))),
 					leadAgingList(),
@@ -508,7 +518,381 @@ public class IndustrialBrewerHandler extends TemplateRecipeHandler {
 							safeItem(ModItems.powder_fertilizer))));
 		}
 
+		// ==================== 第三部分：其余 26 款创造目录藏酒（名酒/器皿/暗窖陈化） ====================
+		appendCatalogGuideEntries(list);
+
 		return list;
+	}
+
+	private static void appendCatalogGuideEntries(List<BrewerEntry> list) {
+		ItemStack sampleBaseBottle = BrewCatalog.createTabIconBottle();
+		if(sampleBaseBottle == null) sampleBaseBottle = ItemIndustrialBottle.createEmpty(1);
+
+		// 其余 5 款安全传奇 / 彩蛋酒
+		addCatalogBrewEntry(list, "翡翠飞叶苦艾酒",
+				fluidList(Fluids.WATER, Fluids.ETHANOL),
+				Arrays.<List<ItemStack>>asList(
+						stackList(flowerStack(EnumFlowerType.WEED))),
+				mergeLists(stoneAgingList(), cryoAgingList()));
+
+		addCatalogBrewEntry(list, "废土烟枪重泥煤",
+				fluidList(fluidOf(ModFluids.MALT_WORT), fluidOf(ModFluids.GRAIN_SPIRIT), Fluids.ETHANOL),
+				Arrays.<List<ItemStack>>asList(
+						stackList(flowerStack(EnumFlowerType.TOBACCO),
+								ModItems.plant_item != null ? new ItemStack(ModItems.plant_item, 1, EnumPlantType.TOBACCO.ordinal()) : null,
+								safeItem(ModItems.cigarette)),
+						stackList(safeBlock(com.hbm.blocks.ModBlocks.mush))),
+				oakAgingList());
+
+		addCatalogBrewEntry(list, "切尔诺贝利之泪",
+				fluidList(Fluids.HEAVYWATER, Fluids.HEAVYWATER_HOT),
+				Arrays.<List<ItemStack>>asList(
+						stackList(safeItem(ModItems.powder_cobalt), safeItem(ModItems.powder_uranium), safeItem(ModItems.powder_plutonium))),
+				gammaCatalystList());
+
+		addCatalogBrewEntry(list, "冰冰冰",
+				fluidList(Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(safeItem(com.makentmgreatagain.init.ModItems.meth_pill))),
+				null);
+
+		addCatalogBrewEntry(list, "曼巴特调 · 24号",
+				fluidList(Fluids.WATER, Fluids.MUG, Fluids.ETHANOL),
+				Arrays.<List<ItemStack>>asList(
+						stackList(safeItem(com.makentmgreatagain.init.ModItems.ingot_helicopter),
+								safeItem(com.makentmgreatagain.init.ModItems.nugget_helicopter)),
+						stackList(safeItem(ModItems.coffee), safeItem(ModItems.bottle_nuka), safeItem(ModItems.bottle_quantum))),
+				null);
+
+		// 6 款路线 / 器皿 / 特殊事件代表酒
+		addCatalogBrewEntry(list, "木桶精酿果酒",
+				fluidList(fluidOf(ModFluids.FRUIT_MUST), fluidOf(ModFluids.FRUIT_BRANDY), Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.apple), new ItemStack(Items.melon), new ItemStack(Items.sugar))),
+				oakAgingList());
+
+		addCatalogBrewEntry(list, "铜釜脱硫烈酒",
+				fluidList(fluidOf(ModFluids.MALT_WORT), fluidOf(ModFluids.GRAIN_SPIRIT), Fluids.ETHANOL),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.wheat), new ItemStack(Items.potato))),
+				copperAgingList());
+
+		addCatalogBrewEntry(list, "石瓮草本药酒",
+				fluidList(Fluids.WATER, fluidOf(ModFluids.FRUIT_MUST), fluidOf(ModFluids.FRUIT_BRANDY)),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.nether_wart), new ItemStack(Items.golden_carrot), safeItem(ModItems.pill_herbal))),
+				stoneAgingList());
+
+		addCatalogBrewEntry(list, "铅盾净酿酒",
+				fluidList(Fluids.WATER, Fluids.ETHANOL),
+				Arrays.<List<ItemStack>>asList(
+						stackList(safeItem(ModItems.radaway), safeItem(ModItems.radx), new ItemStack(Items.nether_wart))),
+				leadAgingList());
+
+		addCatalogBrewEntry(list, "冰窖冷萃酒",
+				fluidList(fluidOf(ModFluids.FRUIT_MUST), fluidOf(ModFluids.FRUIT_BRANDY), Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.apple), safeItem(ModItems.lemon), new ItemStack(Items.sugar))),
+				cryoAgingList());
+
+		addCatalogBrewEntry(list, "醒神清露",
+				fluidList(Fluids.WATER, fluidOf(ModFluids.FRUIT_MUST), fluidOf(ModFluids.FRUIT_BRANDY),
+						fluidOf(ModFluids.MALT_WORT), fluidOf(ModFluids.GRAIN_SPIRIT)),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.apple), new ItemStack(Items.wheat), new ItemStack(Items.sugar))),
+				null);
+
+		// 12 款 HBM 暗窖隐藏地窖酒
+		addCatalogCellarEntry(list, "深水工程酒", sampleBaseBottle,
+				Arrays.<List<ItemStack>>asList(
+						stackList(fluidIcon(Fluids.WATER, 1000), new ItemStack(Items.water_bucket))),
+				null);
+
+		addCatalogCellarEntry(list, "压窖保命酒", sampleBaseBottle,
+				Arrays.<List<ItemStack>>asList(
+						stackList(safeBlock(Blocks.bedrock)),
+						stackList(safeBlock(Blocks.obsidian))),
+				null);
+
+		addCatalogCellarEntry(list, "稳态隔绝酒", sampleBaseBottle,
+				Arrays.<List<ItemStack>>asList(
+						stackList(safeBlock(Blocks.end_stone), safeBlock(Blocks.ender_chest))),
+				null);
+
+		addCatalogCellarEntry(list, "金窖保养酒", sampleBaseBottle,
+				Arrays.<List<ItemStack>>asList(
+						stackList(safeBlock(Blocks.gold_block), safeBlock(Blocks.diamond_block), safeBlock(Blocks.emerald_block)),
+						stackList(safeBlock(Blocks.bookshelf))),
+				null);
+
+		addCatalogCellarEntry(list, "催产菌酿", sampleBaseBottle,
+				Arrays.<List<ItemStack>>asList(
+						stackList(safeBlock(Blocks.mycelium), safeBlock(Blocks.red_mushroom), safeBlock(Blocks.brown_mushroom))),
+				null);
+
+		addCatalogCellarEntry(list, "核池冷酿", sampleBaseBottle,
+				Arrays.<List<ItemStack>>asList(
+						stackList(safeBlock(Blocks.ice), safeBlock(Blocks.packed_ice))),
+				gammaCatalystList());
+
+		addCatalogCellarEntry(list, "工坊催产酒", sampleBaseBottle,
+				Arrays.<List<ItemStack>>asList(
+						stackList(safeBlock(Blocks.furnace), safeBlock(Blocks.netherrack), new ItemStack(Items.lava_bucket))),
+				null);
+
+		addCatalogCellarEntry(list, "机房充能酒", sampleBaseBottle,
+				Arrays.<List<ItemStack>>asList(
+						stackList(safeBlock(Blocks.redstone_block))),
+				null);
+
+		addCatalogCellarEntry(list, "清肺排毒酒", sampleBaseBottle,
+				Arrays.<List<ItemStack>>asList(
+						stackList(safeBlock(com.hbm.blocks.ModBlocks.block_lead),
+								safeBlock(com.hbm.blocks.ModBlocks.brick_concrete),
+								safeBlock(Blocks.stonebrick))),
+				gammaCatalystList());
+
+		addCatalogCellarEntry(list, "拆迁工兵酒", sampleBaseBottle,
+				Arrays.<List<ItemStack>>asList(
+						stackList(safeBlock(Blocks.iron_block), safeBlock(Blocks.anvil), safeBlock(Blocks.crafting_table))),
+				null);
+
+		addCatalogCellarEntry(list, "高空施工酒", sampleBaseBottle,
+				Arrays.<List<ItemStack>>asList(
+						stackList(safeBlock(Blocks.glass), new ItemStack(Items.feather))),
+				null);
+
+		addCatalogCellarEntry(list, "防爆工兵酒", sampleBaseBottle,
+				Arrays.<List<ItemStack>>asList(
+						stackList(safeBlock(Blocks.obsidian)),
+						stackList(safeBlock(Blocks.tnt))),
+				null);
+
+		// 3 款暗窖自然演进风味酒
+		addCatalogCellarEntry(list, "天然起泡酒", sampleBaseBottle,
+				Arrays.<List<ItemStack>>asList(
+						stackList(safeBlock(Blocks.planks), safeBlock(Blocks.log))),
+				null);
+
+		addCatalogCellarEntry(list, "陈年老醋", sampleBaseBottle,
+				Arrays.<List<ItemStack>>asList(
+						stackList(safeBlock(Blocks.stonebrick), safeBlock(Blocks.stone))),
+				null);
+
+		addCatalogCellarEntry(list, "三十年镇窖老酒", sampleBaseBottle,
+				Arrays.<List<ItemStack>>asList(
+						stackList(safeBlock(Blocks.log), safeBlock(Blocks.bookshelf), safeBlock(Blocks.stonebrick))),
+				null);
+
+		// 国内外知名名酒（18 大系列 · 含茅台品质分级与假酒）
+		List<ItemStack> clayList = stackList(new ItemStack(Items.clay_ball), new ItemStack(Items.brick));
+		List<ItemStack> sweetList = stackList(new ItemStack(Items.sugar), safeItem(ModTarkovFood.get("pack_sugar")));
+		List<ItemStack> cocoaList = stackList(new ItemStack(Items.dye, 1, 3), safeItem(ModTarkovFood.get("bar_alyonka")));
+		List<ItemStack> milkList = stackList(new ItemStack(Items.milk_bucket), safeItem(ModTarkovFood.get("can_condensed_milk")));
+
+		addCatalogBrewEntry(list, "飞天茅台",
+				fluidList(fluidOf(ModFluids.MALT_WORT), fluidOf(ModFluids.GRAIN_SPIRIT)),
+				Arrays.<List<ItemStack>>asList(stackList(new ItemStack(Items.wheat)), clayList),
+				stoneAgingList());
+
+		addCatalogBrewEntry(list, "茅台王子酒",
+				fluidList(fluidOf(ModFluids.MALT_WORT), fluidOf(ModFluids.GRAIN_SPIRIT), Fluids.ETHANOL),
+				Arrays.<List<ItemStack>>asList(stackList(new ItemStack(Items.wheat)), clayList),
+				stoneAgingList());
+
+		addCatalogBrewEntry(list, "茅台迎宾酒",
+				fluidList(fluidOf(ModFluids.MALT_WORT), fluidOf(ModFluids.GRAIN_SPIRIT), Fluids.ETHANOL, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(stackList(new ItemStack(Items.wheat)), clayList),
+				stoneAgingList());
+
+		addCatalogBrewEntry(list, "茅台镇老酒",
+				fluidList(Fluids.ETHANOL, Fluids.WATER, fluidOf(ModFluids.MALT_WORT), fluidOf(ModFluids.GRAIN_SPIRIT)),
+				Arrays.<List<ItemStack>>asList(stackList(new ItemStack(Items.wheat)), clayList),
+				null);
+
+		addCatalogBrewEntry(list, "飞大茅台",
+				fluidList(Fluids.WATER, Fluids.ETHANOL, fluidOf(ModFluids.MALT_WORT), fluidOf(ModFluids.GRAIN_SPIRIT)),
+				Arrays.<List<ItemStack>>asList(stackList(new ItemStack(Items.wheat)), clayList),
+				null);
+
+		addCatalogBrewEntry(list, "五粮液",
+				fluidList(fluidOf(ModFluids.MALT_WORT), fluidOf(ModFluids.GRAIN_SPIRIT)),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.wheat)),
+						stackList(new ItemStack(Items.potato), new ItemStack(Items.baked_potato))),
+				stoneAgingList());
+
+		addCatalogBrewEntry(list, "汾酒",
+				fluidList(fluidOf(ModFluids.MALT_WORT), fluidOf(ModFluids.GRAIN_SPIRIT), Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.wheat)),
+						stackList(safeBlock(Blocks.yellow_flower))),
+				copperAgingList());
+
+		addCatalogBrewEntry(list, "绍兴女儿红",
+				fluidList(fluidOf(ModFluids.MALT_WORT), fluidOf(ModFluids.GRAIN_SPIRIT)),
+				Arrays.<List<ItemStack>>asList(stackList(new ItemStack(Items.wheat)), clayList),
+				stoneAgingList());
+
+		addCatalogBrewEntry(list, "桂花陈酒",
+				fluidList(fluidOf(ModFluids.FRUIT_MUST), fluidOf(ModFluids.FRUIT_BRANDY), Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(safeBlock(Blocks.yellow_flower), new ItemStack(Blocks.double_plant, 1, 0)),
+						sweetList),
+				null);
+
+		addCatalogBrewEntry(list, "草原奶酒",
+				fluidList(Fluids.WATER, Fluids.ETHANOL),
+				Arrays.<List<ItemStack>>asList(milkList, sweetList),
+				null);
+
+		addCatalogBrewEntry(list, "日本清酒",
+				fluidList(Fluids.WATER, fluidOf(ModFluids.MALT_WORT), fluidOf(ModFluids.GRAIN_SPIRIT)),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.wheat)),
+						stackList(new ItemStack(Items.snowball))),
+				cryoAgingList());
+
+		addCatalogBrewEntry(list, "梅酒",
+				fluidList(fluidOf(ModFluids.FRUIT_MUST), fluidOf(ModFluids.FRUIT_BRANDY), Fluids.ETHANOL),
+				Arrays.<List<ItemStack>>asList(stackList(new ItemStack(Items.apple)), sweetList),
+				null);
+
+		addCatalogBrewEntry(list, "真露烧酒",
+				fluidList(Fluids.WATER, Fluids.ETHANOL),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.potato), new ItemStack(Items.baked_potato)),
+						stackList(new ItemStack(Items.coal, 1, 1))),
+				null);
+
+		addCatalogBrewEntry(list, "俄罗斯伏特加",
+				fluidList(Fluids.ETHANOL),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.potato), new ItemStack(Items.baked_potato)),
+						stackList(new ItemStack(Items.snowball))),
+				cryoAgingList());
+
+		addCatalogBrewEntry(list, "干邑白兰地",
+				fluidList(fluidOf(ModFluids.FRUIT_MUST), fluidOf(ModFluids.FRUIT_BRANDY)),
+				Arrays.<List<ItemStack>>asList(stackList(new ItemStack(Items.apple), new ItemStack(Items.golden_apple))),
+				mergeLists(oakAgingList(), copperAgingList()));
+
+		addCatalogBrewEntry(list, "伦敦干金酒",
+				fluidList(Fluids.ETHANOL, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(stackList(new ItemStack(Blocks.sapling, 1, 1))),
+				copperAgingList());
+
+		addCatalogBrewEntry(list, "野格利口酒",
+				fluidList(Fluids.ETHANOL, fluidOf(ModFluids.MALT_WORT), fluidOf(ModFluids.GRAIN_SPIRIT), Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Blocks.tallgrass, 1, 2), safeBlock(Blocks.red_flower)),
+						sweetList),
+				stoneAgingList());
+
+		addCatalogBrewEntry(list, "慕尼黑黑啤",
+				fluidList(fluidOf(ModFluids.MALT_WORT), fluidOf(ModFluids.GRAIN_SPIRIT), Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(stackList(new ItemStack(Items.wheat)), cocoaList),
+				null);
+
+		addCatalogBrewEntry(list, "百利甜酒",
+				fluidList(Fluids.ETHANOL, fluidOf(ModFluids.MALT_WORT), fluidOf(ModFluids.GRAIN_SPIRIT), Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(milkList, cocoaList),
+				null);
+
+		addCatalogBrewEntry(list, "龙舌兰酒",
+				fluidList(Fluids.WATER, Fluids.ETHANOL),
+				Arrays.<List<ItemStack>>asList(stackList(safeBlock(Blocks.cactus))),
+				oakAgingList());
+
+		addCatalogBrewEntry(list, "黑朗姆酒",
+				fluidList(Fluids.WATER, Fluids.ETHANOL),
+				Arrays.<List<ItemStack>>asList(stackList(new ItemStack(Items.reeds)), sweetList),
+				oakAgingList());
+
+		addCatalogBrewEntry(list, "波本威士忌",
+				fluidList(Fluids.ETHANOL, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(stackList(new ItemStack(Items.wheat))),
+				oakAgingList());
+
+		addCatalogBrewEntry(list, "扎啤",
+				fluidList(Fluids.ESTRADIOL != null ? Fluids.ESTRADIOL : Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						sweetList,
+						stackList(new ItemStack(Items.dye, 1, 5))),
+				cryoAgingList());
+
+		ItemStack cannedFried = ModItems.canned_conserve != null
+				? new ItemStack(ModItems.canned_conserve, 1, ItemConserve.EnumFoodType.FRIED.ordinal()) : null;
+		addCatalogBrewEntry(list, "9号套餐",
+				fluidList(Fluids.HOTOIL, Fluids.HOTOIL_DS),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.cooked_chicken), safeItem(ModItems.nugget), cannedFried),
+						stackList(safeItem(ModItems.nugget), cannedFried, new ItemStack(Items.cooked_chicken)),
+						sweetList),
+				null);
+
+		addCatalogBrewEntry(list, "铀子厨特调",
+				fluidList(Fluids.SLOP),
+				Arrays.<List<ItemStack>>asList(
+						stackList(safeItem(ModItems.billet_uranium)),
+						stackList(safeItem(ModItems.pellet_charged)),
+						stackList(new ItemStack(Items.iron_sword))),
+				null);
+
+		addCatalogBrewEntry(list, "无水乙醇",
+				fluidList(Fluids.ETHANOL),
+				null,
+				null);
+	}
+
+	private static void addCatalogBrewEntry(List<BrewerEntry> list, String autoName,
+			List<ItemStack> fluidOptions, List<List<ItemStack>> ingGroups, List<ItemStack> catalystOptions) {
+		BrewCatalog.CatalogEntry ce = BrewCatalog.findByAutoName(autoName);
+		if(ce == null) return;
+		ItemStack outBottle = ce.createStack(com.makentmgreatagain.init.ModItems.industrial_bottle);
+		if(outBottle == null) return;
+
+		List<Object> inputs = new ArrayList<Object>(4);
+		if(fluidOptions != null && !fluidOptions.isEmpty()) inputs.add(fluidOptions);
+		if(ingGroups != null) {
+			for(List<ItemStack> g : ingGroups) {
+				if(g != null && !g.isEmpty()) inputs.add(g);
+			}
+		}
+		inputs.add(emptyBottleList());
+
+		String[] tip = new String[] {
+				EnumChatFormatting.GOLD + BrewLocalization.localizeAutoName(autoName),
+				EnumChatFormatting.YELLOW + trf("mnga.brew.label.guide", tr(ce.guideLangKey)),
+				EnumChatFormatting.DARK_AQUA + tr("mnga.brew.nei.catalog.brew_tip")
+		};
+		list.add(new BrewerEntry(autoName, tr(ce.dialLangKey), tip, inputs, catalystOptions,
+				outputsOf(outBottle), autoName, false));
+	}
+
+	private static void addCatalogCellarEntry(List<BrewerEntry> list, String autoName,
+			ItemStack baseBottle, List<List<ItemStack>> envGroups, List<ItemStack> extraOptions) {
+		BrewCatalog.CatalogEntry ce = BrewCatalog.findByAutoName(autoName);
+		if(ce == null) return;
+		ItemStack outBottle = ce.createStack(com.makentmgreatagain.init.ModItems.industrial_bottle);
+		if(outBottle == null) return;
+
+		List<Object> inputs = new ArrayList<Object>(4);
+		if(baseBottle != null && baseBottle.getItem() != null) inputs.add(baseBottle);
+		if(envGroups != null) {
+			for(List<ItemStack> g : envGroups) {
+				if(g != null && !g.isEmpty()) inputs.add(g);
+			}
+		}
+
+		String[] tip = new String[] {
+				EnumChatFormatting.LIGHT_PURPLE + BrewLocalization.localizeAutoName(autoName),
+				EnumChatFormatting.YELLOW + trf("mnga.brew.label.guide", tr(ce.guideLangKey)),
+				EnumChatFormatting.GRAY + tr("mnga.brew.nei.catalog.cellar_tip1"),
+				EnumChatFormatting.DARK_AQUA + tr("mnga.brew.nei.catalog.cellar_tip2")
+		};
+		list.add(new BrewerEntry(autoName, tr(ce.dialLangKey), tip, inputs, extraOptions,
+				outputsOf(outBottle), autoName, true));
 	}
 
 	private static BrewerEntry buildRouteEntry(String title, String dialSummary, String[] tooltip,
@@ -863,10 +1247,6 @@ public class IndustrialBrewerHandler extends TemplateRecipeHandler {
 		if(rec.entry.dialSummary != null && rec.entry.dialSummary.length() > 0) {
 			font.drawString(rec.entry.dialSummary, 6, 57, 0x404040);
 		}
-
-		// 右下角：标准能耗（沿用 HBM / 大型化工厂风格）
-		String powerStr = TileEntityIndustrialBrewer.POWER_PER_TICK + "HE/t";
-		font.drawString(powerStr, 164 - font.getStringWidth(powerStr), 57, 0x404040);
 	}
 
 	@Override
@@ -877,6 +1257,11 @@ public class IndustrialBrewerHandler extends TemplateRecipeHandler {
 				for(String line : rec.entry.machineTooltip) {
 					currenttip.add(line);
 				}
+				com.makentmgreatagain.client.BrewTooltipHelper.formatTooltip(
+						currenttip,
+						"nei_brewer:" + rec.entry.title + ":" + recipe,
+						1,
+						com.makentmgreatagain.client.BrewTooltipHelper.DEFAULT_MAX_WIDTH_PX);
 			}
 		}
 		return currenttip;
@@ -924,7 +1309,31 @@ public class IndustrialBrewerHandler extends TemplateRecipeHandler {
 	}
 
 	private static ItemStack safeBlock(net.minecraft.block.Block block) {
-		return block != null ? new ItemStack(block, 1) : null;
+		if(block == null) return null;
+		Item item = Item.getItemFromBlock(block);
+		return item != null ? new ItemStack(item, 1) : null;
+	}
+
+	private static List<ItemStack> mergeLists(List<ItemStack> a, List<ItemStack> b) {
+		List<ItemStack> out = new ArrayList<ItemStack>();
+		if(a != null) out.addAll(a);
+		if(b != null) out.addAll(b);
+		return out;
+	}
+
+	private static List<ItemStack> copperAgingList() {
+		return stackList(
+				safeItem(ModItems.ingot_copper),
+				safeBlock(com.hbm.blocks.ModBlocks.block_copper));
+	}
+
+	private static List<ItemStack> cryoAgingList() {
+		return stackList(
+				safeBlock(Blocks.ice),
+				safeBlock(Blocks.packed_ice),
+				safeBlock(Blocks.snow),
+				new ItemStack(Items.snowball),
+				safeBlock(com.hbm.blocks.ModBlocks.lox_barrel));
 	}
 
 	private static ItemStack flowerStack(EnumFlowerType type) {
@@ -1011,7 +1420,7 @@ public class IndustrialBrewerHandler extends TemplateRecipeHandler {
 	}
 
 	private static List<ItemStack> emptyBottleList() {
-		return stackList(ItemIndustrialBottle.createEmpty(1), new ItemStack(Items.glass_bottle, 1));
+		return stackList(ItemIndustrialBottle.createEmpty(1));
 	}
 
 	private static List<ItemStack> oakAgingList() {

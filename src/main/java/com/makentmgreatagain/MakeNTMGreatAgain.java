@@ -77,7 +77,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 
     public static final String MODID = "makentmgreatagain";
     public static final String NAME = "Make NTM Great Again";
-    public static final String VERSION = "1.0.42_5894-5853H261";
+    public static final String VERSION = "1.0.43_5894-5853H261";
 
     /** 统一用这个 logger 打日志，输出会带上模组名，比 System.out.println 好排查。 */
     public static final Logger LOG = LogManager.getLogger(NAME);
@@ -138,6 +138,8 @@ public class MakeNTMGreatAgain implements IGuiHandler {
     public static final int GUI_INDUSTRIAL_FERMENTER = 25;
     /** GUI ID：工业酿造机 */
     public static final int GUI_INDUSTRIAL_BREWER = 26;
+    /** GUI ID：模块化精馏塔 */
+    public static final int GUI_DISTILL_TOWER = 27;
 
     /** 让 Forge 把"打开 GUI"转发到本模组实例 */
     public void registerGuiHandler() {
@@ -295,6 +297,12 @@ public class MakeNTMGreatAgain implements IGuiHandler {
             if(world.getTileEntity(x, y, z) instanceof com.makentmgreatagain.tileentity.TileEntityIndustrialBrewer) {
                 return new com.makentmgreatagain.container.ContainerIndustrialBrewer(player.inventory,
                         (com.makentmgreatagain.tileentity.TileEntityIndustrialBrewer) world.getTileEntity(x, y, z));
+            }
+        }
+        if(id == GUI_DISTILL_TOWER) {
+            if(world.getTileEntity(x, y, z) instanceof com.makentmgreatagain.tileentity.TileEntityDistillTower) {
+                return new com.makentmgreatagain.container.ContainerDistillTower(player.inventory,
+                        (com.makentmgreatagain.tileentity.TileEntityDistillTower) world.getTileEntity(x, y, z));
             }
         }
         return null;
@@ -630,6 +638,9 @@ public class MakeNTMGreatAgain implements IGuiHandler {
         // 必须晚于 HBM 的 init（那边才把 NBTStructure.Component 登记进 MapGenStructureIO），
         // 结构文件不存在时这里只打一条 warn 并跳过，不会崩。
         AddonStructures.register();
+
+        // 暗窖独有原生药水效果：在 postInit 晚于其他模组动态抢占 127..32 空闲 ID，彻底避开冲突
+        com.makentmgreatagain.brew.BrewPotions.init();
 
         // 塔可夫食物进补给堆：ItemPool 在 HBM 的 PostLoad 里才建表并可能被 json 整表替换，
         // 只能在 postInit 之后往里追加（早于此时 pools 还是空的）。

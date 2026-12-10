@@ -42,6 +42,12 @@ public final class CompositeTankHazardGuard {
 
     private CompositeTankHazardGuard() { }
 
+    /** 供本类与 {@link HazardTransformerBrewBottle} 共用的带复合材料储罐拦截的 hazard 类型单例。 */
+    public static final HazardTypeBase GUARDED_EXPLOSIVE = new GuardedExplosive();
+    public static final HazardTypeBase GUARDED_HYDROACTIVE = new GuardedHydroactive();
+    public static final HazardTypeBase GUARDED_HOT = new GuardedHot();
+    public static final HazardTypeBase GUARDED_BLINDING = new GuardedBlinding();
+
     /**
      * 玩家（或任意生物）的护腿槽里是否装着复合材料储罐。
      * 直接读 NBT，不走 ArmorModHandler.pryMod —— 那个方法在槽位为空时会顺手 removeMod，
@@ -50,6 +56,7 @@ public final class CompositeTankHazardGuard {
     public static boolean isProtected(EntityLivingBase entity) {
 
         if(entity == null) return false;
+        if(com.makentmgreatagain.brew.BrewDrunkHandler.isHazardShielded(entity)) return true;
 
         // 1.7.10 的装备槽编号：0 手持、1 靴、2 腿、3 胸、4 头
         ItemStack legs = entity.getEquipmentInSlot(2);
@@ -99,10 +106,10 @@ public final class CompositeTankHazardGuard {
         all.addAll(HazardSystem.stackMap.values());
 
         // 同一类型共用一个包装实例：hazard 类型本身无状态，没必要每条词条都 new 一个
-        HazardTypeBase explosive = new GuardedExplosive();
-        HazardTypeBase hydroactive = new GuardedHydroactive();
-        HazardTypeBase hot = new GuardedHot();
-        HazardTypeBase blinding = new GuardedBlinding();
+        HazardTypeBase explosive = GUARDED_EXPLOSIVE;
+        HazardTypeBase hydroactive = GUARDED_HYDROACTIVE;
+        HazardTypeBase hot = GUARDED_HOT;
+        HazardTypeBase blinding = GUARDED_BLINDING;
 
         int scanned = 0;
         int replaced = 0;

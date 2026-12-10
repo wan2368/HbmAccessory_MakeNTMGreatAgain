@@ -59,6 +59,8 @@ public final class NEIHandlerInfos {
 		send(IndustrialCultivationStationHandler.KEY, IndustrialCultivationStationHandler.class);
 		send(IndustrialFermenterHandler.KEY, IndustrialFermenterHandler.class);
 		send(IndustrialBrewerHandler.KEY, IndustrialBrewerHandler.class);
+		send(DistillTowerHandler.KEY, DistillTowerHandler.class);
+		send(DistillTowerWDHandler.KEY_WD, DistillTowerWDHandler.class);
 	}
 
 	private static void send(String handlerID, Class<?> handlerClass) {

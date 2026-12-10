@@ -40,6 +40,12 @@ public final class MNGAArmorStats {
     public static final double CT_RAD = 0.75D;
 
     /**
+     * 高级合金全套辐射抗性系数：0.06 → 约 12.9%，略高于钢/钛护甲的 0.045 (~10%)，
+     * 略低于 HBM 遗留高级合金的 0.07 (~15%)，远低于高强度碳化钨的 0.75 (82.2%)。
+     */
+    public static final double ALLOY_RAD = 0.06D;
+
+    /**
      * 耐摔合金全套辐射抗性：给到 1e6，换算 mod = 10^(-1e6) 严格为 0，即"一点辐射都不进"。
      * 远超 HBM 最高档 euphemium 的 5D(99.999%)。四件按部位权重拆，合计正好 1e6。
      */
@@ -47,8 +53,34 @@ public final class MNGAArmorStats {
 
     /** 由 CommonProxy.postInit 调用，只调用一次。 */
     public static void register() {
+        registerAlloyReborn();
         registerCobaltTungsten();
         registerHelicopter();
+    }
+
+    /**
+     * 高级合金护甲四件：采用与碳化钨同结构的全套多维抗性，但整体强度严格落在钢护甲与钛护甲之间。
+     *
+     * <p>对照 HBM 基准：钢全套 PHYS 2.0/10%（辐抗 0.045），钛全套 PHYS 3.0/10%（辐抗 0.045）。
+     * 本套不叠加单件物理 DT/DR（避免累计反超钛护甲），全套给 PHYS 2.5/10% 以及轻度防爆/隔热/摔落缓冲。</p>
+     */
+    private static void registerAlloyReborn() {
+        HazmatRegistry.registerHazmat(ModItems.alloy_helmet_reborn, ALLOY_RAD * HazmatRegistry.helmet);
+        HazmatRegistry.registerHazmat(ModItems.alloy_plate_reborn, ALLOY_RAD * HazmatRegistry.chest);
+        HazmatRegistry.registerHazmat(ModItems.alloy_legs_reborn, ALLOY_RAD * HazmatRegistry.legs);
+        HazmatRegistry.registerHazmat(ModItems.alloy_boots_reborn, ALLOY_RAD * HazmatRegistry.boots);
+
+        DamageResistanceHandler.registerSet(
+                ModItems.alloy_helmet_reborn,
+                ModItems.alloy_plate_reborn,
+                ModItems.alloy_legs_reborn,
+                ModItems.alloy_boots_reborn,
+                new ResistanceStats()
+                        .addCategory(DamageResistanceHandler.CATEGORY_PHYSICAL, 2.5F, 0.10F)
+                        .addCategory(DamageResistanceHandler.CATEGORY_EXPLOSION, 0.5F, 0.05F)
+                        .addCategory(DamageResistanceHandler.CATEGORY_FIRE, 0.5F, 0.08F)
+                        .addExact(DamageSource.fall.damageType, 1.0F, 0.05F)
+                        .setOther(0F, 0.03F));
     }
 
     /**

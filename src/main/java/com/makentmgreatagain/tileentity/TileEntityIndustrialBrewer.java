@@ -10,6 +10,8 @@ import com.hbm.inventory.fluid.tank.FluidTank;
 import com.hbm.items.ModItems;
 import com.hbm.items.machine.IItemFluidIdentifier;
 import com.hbm.lib.Library;
+import com.hbm.main.MainRegistry;
+import com.hbm.sound.AudioWrapper;
 import com.hbm.tileentity.IBufPacketReceiver;
 import com.hbm.tileentity.TileEntityMachineBase;
 import com.hbm.tileentity.TilePort.PortDef;
@@ -103,6 +105,10 @@ public class TileEntityIndustrialBrewer extends TileEntityMachineBase
 
 	private PortDef[] cachedPorts;
 	private AxisAlignedBB renderBB = null;
+
+	private static final String SOUND_LOOP = "makentmgreatagain:block.industrialBrewerLoop";
+	private AudioWrapper audio;
+	private float audioVol = 0.0F;
 
 	public TileEntityIndustrialBrewer() {
 		super(TOTAL_SLOTS);
@@ -198,10 +204,7 @@ public class TileEntityIndustrialBrewer extends TileEntityMachineBase
 
 	private boolean isEmptyBottleInput(ItemStack st) {
 		if(st == null || st.stackSize <= 0) return false;
-		if(st.getItem() instanceof ItemIndustrialBottle && st.getItemDamage() == ItemIndustrialBottle.META_EMPTY) {
-			return true;
-		}
-		return st.getItem() == Items.glass_bottle;
+		return st.getItem() instanceof ItemIndustrialBottle && st.getItemDamage() == ItemIndustrialBottle.META_EMPTY;
 	}
 
 	private boolean hasAnyIngredient() {
@@ -242,6 +245,7 @@ public class TileEntityIndustrialBrewer extends TileEntityMachineBase
 	@Override
 	public void updateEntity() {
 		if(worldObj.isRemote) {
+			updateClientAudio();
 			spawnClientParticles();
 			return;
 		}
@@ -463,6 +467,61 @@ public class TileEntityIndustrialBrewer extends TileEntityMachineBase
 	}
 
 	@SideOnly(Side.CLIENT)
+	private void updateClientAudio() {
+		boolean active = heating || brewing;
+		float targetVol = active ? (brewing ? 0.90F : 0.65F) : 0.0F;
+		float targetPitch = brewing ? 1.00F : 0.94F;
+
+		if(audioVol < targetVol) {
+			audioVol = Math.min(targetVol, audioVol + 0.08F);
+		} else if(audioVol > targetVol) {
+			audioVol = Math.max(targetVol, audioVol - 0.08F);
+		}
+
+		if(audioVol > 0.01F) {
+			if(audio == null) {
+				audio = createAudioLoop();
+				audio.startSound();
+			} else if(!audio.isPlaying()) {
+				audio = rebootAudio(audio);
+			}
+			audio.updateVolume(getVolume(audioVol));
+			audio.updatePitch(targetPitch);
+			audio.keepAlive();
+		} else if(audio != null) {
+			audio.stopSound();
+			audio = null;
+		}
+	}
+
+	@Override
+	public AudioWrapper createAudioLoop() {
+		return MainRegistry.proxy.getLoopedSound(
+				SOUND_LOOP, xCoord + 0.5F, yCoord + 1.5F, zCoord + 0.5F,
+				Math.max(0.01F, getVolume(audioVol)), 14.0F, 1.0F, 20);
+	}
+
+	@Override
+	public void onChunkUnload() {
+		super.onChunkUnload();
+		if(audio != null) {
+			audio.stopSound();
+			audio = null;
+		}
+		audioVol = 0.0F;
+	}
+
+	@Override
+	public void invalidate() {
+		super.invalidate();
+		if(audio != null) {
+			audio.stopSound();
+			audio = null;
+		}
+		audioVol = 0.0F;
+	}
+
+	@SideOnly(Side.CLIENT)
 	private void spawnClientParticles() {
 		if(!brewing || worldObj == null) return;
 		if(agingTier > 0 && BrewRegistry.getCatalystRadiation(slots[SLOT_CATALYST]) > 0.05F && worldObj.rand.nextInt(5) == 0) {
@@ -614,7 +673,7 @@ public class TileEntityIndustrialBrewer extends TileEntityMachineBase
 
 	@Override
 	public boolean isItemValidForSlot(int slot, ItemStack stack) {
-		if(stack == null) return false;
+		if(stack == null || ItemIndustrialBottle.isBlind(stack)) return false;
 		if(slot == SLOT_BOTTLE_OUT || slot == SLOT_BYPRODUCT) return false;
 		if(slot == SLOT_FLUID_ID) return stack.getItem() instanceof IItemFluidIdentifier;
 		if(slot == SLOT_BOTTLE_IN) return isEmptyBottleInput(stack);

@@ -1146,6 +1146,39 @@ public final class ModFluids {
             .canister(0xC4A44E)
             .tankTexture("tank_FUSEL_OIL");
 
+    /** 谷物酒心：麦芽汁经精馏塔 (WD) 提纯得到的清冽高纯原酒，白酒/威士忌/谷物名酒顶级基底。 */
+    public static final FluidDef GRAIN_SPIRIT = def("GRAIN_SPIRIT", 2093, 0xF5E7B8, "grain_spirit")
+            .liquid()
+            .temp(30)
+            .trait(new FT_Delicious())
+            .canister(0xF5E7B8)
+            .tankTexture("tank_GRAIN_SPIRIT");
+
+    /** 果香原液：果酒原醪经精馏塔 (WD) 精馏得到的白兰地果香基液，红酒/白兰地/果酒顶级基底。 */
+    public static final FluidDef FRUIT_BRANDY = def("FRUIT_BRANDY", 2094, 0xD4525E, "fruit_brandy")
+            .liquid()
+            .temp(25)
+            .trait(new FT_Delicious())
+            .canister(0xD4525E)
+            .tankTexture("tank_FRUIT_BRANDY");
+
+    /** 核子精馏液：核子糖浆经精馏塔 (WD) 精馏提纯的高纯焦糖酒心，核子/朗姆/甜酒顶级基底。 */
+    public static final FluidDef NUKA_DISTILLATE = def("NUKA_DISTILLATE", 2095, 0xD9652B, "nuka_distillate")
+            .liquid()
+            .temp(30)
+            .trait(new FT_Delicious())
+            .canister(0xD9652B)
+            .tankTexture("tank_NUKA_DISTILLATE");
+
+    /** 异星精华液：异星发酵液经精馏塔 (WD) 精馏提纯的澄澈幽紫灵液，异星/药理/核子特调顶级基底。 */
+    public static final FluidDef XEN_ESSENCE = def("XEN_ESSENCE", 2096, 0x8C6CFF, "xen_essence")
+            .liquid()
+            .temp(35)
+            .hazard(1, 0, 1, EnumSymbol.RADIATION)
+            .trait(new FT_Delicious())
+            .canister(0x8C6CFF)
+            .tankTexture("tank_XEN_ESSENCE");
+
     /**
      * 最简示例（复制这一行改参数即可）：
      * 一种可燃烧的燃料，每桶 120,000 热量，燃烧值 300,000，MEDIUM 级。

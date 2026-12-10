@@ -57,17 +57,21 @@ public class ContainerIndustrialBrewer extends Container {
 			});
 		}
 
-		// 5: 陈酿器皿 / 催陈工艺槽 (81, 71)
-		this.addSlotToContainer(new Slot(te, TileEntityIndustrialBrewer.SLOT_CATALYST, 81, 71));
+		// 5: 陈酿器皿 / 催陈工艺槽 (81, 71)——禁止放入无标酒瓶
+		this.addSlotToContainer(new Slot(te, TileEntityIndustrialBrewer.SLOT_CATALYST, 81, 71) {
+			@Override
+			public boolean isItemValid(ItemStack stack) {
+				return stack != null && !ItemIndustrialBottle.isBlind(stack);
+			}
+		});
 
 		// 6: 空酒瓶输入槽 (63, 53)
 		this.addSlotToContainer(new Slot(te, TileEntityIndustrialBrewer.SLOT_BOTTLE_IN, 63, 53) {
 			@Override
 			public boolean isItemValid(ItemStack stack) {
 				if(stack == null) return false;
-				return stack.getItem() == Items.glass_bottle
-						|| (stack.getItem() instanceof ItemIndustrialBottle
-								&& stack.getItemDamage() == ItemIndustrialBottle.META_EMPTY);
+				return stack.getItem() instanceof ItemIndustrialBottle
+						&& stack.getItemDamage() == ItemIndustrialBottle.META_EMPTY;
 			}
 		});
 
@@ -112,6 +116,10 @@ public class ContainerIndustrialBrewer extends Container {
 					return null;
 				}
 			} else {
+				// 无标酒瓶禁止通过 Shift+点击放入酿造机任何槽位
+				if(ItemIndustrialBottle.isBlind(stack)) {
+					return null;
+				}
 				if(stack.getItem() instanceof IBatteryItem) {
 					if(!this.mergeItemStack(stack, TileEntityIndustrialBrewer.SLOT_BATTERY, TileEntityIndustrialBrewer.SLOT_BATTERY + 1, false)) {
 						return null;
@@ -120,8 +128,8 @@ public class ContainerIndustrialBrewer extends Container {
 					if(!this.mergeItemStack(stack, TileEntityIndustrialBrewer.SLOT_FLUID_ID, TileEntityIndustrialBrewer.SLOT_FLUID_ID + 1, false)) {
 						return null;
 					}
-				} else if(stack.getItem() == Items.glass_bottle
-						|| (stack.getItem() instanceof ItemIndustrialBottle && stack.getItemDamage() == ItemIndustrialBottle.META_EMPTY)) {
+				} else if(stack.getItem() instanceof ItemIndustrialBottle
+						&& stack.getItemDamage() == ItemIndustrialBottle.META_EMPTY) {
 					if(!this.mergeItemStack(stack, TileEntityIndustrialBrewer.SLOT_BOTTLE_IN, TileEntityIndustrialBrewer.SLOT_BOTTLE_IN + 1, false)) {
 						return null;
 					}

@@ -8,6 +8,7 @@ import java.util.Random;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.opengl.GL11;
 
+import com.hbm.hazard.HazardSystem;
 import com.makentmgreatagain.MakeNTMGreatAgain;
 import com.makentmgreatagain.brew.BrewData;
 import com.makentmgreatagain.brew.BrewEngine;
@@ -224,6 +225,22 @@ public class GUIIndustrialBrewer extends com.hbm.inventory.gui.GuiInfoContainer 
 				}
 
 				ItemIndustrialBottle.appendEffectTooltipLines(tip, d, shift);
+				if(d.hasPreservedHazards()) {
+					HazardSystem.addFullTooltip(ItemIndustrialBottle.createFilled(d), this.mc.thePlayer, tip);
+				}
+				if(d.hasDropHazard()) {
+					int maxLv = d.getMaxDropHazardLevel();
+					String lvSuffix = maxLv > 1 ? (" Lv." + maxLv) : "";
+					tip.add(EnumChatFormatting.RED + "[" + com.hbm.util.i18n.I18nUtil.resolveKey("trait.drop") + lvSuffix + "]");
+				}
+				if(d.isNukeArmed()) {
+					tip.add(EnumChatFormatting.DARK_RED + I18n.format(ItemIndustrialBottle.getNukeArmedLangKey(d.nukeType), d.nukeCoreYield));
+				}
+				float blastPwr = d.hazExplosive + d.hazHydro;
+				if(blastPwr >= 1.5F) {
+					tip.add(EnumChatFormatting.RED + I18n.format("mnga.brew.label.blast_power",
+							String.format(Locale.ROOT, "%.1f", blastPwr)));
+				}
 
 				if(shift) {
 					if(d.blendDepth > 0) {
@@ -310,7 +327,7 @@ public class GUIIndustrialBrewer extends com.hbm.inventory.gui.GuiInfoContainer 
 		}
 	}
 
-	/** 自动按最大像素宽度折行绘制悬停提示，避免单行过长撑出屏幕影响观感。 */
+	/** 自动按最大像素宽度折行绘制悬停提示，并在行数过多时支持 Shift+Z / Shift+X 翻页。 */
 	@SuppressWarnings("unchecked")
 	private void drawWrappedHoveringText(List<String> lines, int mouseX, int mouseY, int maxWidth) {
 		if(lines == null || lines.isEmpty()) return;
@@ -320,9 +337,12 @@ public class GUIIndustrialBrewer extends com.hbm.inventory.gui.GuiInfoContainer 
 			if(line == null || line.length() == 0) {
 				wrapped.add("");
 			} else {
-				wrapped.addAll(this.fontRendererObj.listFormattedStringToWidth(line, maxWidth));
+				com.makentmgreatagain.client.BrewTooltipHelper.wrapInto(line, maxWidth, wrapped);
 			}
 		}
+		String first = lines.get(0);
+		com.makentmgreatagain.client.BrewTooltipHelper.paginateLines(
+				wrapped, "brewer_gui:" + maxWidth + ":" + (first != null ? first : ""), 1);
 		this.drawHoveringText(wrapped, mouseX, mouseY, this.fontRendererObj);
 	}
 

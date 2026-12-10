@@ -87,6 +87,13 @@ import java.io.File;
 public class ClientProxy extends CommonProxy {
 
     @Override
+    public boolean isLocalPlayerChargingBottle(net.minecraft.item.ItemStack stack) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if(mc == null || mc.thePlayer == null || !mc.thePlayer.isUsingItem()) return false;
+        return mc.thePlayer.getItemInUse() == stack && mc.thePlayer.getItemInUseCount() > 100;
+    }
+
+    @Override
     public void preInit(FMLPreInitializationEvent event) {
         // 先执行父类逻辑，再做客户端专属的事
         super.preInit(event);
@@ -153,8 +160,14 @@ public class ClientProxy extends CommonProxy {
         MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.client.ProbeHighlightRenderer());
         MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.client.ProbePreviewHudRenderer());
 
+        // 无标酒瓶提示净化：清除 HBM 危险词条与外部模组追加行，仅保留基础酒瓶说明（挂在英文折行前）
+        MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.client.BlindBottleTooltipFilter());
+
         // 英文语言环境下自动将本附属物品提示中超过 40 字符的行按词折行
         MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.client.EnglishTooltipWrapHandler());
+
+        // 酿酒与精馏相关物品/方块提示自动按像素折行，并在行数过多时支持 Shift+Z / Shift+X 翻页
+        MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.client.BrewTooltipHelper());
 
         // 核装药核心的 hover 数据：按住 Shift 显示中子通量 / 耗电量 / 液态钠
         MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.client.NukeCoreTooltip());
@@ -173,6 +186,9 @@ public class ClientProxy extends CommonProxy {
         cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
                 com.makentmgreatagain.entity.EntityItemHelicopter.class,
                 new com.makentmgreatagain.client.RenderItemHelicopter());
+        cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
+                com.makentmgreatagain.entity.EntityThrownBottle.class,
+                new com.makentmgreatagain.client.RenderThrownBottle());
 
         // 弃用单方块电容：用附属自己的 OBJ 模型与五面贴图渲染，不依赖原版 RenderCapacitor
         cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(
@@ -181,6 +197,12 @@ public class ClientProxy extends CommonProxy {
         // 无线充电站：标准立方体 + 灯条自发光 overlay
         cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(
                 new com.makentmgreatagain.client.RenderWirelessStation());
+
+        // 模块化精馏塔内部 6 种核心构件 3D 镂空工业模型渲染器
+        com.makentmgreatagain.blocks.distill.BlockDistillShellCore.RENDER_ID =
+                cpw.mods.fml.client.registry.RenderingRegistry.getNextAvailableRenderId();
+        cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(
+                new com.makentmgreatagain.client.RenderDistillCore());
 
         // 晶体簇走原版 renderType 1（交叉平面），不需要自定义方块渲染器
 
@@ -286,6 +308,8 @@ public class ClientProxy extends CommonProxy {
 
         // 铒玻璃板 CT 连接纹理渲染器
         cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(new com.makentmgreatagain.client.RenderErbiumGlassPaneCT());
+        // 附属侧无侵入接管 HBM CT.renderID：补齐 setRenderBoundsFromBlock，修复精馏塔与原版 PWR 顶面全黑（不改动 com.hbm 源码）
+        cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(new com.makentmgreatagain.client.RenderAddonCTFixed());
         // 高压电铁丝网 & 端点供电柱
         cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(new com.makentmgreatagain.client.RenderElectricFence());
         cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(new com.makentmgreatagain.client.RenderElectricFencePost());
@@ -434,6 +458,53 @@ public class ClientProxy extends CommonProxy {
         ClientRegistry.bindTileEntitySpecialRenderer(
                 com.makentmgreatagain.tileentity.TileEntityDisplayBottle.class,
                 new com.makentmgreatagain.client.RenderDisplayBottle());
+
+        // 5 种材质敞口酿酒大桶 TESR + 物品栏 3D 渲染
+        com.makentmgreatagain.client.RenderBrewVat vatRenderer =
+                new com.makentmgreatagain.client.RenderBrewVat();
+        ClientRegistry.bindTileEntitySpecialRenderer(
+                com.makentmgreatagain.tileentity.TileEntityBrewVat.class,
+                vatRenderer);
+        MinecraftForgeClient.registerItemRenderer(
+                Item.getItemFromBlock(ModBlocks.brew_vat_wood),
+                vatRenderer.getItemRenderer(com.makentmgreatagain.blocks.BlockBrewVat.VatMaterial.WOOD));
+        MinecraftForgeClient.registerItemRenderer(
+                Item.getItemFromBlock(ModBlocks.brew_vat_brick),
+                vatRenderer.getItemRenderer(com.makentmgreatagain.blocks.BlockBrewVat.VatMaterial.BRICK));
+        MinecraftForgeClient.registerItemRenderer(
+                Item.getItemFromBlock(ModBlocks.brew_vat_lead),
+                vatRenderer.getItemRenderer(com.makentmgreatagain.blocks.BlockBrewVat.VatMaterial.LEAD));
+        MinecraftForgeClient.registerItemRenderer(
+                Item.getItemFromBlock(ModBlocks.brew_vat_ice),
+                vatRenderer.getItemRenderer(com.makentmgreatagain.blocks.BlockBrewVat.VatMaterial.ICE));
+        MinecraftForgeClient.registerItemRenderer(
+                Item.getItemFromBlock(ModBlocks.brew_vat_netherrack),
+                vatRenderer.getItemRenderer(com.makentmgreatagain.blocks.BlockBrewVat.VatMaterial.NETHERRACK));
+
+        // 6 种原版木板藏酒柜 TESR + 物品栏 3D 渲染
+        com.makentmgreatagain.client.RenderWineCabinet cabinetRenderer =
+                new com.makentmgreatagain.client.RenderWineCabinet();
+        ClientRegistry.bindTileEntitySpecialRenderer(
+                com.makentmgreatagain.tileentity.TileEntityWineCabinet.class,
+                cabinetRenderer);
+        MinecraftForgeClient.registerItemRenderer(
+                Item.getItemFromBlock(ModBlocks.wine_cabinet_oak),
+                cabinetRenderer.getItemRenderer(com.makentmgreatagain.blocks.BlockWineCabinet.WoodType.OAK));
+        MinecraftForgeClient.registerItemRenderer(
+                Item.getItemFromBlock(ModBlocks.wine_cabinet_spruce),
+                cabinetRenderer.getItemRenderer(com.makentmgreatagain.blocks.BlockWineCabinet.WoodType.SPRUCE));
+        MinecraftForgeClient.registerItemRenderer(
+                Item.getItemFromBlock(ModBlocks.wine_cabinet_birch),
+                cabinetRenderer.getItemRenderer(com.makentmgreatagain.blocks.BlockWineCabinet.WoodType.BIRCH));
+        MinecraftForgeClient.registerItemRenderer(
+                Item.getItemFromBlock(ModBlocks.wine_cabinet_jungle),
+                cabinetRenderer.getItemRenderer(com.makentmgreatagain.blocks.BlockWineCabinet.WoodType.JUNGLE));
+        MinecraftForgeClient.registerItemRenderer(
+                Item.getItemFromBlock(ModBlocks.wine_cabinet_acacia),
+                cabinetRenderer.getItemRenderer(com.makentmgreatagain.blocks.BlockWineCabinet.WoodType.ACACIA));
+        MinecraftForgeClient.registerItemRenderer(
+                Item.getItemFromBlock(ModBlocks.wine_cabinet_dark_oak),
+                cabinetRenderer.getItemRenderer(com.makentmgreatagain.blocks.BlockWineCabinet.WoodType.DARK_OAK));
 
         // 海面立管钻机：7×7×16 平台井架
         RenderRiserRig riserRigRenderer = new RenderRiserRig();
@@ -685,6 +756,13 @@ public class ClientProxy extends CommonProxy {
                         (com.makentmgreatagain.tileentity.TileEntityIndustrialBrewer) te);
             }
         }
+        if(id == MakeNTMGreatAgain.GUI_DISTILL_TOWER) {
+            TileEntity te = world.getTileEntity(x, y, z);
+            if(te instanceof com.makentmgreatagain.tileentity.TileEntityDistillTower) {
+                return new com.makentmgreatagain.gui.GUIDistillTower(player.inventory,
+                        (com.makentmgreatagain.tileentity.TileEntityDistillTower) te);
+            }
+        }
 
         return null;
     }
@@ -754,7 +832,7 @@ public class ClientProxy extends CommonProxy {
 
     @Override
     public void applyGasTurbineExhaustToLocalPlayer(World world, double nx, double ny, double nz,
-            int dirX, int dirZ, int sideX, int sideZ, double maxDist, double strength, double heatRatio, boolean active) {
+            int dirX, int dirZ, int sideX, int sideZ, double maxDist, double exhaustFlowKgS, double heatRatio, boolean active) {
         Minecraft mc = Minecraft.getMinecraft();
         if (mc == null || mc.thePlayer == null || mc.thePlayer.worldObj != world) return;
         net.minecraft.entity.player.EntityPlayer player = mc.thePlayer;
@@ -768,11 +846,10 @@ public class ClientProxy extends CommonProxy {
         double lat = Math.abs((player.posX - nx) * sideX + (player.posZ - nz) * sideZ);
         if (dist < -0.8D || dist > maxDist || lat > 2.5D) return;
 
-        double push = com.makentmgreatagain.tileentity.TileEntityIndustrialGasTurbine.computeExhaustPush(
-                dist, maxDist, strength);
-        double scale = player.capabilities.isFlying ? 0.35D : 1.0D;
-        player.motionX += dirX * push * scale;
-        player.motionZ += dirZ * push * scale;
+        double effFlow = exhaustFlowKgS * com.makentmgreatagain.tileentity.TileEntityIndustrialGasTurbine.computeExhaustFalloff(dist, maxDist);
+        double scale = player.capabilities.isFlying ? 0.30D : 1.0D;
+        com.makentmgreatagain.tileentity.TileEntityIndustrialGasTurbine.applyExhaustAirflowForce(
+                player, dirX, 0.0D, dirZ, effFlow, scale);
     }
 
     @Override
@@ -808,7 +885,8 @@ public class ClientProxy extends CommonProxy {
     @Override
     public void applyHotGasDuctPushToLocalPlayer(World world,
             double minX, double minY, double minZ, double maxX, double maxY, double maxZ,
-            double pushX, double pushY, double pushZ) {
+            double ux, double uy, double uz, double flowKgS,
+            double ox, double oy, double oz, double reach) {
         Minecraft mc = Minecraft.getMinecraft();
         if (mc == null || mc.thePlayer == null || mc.thePlayer.worldObj != world) return;
         net.minecraft.entity.player.EntityPlayer player = mc.thePlayer;
@@ -816,9 +894,13 @@ public class ClientProxy extends CommonProxy {
         if (player.posX < minX || player.posX > maxX || player.posZ < minZ || player.posZ > maxZ) return;
         if (player.posY + player.height < minY || player.posY > maxY) return;
 
-        double scale = player.capabilities.isFlying ? 0.35D : 1.0D;
-        player.motionX += pushX * scale;
-        player.motionY += pushY * scale;
-        player.motionZ += pushZ * scale;
+        double effFlow = flowKgS;
+        if (reach > 0.05D) {
+            double dist = (player.posX - ox) * ux + (player.posY - oy) * uy + (player.posZ - oz) * uz;
+            effFlow *= com.makentmgreatagain.tileentity.TileEntityIndustrialGasTurbine.computeExhaustFalloff(dist, reach);
+        }
+        double scale = player.capabilities.isFlying ? 0.25D : 1.0D;
+        com.makentmgreatagain.tileentity.TileEntityIndustrialGasTurbine.applyExhaustAirflowForce(
+                player, ux, uy, uz, effFlow, scale);
     }
 }

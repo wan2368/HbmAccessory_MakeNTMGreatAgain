@@ -67,6 +67,10 @@ public class ModItems {
 	public static Item powder_graphite;
 	/** 盐粉 */
 	public static Item powder_salt;
+	/** 精馏酒糟：精馏塔 (WD) 常压精馏副产的醇香湿糟，可入酿造机配料槽小幅提分 */
+	public static Item distill_lees;
+	/** 凝香精粹：精馏塔 (WD) 真空+铜网精馏副产的高纯凝香精华，可大幅提升任意酿造配方评分与药效 */
+	public static Item aroma_concentrate;
 	/** 铅锌精矿 */
 	public static Item leadzinc_concentrate;
 	/** 铅锌烧结块 */
@@ -104,6 +108,10 @@ public class ModItems {
 	/** 铂部件 */
 	public static Item plate_platinum, plate_cast_platinum, plate_welded_platinum,
 			wire_platinum, wire_dense_platinum, bolt_platinum, pipe_platinum, shell_platinum;
+	/** 铂马达（高阶合成部件，参考原版铋马达） */
+	public static Item motor_platinum;
+	/** HBM 核材料风味特色食物：野火华夫饼 / 野火汉堡 / 凝聚态中子素压缩饼干 / 恶魔核心马卡龙 / 空自热铝盒 */
+	public static Item balefire_waffle, balefire_burger, neutronium_hardtack, demon_core_macaron, hotpot_tray_empty;
 	/** 铒部件 */
 	public static Item plate_erbium, plate_cast_erbium, plate_welded_erbium,
 			wire_erbium, wire_dense_erbium, bolt_erbium, pipe_erbium, shell_erbium;
@@ -619,7 +627,7 @@ public class ModItems {
 		inf_water_mk3 = new ItemInfiniteFluid(Fluids.WATER, 5000);
 		inf_water_mk3.setUnlocalizedName("inf_water_mk3");
 		inf_water_mk3.setMaxStackSize(1);
-		inf_water_mk3.setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
+		inf_water_mk3.setCreativeTab(ModCreativeTabs.TAB_GEAR);
 		inf_water_mk3.setTextureName("makentmgreatagain:inf_water_mk3");
 		GameRegistry.registerItem(inf_water_mk3, inf_water_mk3.getUnlocalizedName());
 
@@ -628,19 +636,19 @@ public class ModItems {
 		inf_destroy = new ItemFluidDestroyer(25, true, false, false);
 		inf_destroy.setUnlocalizedName("inf_destroy");
 		inf_destroy.setTextureName("makentmgreatagain:inf_destroy");
-		inf_destroy.setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
+		inf_destroy.setCreativeTab(ModCreativeTabs.TAB_GEAR);
 		GameRegistry.registerItem(inf_destroy, "inf_destroy");
 
 		inf_destroy_mk2 = new ItemFluidDestroyer(50, false, true, false);
 		inf_destroy_mk2.setUnlocalizedName("inf_destroy_mk2");
 		inf_destroy_mk2.setTextureName("makentmgreatagain:inf_destroy_mk2");
-		inf_destroy_mk2.setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
+		inf_destroy_mk2.setCreativeTab(ModCreativeTabs.TAB_GEAR);
 		GameRegistry.registerItem(inf_destroy_mk2, "inf_destroy_mk2");
 
 		inf_destroy_mk3 = new ItemFluidDestroyer(200, false, false, true);
 		inf_destroy_mk3.setUnlocalizedName("inf_destroy_mk3");
 		inf_destroy_mk3.setTextureName("makentmgreatagain:inf_destroy_mk3");
-		inf_destroy_mk3.setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
+		inf_destroy_mk3.setCreativeTab(ModCreativeTabs.TAB_GEAR);
 		GameRegistry.registerItem(inf_destroy_mk3, "inf_destroy_mk3");
 
         // 高级合金锭（稀有度 epic = 紫名）
@@ -707,6 +715,18 @@ public class ModItems {
 		powder_salt.setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
 		GameRegistry.registerItem(powder_salt, "powder_salt");
 		net.minecraftforge.oredict.OreDictionary.registerOre("dustSalt", powder_salt);
+
+		distill_lees = new ItemWithDesc();
+		distill_lees.setUnlocalizedName("distill_lees");
+		distill_lees.setTextureName("makentmgreatagain:distill_lees");
+		distill_lees.setCreativeTab(ModCreativeTabs.TAB_BREW);
+		GameRegistry.registerItem(distill_lees, "distill_lees");
+
+		aroma_concentrate = new ItemWithDesc().setRarity(EnumRarity.uncommon);
+		aroma_concentrate.setUnlocalizedName("aroma_concentrate");
+		aroma_concentrate.setTextureName("makentmgreatagain:aroma_concentrate");
+		aroma_concentrate.setCreativeTab(ModCreativeTabs.TAB_BREW);
+		GameRegistry.registerItem(aroma_concentrate, "aroma_concentrate");
 
 		// 铅锌精矿
 		leadzinc_concentrate = new ItemWithDesc();
@@ -916,7 +936,7 @@ public class ModItems {
         cmb_electrode = new ItemWithDesc().setRarity(EnumRarity.rare);
         cmb_electrode.setUnlocalizedName("cmb_.electrode");
         cmb_electrode.setTextureName("makentmgreatagain:cmb_.electrode");
-        cmb_electrode.setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
+        cmb_electrode.setCreativeTab(ModCreativeTabs.TAB_GEAR);
 		cmb_electrode.setMaxStackSize(1);
         GameRegistry.registerItem(cmb_electrode, "cmb_.electrode");
 
@@ -994,13 +1014,13 @@ public class ModItems {
 		powder_peek = resource("powder_peek");
 		quantum_pulse_component = resource("quantum_pulse_component");
 		erbium_polarized_lens = resource("erbium_polarized_lens");
-		erbium_deuteride_target = resource("erbium_deuteride_target");
-		activated_erbium_target = resource("activated_erbium_target");
-		erbium_schrabidate_target = resource("erbium_schrabidate_target");
-		super_activated_erbium_schrabidate = resource("super_activated_erbium_schrabidate");
-		schrabidium_erbium_crystal = resource("schrabidium_erbium_crystal");
-		erbium_fullerene_target = resource("erbium_fullerene_target");
-		activated_erbium_fullerene_target = resource("activated_erbium_fullerene_target");
+		erbium_deuteride_target = resource("erbium_deuteride_target").setCreativeTab(ModCreativeTabs.TAB_NUCLEAR);
+		activated_erbium_target = resource("activated_erbium_target").setCreativeTab(ModCreativeTabs.TAB_NUCLEAR);
+		erbium_schrabidate_target = resource("erbium_schrabidate_target").setCreativeTab(ModCreativeTabs.TAB_NUCLEAR);
+		super_activated_erbium_schrabidate = resource("super_activated_erbium_schrabidate").setCreativeTab(ModCreativeTabs.TAB_NUCLEAR);
+		schrabidium_erbium_crystal = resource("schrabidium_erbium_crystal").setCreativeTab(ModCreativeTabs.TAB_NUCLEAR);
+		erbium_fullerene_target = resource("erbium_fullerene_target").setCreativeTab(ModCreativeTabs.TAB_NUCLEAR);
+		activated_erbium_fullerene_target = resource("activated_erbium_fullerene_target").setCreativeTab(ModCreativeTabs.TAB_NUCLEAR);
 
 		// ---- PEEK 并行运算升级芯片（1~3 级） ----
 		upgrade_parallel_1 = parallelUpgrade(1);
@@ -1272,34 +1292,46 @@ public class ModItems {
         alloy_hoe_reborn.setCreativeTab(ModCreativeTabs.TAB_GEAR);
         GameRegistry.registerItem(alloy_hoe_reborn, "alloy_hoe_reborn");
 
-        // ---- 护甲四件 ----
-        // 第 3 参数是护甲模型贴图（_1 头盔/胸甲/靴，_2 护腿）
-        alloy_helmet_reborn = new ItemArmorAlloyReborn(MNGAMaterials.ARMOR_ALLOY, 0, "makentmgreatagain:textures/armor/alloy_1.png");
-        alloy_helmet_reborn.setUnlocalizedName("alloy_helmet_reborn");
-        alloy_helmet_reborn.setTextureName("makentmgreatagain:alloy_helmet_reborn");
-        alloy_helmet_reborn.setCreativeTab(ModCreativeTabs.TAB_GEAR);
-		alloy_helmet_reborn.setMaxDamage(2500);
+        // ---- 高级合金护甲四件 ----
+        // 沿用碳化钨护甲的套装架构（头盔写属性、另三件 cloneStats），但数值定档在钢护甲与钛护甲之间
+        ItemArmorAlloyReborn alloyHelmet = new ItemArmorAlloyReborn(MNGAMaterials.ARMOR_ALLOY, 0, "makentmgreatagain:textures/armor/alloy_1.png");
+        alloyHelmet
+                // 全套：轻度重甲落地（与碳化钨同系工业合金手感；不附带永久抗火，避免功能越级超过钛护甲）
+                .setHasHardLanding(true)
+                // 单件：头盔防护风沙与粗颗粒（比碳化钨少一档 PARTICLE_FINE 细尘防护）
+                .setHazardClass(HazardClass.SAND, HazardClass.PARTICLE_COARSE);
+        // 全套：轻度移速修正（-4%，比碳化钨 -10% 轻盈，由 ArmorSpeedHandler 读取）
+        alloyHelmet.setSetSpeed(-0.04D);
+
+        alloy_helmet_reborn = alloyHelmet
+                .setUnlocalizedName("alloy_helmet_reborn")
+                .setTextureName("makentmgreatagain:alloy_helmet_reborn")
+                .setCreativeTab(ModCreativeTabs.TAB_GEAR)
+                .setMaxDamage(2500);
         GameRegistry.registerItem(alloy_helmet_reborn, "alloy_helmet_reborn");
 
-        alloy_plate_reborn = new ItemArmorAlloyReborn(MNGAMaterials.ARMOR_ALLOY, 1, "makentmgreatagain:textures/armor/alloy_1.png");
-        alloy_plate_reborn.setUnlocalizedName("alloy_plate_reborn");
-        alloy_plate_reborn.setTextureName("makentmgreatagain:alloy_plate_reborn");
-        alloy_plate_reborn.setCreativeTab(ModCreativeTabs.TAB_GEAR);
-		alloy_plate_reborn.setMaxDamage(2500);
+        alloy_plate_reborn = new ItemArmorAlloyReborn(MNGAMaterials.ARMOR_ALLOY, 1, "makentmgreatagain:textures/armor/alloy_1.png")
+                .cloneStats(alloyHelmet)
+                .setUnlocalizedName("alloy_plate_reborn")
+                .setTextureName("makentmgreatagain:alloy_plate_reborn")
+                .setCreativeTab(ModCreativeTabs.TAB_GEAR)
+                .setMaxDamage(2500);
         GameRegistry.registerItem(alloy_plate_reborn, "alloy_plate_reborn");
 
-        alloy_legs_reborn = new ItemArmorAlloyReborn(MNGAMaterials.ARMOR_ALLOY, 2, "makentmgreatagain:textures/armor/alloy_2.png");
-        alloy_legs_reborn.setUnlocalizedName("alloy_legs_reborn");
-        alloy_legs_reborn.setTextureName("makentmgreatagain:alloy_legs_reborn");
-        alloy_legs_reborn.setCreativeTab(ModCreativeTabs.TAB_GEAR);
-		alloy_legs_reborn.setMaxDamage(2500);
+        alloy_legs_reborn = new ItemArmorAlloyReborn(MNGAMaterials.ARMOR_ALLOY, 2, "makentmgreatagain:textures/armor/alloy_2.png")
+                .cloneStats(alloyHelmet)
+                .setUnlocalizedName("alloy_legs_reborn")
+                .setTextureName("makentmgreatagain:alloy_legs_reborn")
+                .setCreativeTab(ModCreativeTabs.TAB_GEAR)
+                .setMaxDamage(2500);
         GameRegistry.registerItem(alloy_legs_reborn, "alloy_legs_reborn");
 
-        alloy_boots_reborn = new ItemArmorAlloyReborn(MNGAMaterials.ARMOR_ALLOY, 3, "makentmgreatagain:textures/armor/alloy_1.png");
-        alloy_boots_reborn.setUnlocalizedName("alloy_boots_reborn");
-        alloy_boots_reborn.setTextureName("makentmgreatagain:alloy_boots_reborn");
-        alloy_boots_reborn.setCreativeTab(ModCreativeTabs.TAB_GEAR);
-		alloy_boots_reborn.setMaxDamage(2500);
+        alloy_boots_reborn = new ItemArmorAlloyReborn(MNGAMaterials.ARMOR_ALLOY, 3, "makentmgreatagain:textures/armor/alloy_1.png")
+                .cloneStats(alloyHelmet)
+                .setUnlocalizedName("alloy_boots_reborn")
+                .setTextureName("makentmgreatagain:alloy_boots_reborn")
+                .setCreativeTab(ModCreativeTabs.TAB_GEAR)
+                .setMaxDamage(2500);
         GameRegistry.registerItem(alloy_boots_reborn, "alloy_boots_reborn");
 
         // ---- 耐摔合金护甲四件 ----
@@ -1384,6 +1416,28 @@ public class ModItems {
                 .setTextureName("makentmgreatagain:crystal_xen_glitch")
                 .setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
         GameRegistry.registerItem(crystal_xen_glitch, "crystal_xen_glitch");
+
+        // 铂马达（高阶合成部件，对标原版铋马达）
+        motor_platinum = new Item()
+                .setUnlocalizedName("motor_platinum")
+                .setTextureName("makentmgreatagain:motor_platinum")
+                .setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
+        GameRegistry.registerItem(motor_platinum, "motor_platinum");
+
+        // HBM 核材料风味特色食物
+        balefire_waffle = new com.makentmgreatagain.items.ItemNuclearFood(com.makentmgreatagain.items.ItemNuclearFood.Kind.BALEFIRE_WAFFLE);
+        GameRegistry.registerItem(balefire_waffle, "balefire_waffle");
+        balefire_burger = new com.makentmgreatagain.items.ItemNuclearFood(com.makentmgreatagain.items.ItemNuclearFood.Kind.BALEFIRE_BURGER);
+        GameRegistry.registerItem(balefire_burger, "balefire_burger");
+        neutronium_hardtack = new com.makentmgreatagain.items.ItemNuclearFood(com.makentmgreatagain.items.ItemNuclearFood.Kind.NEUTRONIUM_HARDTACK);
+        GameRegistry.registerItem(neutronium_hardtack, "neutronium_hardtack");
+        demon_core_macaron = new com.makentmgreatagain.items.ItemNuclearFood(com.makentmgreatagain.items.ItemNuclearFood.Kind.DEMON_CORE_MACARON);
+        GameRegistry.registerItem(demon_core_macaron, "demon_core_macaron");
+        hotpot_tray_empty = new Item()
+                .setUnlocalizedName("hotpot_tray_empty")
+                .setTextureName("makentmgreatagain:hotpot_tray_empty")
+                .setCreativeTab(ModCreativeTabs.TAB_FOOD);
+        GameRegistry.registerItem(hotpot_tray_empty, "hotpot_tray_empty");
 
         // 专属工业酒瓶（空瓶 / 成品特调酒瓶，支持自定义酒标 NBT 与桌面 3D 展示摆件）
         industrial_bottle = new com.makentmgreatagain.items.ItemIndustrialBottle();
@@ -1486,6 +1540,10 @@ public class ModItems {
 
 		@Override
 		public void onUpdate(ItemStack stack, net.minecraft.world.World world, net.minecraft.entity.Entity entity, int slot, boolean selected) {
+			if(entity instanceof net.minecraft.entity.player.EntityPlayer
+					&& com.makentmgreatagain.brew.BrewDrunkHandler.isDecayFrozen((net.minecraft.entity.player.EntityPlayer) entity)) {
+				return;
+			}
 			int next = getTimer(stack) + 1;
 			setTimer(stack, next);
 
@@ -1557,6 +1615,11 @@ public class ModItems {
 		inheritPelletHazard(pellet_rtg_am242, com.hbm.items.ModItems.ingot_am242, 2.0F, 25.0F, 3F);
 		inheritPelletHazard(pellet_rtg_sa327, com.hbm.items.ModItems.ingot_solinium, 1.5F, 45.0F, 3F);
 		inheritPelletHazard(pellet_rtg_balefire, com.hbm.items.ModItems.egg_balefire_shard, 2.0F, 55.0F, 6F);
+
+		if(hotpot_tray_empty != null) {
+			com.hbm.hazard.HazardSystem.register(hotpot_tray_empty, new com.hbm.hazard.HazardData()
+					.addEntry(com.hbm.hazard.HazardRegistry.RADIATION, 1.5F));
+		}
 
 		// 枯竭靶丸残留放射性（对应各自可提取的锕-227、铯、砹、钋等）
 		if(pellet_rtg_depleted_addon != null) {

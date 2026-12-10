@@ -67,4 +67,22 @@ public class ModCreativeTabs {
             return icon != null ? icon : Items.bread;
         }
     };
+
+    // 7. 工业酿造与藏酒栏（空酒瓶 + 34 款特色/工艺/暗窖自然发酵成品酒）
+    public static final CreativeTabs TAB_BREW = new CreativeTabs("makentmgreatagain_brew") {
+        @Override
+        @SideOnly(Side.CLIENT)
+        public Item getTabIconItem() {
+            return ModItems.industrial_bottle != null ? ModItems.industrial_bottle : Items.glass_bottle;
+        }
+
+        @Override
+        @SideOnly(Side.CLIENT)
+        public net.minecraft.item.ItemStack getIconItemStack() {
+            if(ModItems.industrial_bottle != null) {
+                return com.makentmgreatagain.brew.BrewCatalog.createTabIconBottle();
+            }
+            return new net.minecraft.item.ItemStack(Items.glass_bottle);
+        }
+    };
 };

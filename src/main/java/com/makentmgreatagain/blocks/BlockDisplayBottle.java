@@ -9,26 +9,34 @@ import com.makentmgreatagain.tileentity.TileEntityDisplayBottle;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockContainer;
 import net.minecraft.block.material.Material;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.init.Items;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
 
 /**
- * 桌面 3D 展示酒瓶方块：同格支持摆放 1~4 瓶酒（Shift+右键可继续往同格添瓶，普通右键逐瓶取回）。
+ * 桌面 3D 展示酒瓶方块：同格支持居中对称摆放 1~5 瓶酒（「9号套餐」独占整格仅限 1 瓶），并按实际摆放位置提供精确碰撞箱。
  */
 public class BlockDisplayBottle extends BlockContainer {
+
+	private static final float NORMAL_RADIUS = 0.19F;
+	private static final float NORMAL_HEIGHT = 0.92F;
+	private static final float BIG_SMOKE_RADIUS = 0.47F;
+	private static final float BIG_SMOKE_HEIGHT = 0.94F;
 
 	public BlockDisplayBottle() {
 		super(Material.glass);
 		setHardness(0.3F);
 		setResistance(1.0F);
 		setStepSound(soundTypeGlass);
-		setBlockBounds(0.26F, 0.0F, 0.26F, 0.74F, 0.95F, 0.74F);
+		setBlockBounds(0.31F, 0.0F, 0.31F, 0.69F, NORMAL_HEIGHT, 0.69F);
 	}
 
 	@Override
@@ -52,6 +60,45 @@ public class BlockDisplayBottle extends BlockContainer {
 	}
 
 	@Override
+	public AxisAlignedBB getCollisionBoundingBoxFromPool(World world, int x, int y, int z) {
+		setBlockBoundsBasedOnState(world, x, y, z);
+		return AxisAlignedBB.getBoundingBox(
+				x + this.minX, y + this.minY, z + this.minZ,
+				x + this.maxX, y + this.maxY, z + this.maxZ);
+	}
+
+	/** 为当前格内的每一瓶酒分别生成精确实体碰撞箱，与居中对称摆放位置和「9号套餐」巨型瓶身严格一致。 */
+	@Override
+	@SuppressWarnings({ "rawtypes", "unchecked" })
+	public void addCollisionBoxesToList(World world, int x, int y, int z, AxisAlignedBB mask, List list, Entity entity) {
+		TileEntity te = world.getTileEntity(x, y, z);
+		if(te instanceof TileEntityDisplayBottle) {
+			TileEntityDisplayBottle b = (TileEntityDisplayBottle) te;
+			int n = b.getCount();
+			if(n > 0) {
+				for(int i = 0; i < n; i++) {
+					boolean big = b.isBigSmokeAt(i);
+					float r = big ? BIG_SMOKE_RADIUS : NORMAL_RADIUS;
+					float h = big ? BIG_SMOKE_HEIGHT : NORMAL_HEIGHT;
+					float cx = 0.5F + b.getOffsetX(i);
+					float cz = 0.5F + b.getOffsetZ(i);
+					float x0 = Math.max(0.02F, cx - r);
+					float z0 = Math.max(0.02F, cz - r);
+					float x1 = Math.min(0.98F, cx + r);
+					float z1 = Math.min(0.98F, cz + r);
+					AxisAlignedBB box = AxisAlignedBB.getBoundingBox(x + x0, y, z + z0, x + x1, y + h, z + z1);
+					if(mask != null && mask.intersectsWith(box)) {
+						list.add(box);
+					}
+				}
+				setBlockBoundsBasedOnState(world, x, y, z);
+				return;
+			}
+		}
+		super.addCollisionBoxesToList(world, x, y, z, mask, list, entity);
+	}
+
+	@Override
 	public void setBlockBoundsBasedOnState(IBlockAccess world, int x, int y, int z) {
 		TileEntity te = world.getTileEntity(x, y, z);
 		if(te instanceof TileEntityDisplayBottle) {
@@ -59,8 +106,11 @@ public class BlockDisplayBottle extends BlockContainer {
 			int n = b.getCount();
 			if(n > 0) {
 				float minX = 1.0F, minZ = 1.0F, maxX = 0.0F, maxZ = 0.0F;
-				float r = 0.22F;
+				float maxH = NORMAL_HEIGHT;
 				for(int i = 0; i < n; i++) {
+					boolean big = b.isBigSmokeAt(i);
+					float r = big ? BIG_SMOKE_RADIUS : NORMAL_RADIUS;
+					if(big && BIG_SMOKE_HEIGHT > maxH) maxH = BIG_SMOKE_HEIGHT;
 					float cx = 0.5F + b.getOffsetX(i);
 					float cz = 0.5F + b.getOffsetZ(i);
 					if(cx - r < minX) minX = cx - r;
@@ -69,11 +119,11 @@ public class BlockDisplayBottle extends BlockContainer {
 					if(cz + r > maxZ) maxZ = cz + r;
 				}
 				setBlockBounds(Math.max(0.02F, minX), 0.0F, Math.max(0.02F, minZ),
-						Math.min(0.98F, maxX), 0.95F, Math.min(0.98F, maxZ));
+						Math.min(0.98F, maxX), maxH, Math.min(0.98F, maxZ));
 				return;
 			}
 		}
-		setBlockBounds(0.26F, 0.0F, 0.26F, 0.74F, 0.95F, 0.74F);
+		setBlockBounds(0.31F, 0.0F, 0.31F, 0.69F, NORMAL_HEIGHT, 0.69F);
 	}
 
 	@Override
@@ -109,6 +159,21 @@ public class BlockDisplayBottle extends BlockContainer {
 					world.playSoundEffect(x + 0.5D, y + 0.3D, z + 0.5D,
 							Block.soundTypeGlass.getStepResourcePath(), 0.7F, 1.12F + bottleTe.getCount() * 0.05F);
 				}
+			}
+			return true;
+		}
+
+		// 手持纸右键桌面酒瓶：将最近的一瓶有标成品酒裹成无标盲盒瓶（不误触发取瓶）
+		if(held != null && held.getItem() == Items.paper) {
+			if(bottleTe.tryBlindBottleNear(hitX, hitZ)) {
+				if(!player.capabilities.isCreativeMode) {
+					held.stackSize--;
+					if(held.stackSize <= 0) player.destroyCurrentEquippedItem();
+					player.inventory.markDirty();
+					player.inventoryContainer.detectAndSendChanges();
+				}
+				world.playSoundEffect(x + 0.5D, y + 0.35D, z + 0.5D,
+						Block.soundTypeCloth.getStepResourcePath(), 0.75F, 1.15F);
 			}
 			return true;
 		}
@@ -161,6 +226,20 @@ public class BlockDisplayBottle extends BlockContainer {
 
 	@Override
 	public int quantityDropped(Random rand) {
+		return 0;
+	}
+
+	@Override
+	public boolean hasComparatorInputOverride() {
+		return true;
+	}
+
+	@Override
+	public int getComparatorInputOverride(World world, int x, int y, int z, int side) {
+		TileEntity te = world.getTileEntity(x, y, z);
+		if(te instanceof TileEntityDisplayBottle) {
+			return Math.min(15, ((TileEntityDisplayBottle) te).getCount() * 3);
+		}
 		return 0;
 	}
 

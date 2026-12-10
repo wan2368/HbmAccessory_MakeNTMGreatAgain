@@ -11,6 +11,7 @@ import com.hbm.inventory.recipes.loader.GenericRecipes;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import net.minecraft.client.resources.I18n;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.EnumChatFormatting;
 
@@ -66,9 +67,9 @@ public final class AnvilTemplateTooltip {
         list.add(EnumChatFormatting.GOLD + templateName(poolName));
 
         if(!shift) {
-            list.add(EnumChatFormatting.YELLOW + "按住 Shift 查看配方");
-            list.add(EnumChatFormatting.DARK_GRAY + "Shift+X 下一页");
-            list.add(EnumChatFormatting.DARK_GRAY + "Shift+Z 上一页");
+            list.add(EnumChatFormatting.YELLOW + I18n.format("mnga.anvil.template.hold_shift"));
+            list.add(EnumChatFormatting.DARK_GRAY + I18n.format("mnga.anvil.template.next_page"));
+            list.add(EnumChatFormatting.DARK_GRAY + I18n.format("mnga.anvil.template.prev_page"));
             return;
         }
 
@@ -77,15 +78,17 @@ public final class AnvilTemplateTooltip {
         int from = page * PER_PAGE;
         int to = Math.min(pool.size(), from + PER_PAGE);
 
-        list.add(EnumChatFormatting.AQUA + "第 " + (page + 1) + "/" + pages + " 页（" + (from + 1) + "-" + to + " / " + pool.size() + "）");
+        list.add(EnumChatFormatting.AQUA + I18n.format("mnga.anvil.template.page",
+                Integer.valueOf(page + 1), Integer.valueOf(pages),
+                Integer.valueOf(from + 1), Integer.valueOf(to), Integer.valueOf(pool.size())));
 
         for(int i = from; i < to; i++) {
             GenericRecipe recipe = com.makentmgreatagain.compat.HBMVersionCompat.findRecipeByName(pool.get(i));
             if(recipe != null) list.add(recipe.getLocalizedName());
         }
 
-        list.add(EnumChatFormatting.DARK_GRAY + "Shift+X 下一页");
-        list.add(EnumChatFormatting.DARK_GRAY + "Shift+Z 上一页");
+        list.add(EnumChatFormatting.DARK_GRAY + I18n.format("mnga.anvil.template.next_page"));
+        list.add(EnumChatFormatting.DARK_GRAY + I18n.format("mnga.anvil.template.prev_page"));
     }
 
     private static int page(String pool, int size) {
@@ -108,11 +111,11 @@ public final class AnvilTemplateTooltip {
 
     private static String templateName(String pool) {
         String tail = pool.substring("mnga.anvil.".length());
-        if(tail.equals("murky")) return "暗黑砧装配模板";
+        if(tail.equals("murky")) return I18n.format("mnga.anvil.template.name.murky");
         if(tail.startsWith("tier")) {
             String n = tail.substring("tier".length());
-            return n + " 级砧装配模板";
+            return I18n.format("mnga.anvil.template.name.tier", n);
         }
-        return "装配模板";
+        return I18n.format("mnga.anvil.template.name.default");
     }
 }

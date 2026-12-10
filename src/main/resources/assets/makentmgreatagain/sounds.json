@@ -11,6 +11,18 @@
             "makentmgreatagain:manout"
         ]
     },
+    "ohman": {
+        "category": "player",
+        "sounds": [
+            "makentmgreatagain:ohman"
+        ]
+    },
+    "ciallo": {
+        "category": "player",
+        "sounds": [
+            "makentmgreatagain:ciallo"
+        ]
+    },
     "block.stellaratorStartup": {
         "category": "block",
         "sounds": [
@@ -61,6 +73,15 @@
         "sounds": [
             {
                 "name": "makentmgreatagain:block/gas_turbine_shutdown",
+                "stream": false
+            }
+        ]
+    },
+    "block.industrialBrewerLoop": {
+        "category": "block",
+        "sounds": [
+            {
+                "name": "makentmgreatagain:block/industrial_brewer_loop",
                 "stream": false
             }
         ]

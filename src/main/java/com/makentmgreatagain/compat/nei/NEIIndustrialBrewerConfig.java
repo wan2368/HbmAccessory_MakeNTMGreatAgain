@@ -17,6 +17,10 @@ public class NEIIndustrialBrewerConfig implements IConfigureNEI {
 		IndustrialBrewerHandler handler = new IndustrialBrewerHandler();
 		API.registerRecipeHandler(handler);
 		API.registerUsageHandler(handler);
+
+		BrewVatHandler vatHandler = new BrewVatHandler();
+		API.registerRecipeHandler(vatHandler);
+		API.registerUsageHandler(vatHandler);
 	}
 
 	@Override

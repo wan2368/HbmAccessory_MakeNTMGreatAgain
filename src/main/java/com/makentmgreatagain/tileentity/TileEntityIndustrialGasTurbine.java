@@ -1442,10 +1442,85 @@ public class TileEntityIndustrialGasTurbine extends TileEntityMachineBase
 		}
 	}
 
-	/** 计算距离出风口 dist 处的单 tick 水平推力（随强度平滑缩放到 0，满强度下顶着 W 走仍可缓慢前进）。 */
+	/** 计算距离出风口 dist 处的衰减系数 (1.0 -> 0.45)。 */
+	public static double computeExhaustFalloff(double dist, double maxDist) {
+		double t = Math.max(0.0D, Math.min(1.0D, Math.max(0.0D, dist) / Math.max(1.0D, maxDist)));
+		return 1.0D - 0.55D * t;
+	}
+
+	/** 兼容旧调用的水平单 tick 推力参考值。 */
 	public static double computeExhaustPush(double dist, double maxDist, double strength) {
 		double falloff = 1.0D - 0.40D * Math.max(0D, dist) / Math.max(1.0D, maxDist);
 		return (0.012D + 0.064D * strength) * falloff;
+	}
+
+	/**
+	 * 统一排气气动推力模型（核心机制：排气量越大推动的力越大，而不是把人推得速度越快）：
+	 * <ul>
+	 *   <li>水平方向：推力加速度随排气质量流量单调增强（高排气下极难逆风顶进），
+	 *       而顺风速度平滑收敛至受控终端风速（约 0.28~0.44 格/tick），不会无限加速甩飞；</li>
+	 *   <li>竖直向上（如向上弯管/竖向排气口）：按 {@code upFlow / 420 * 0.08} 对抗重力 (0.08/t²)：
+	 *       低流量仅缓降增跳，约 420 kg/s 平衡重力悬停，单机满载 (624 kg/s) 稳步向上托举，多机合流升力更强，
+	 *       同时上升速度平滑封顶在 0.14~0.42 格/tick，并在有效托举时清零摔落距离。</li>
+	 * </ul>
+	 */
+	public static void applyExhaustAirflowForce(Entity e, double ux, double uy, double uz, double effFlowKgS, double scale) {
+		if(e == null || e.isDead || effFlowKgS <= 5.0D || scale <= 0.0D) return;
+
+		double len = Math.sqrt(ux * ux + uy * uy + uz * uz);
+		if(len <= 1.0E-5D) return;
+		ux /= len;
+		uy /= len;
+		uz /= len;
+
+		// 1. 水平分量：力随排气量持续增强，终端速度平滑封顶
+		double hLen = Math.sqrt(ux * ux + uz * uz);
+		if(hLen > 1.0E-4D) {
+			double hux = ux / hLen;
+			double huz = uz / hLen;
+			double horizFlow = effFlowKgS * hLen;
+			double hRatio = horizFlow / 624.0D;
+			double accelH = (0.010D + 0.058D * Math.min(3.5D, Math.pow(hRatio, 0.85D))) * scale;
+			double vCapH = (0.28D + 0.16D * (1.0D - Math.exp(-hRatio))) * (scale < 1.0D ? 0.65D : 1.0D);
+			double vAlongH = e.motionX * hux + e.motionZ * huz;
+			if(vAlongH < vCapH) {
+				double addH = Math.min(accelH, vCapH - vAlongH);
+				if(addH > 0.0D) {
+					e.motionX += hux * addH;
+					e.motionZ += huz * addH;
+				}
+			}
+		}
+
+		// 2. 竖直分量：向上气流按质量流量产生对抗重力(0.08/t²)的托举力，爬升速度平滑封顶
+		if(uy > 1.0E-4D) {
+			double upFlow = effFlowKgS * uy;
+			double liftAccel = Math.min(0.28D, (upFlow / 420.0D) * 0.08D) * scale;
+			double excess = Math.max(0.0D, liftAccel - 0.08D);
+			double vCapUp = (excess > 0.0D)
+					? (0.14D + 0.28D * (1.0D - Math.exp(-excess / 0.08D)))
+					: 0.12D;
+			if(e.motionY < vCapUp) {
+				double addY = Math.min(liftAccel, vCapUp - e.motionY);
+				if(addY > 0.0D) {
+					e.motionY += addY;
+				}
+			}
+			if(upFlow >= 220.0D && scale >= 0.5D) {
+				e.fallDistance = 0.0F;
+			}
+		} else if(uy < -1.0E-4D) {
+			double downFlow = effFlowKgS * (-uy);
+			double dRatio = downFlow / 624.0D;
+			double downAccel = (0.010D + 0.045D * Math.min(3.0D, Math.pow(dRatio, 0.85D))) * scale;
+			double vCapDown = -0.35D;
+			if(e.motionY > vCapDown) {
+				double subY = Math.min(downAccel, e.motionY - vCapDown);
+				if(subY > 0.0D) {
+					e.motionY -= subY;
+				}
+			}
+		}
 	}
 
 	private double computeExhaustReach(double strength) {
@@ -1484,6 +1559,7 @@ public class TileEntityIndustrialGasTurbine extends TileEntityMachineBase
 		if(entities.isEmpty()) return;
 
 		boolean canBurn = active && temperature >= PREHEAT_DONE_TEMP;
+		double activeFlowKgS = exhaustFlow > 5.0D ? exhaustFlow : (strength * 200.0D);
 		for(Entity e : entities) {
 			if(e == null || e.isDead) continue;
 
@@ -1499,9 +1575,8 @@ public class TileEntityIndustrialGasTurbine extends TileEntityMachineBase
 				continue;
 			}
 
-			double push = computeExhaustPush(dist, maxDist, strength);
-			e.motionX += dir.offsetX * push;
-			e.motionZ += dir.offsetZ * push;
+			double effFlow = activeFlowKgS * computeExhaustFalloff(dist, maxDist);
+			applyExhaustAirflowForce(e, dir.offsetX, 0.0D, dir.offsetZ, effFlow, 1.0D);
 			e.velocityChanged = true;
 		}
 	}
@@ -1565,9 +1640,10 @@ public class TileEntityIndustrialGasTurbine extends TileEntityMachineBase
 
 		// 1) 出风口 5×5 热气流（若紧贴对接了余热锅炉/5×5 排气管道，则热气流完全导入设备，不再外泄推人）
 		if(maxDist > 0.05D) {
+			double activeFlowKgS = exhaustFlow > 5.0D ? exhaustFlow : (strength * 200.0D);
 			MakeNTMGreatAgain.proxy.applyGasTurbineExhaustToLocalPlayer(
 					worldObj, nx, ny, nz, dir.offsetX, dir.offsetZ, side.offsetX, side.offsetZ,
-					maxDist, strength, heatRatio, active);
+					maxDist, activeFlowKgS, heatRatio, active);
 
 			int count = sampleFractionalCount(3.2D * strength);
 			for(int i = 0; i < count; i++) {

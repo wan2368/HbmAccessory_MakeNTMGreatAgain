@@ -163,6 +163,57 @@ public class ModRecipes {
 					'W', "plankWood",
 					'G', "blockGlass"));
 		}
+		// 5 种材质敞口酿酒大桶（木/砖/铅/冰/地狱岩，容量 8000 mB = 8 瓶）
+		if(ModBlocks.brew_vat_wood != null) {
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+					new ItemStack(ModBlocks.brew_vat_wood, 1),
+					"W W",
+					"W W",
+					"WIW",
+					'W', "plankWood",
+					'I', "ingotIron"));
+		}
+		if(ModBlocks.brew_vat_brick != null) {
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+					new ItemStack(ModBlocks.brew_vat_brick, 1),
+					"B B",
+					"B B",
+					"BBB",
+					'B', net.minecraft.init.Blocks.brick_block));
+		}
+		if(ModBlocks.brew_vat_lead != null && ModBlocks.brew_vat_wood != null) {
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+					new ItemStack(ModBlocks.brew_vat_lead, 1),
+					"L L",
+					"LWL",
+					"LLL",
+					'L', "ingotLead",
+					'W', ModBlocks.brew_vat_wood));
+		}
+		if(ModBlocks.brew_vat_ice != null && ModBlocks.brew_vat_wood != null) {
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+					new ItemStack(ModBlocks.brew_vat_ice, 1),
+					"I I",
+					"IWI",
+					"III",
+					'I', net.minecraft.init.Blocks.ice,
+					'W', ModBlocks.brew_vat_wood));
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+					new ItemStack(ModBlocks.brew_vat_ice, 1),
+					"I I",
+					"IWI",
+					"III",
+					'I', net.minecraft.init.Blocks.packed_ice,
+					'W', ModBlocks.brew_vat_wood));
+		}
+		if(ModBlocks.brew_vat_netherrack != null) {
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+					new ItemStack(ModBlocks.brew_vat_netherrack, 1),
+					"N N",
+					"N N",
+					"NNN",
+					'N', net.minecraft.init.Blocks.netherrack));
+		}
 		// 高级合金锭
 		GameRegistry.addSmelting(ModItems.scrap_blades_alloy_reborn,
 				new ItemStack(ModItems.ingot_advanced_alloy, 1), 1.0F);
@@ -221,9 +272,10 @@ public class ModRecipes {
 		addMachineDrainRecipe();
 		// 大型离心机
 		addLargeCentrifugeAssemblyRecipe();
-		// 工业发酵器 / 工业酿造机
+		// 工业发酵器 / 工业酿造机 / 模块化精馏塔
 		addIndustrialFermenterAssemblyRecipe();
 		addIndustrialBrewerAssemblyRecipe();
+		addDistillTowerAssemblyRecipes();
 		// 余热管道 / 余热锅炉
 		addHotGasDuctAssemblyRecipe();
 		addHeatRecoverySteamGeneratorAssemblyRecipe();
@@ -261,6 +313,12 @@ public class ModRecipes {
 		addAddonRTGPelletCraftingRecipes();
 		// 高级自动工作台工作台有序合成
 		addAdvancedAutocrafterRecipe();
+		// 铂马达工作台有序合成（参考铋马达）
+		addPlatinumMotorRecipe();
+		// 核材料风味特色食物与核自热火锅配方
+		addNuclearFoodRecipes();
+		// 6 种原版木板藏酒柜工作台合成
+		addWineCabinetRecipes();
 
 		// 大型离心机：灰尘、铁粉、铀粉、水、重砂精矿、铂族精矿、氯气、盐酸、四氯化钛、钛粉、锆粉、铍粉、小撮钕粉、小撮镧粉、铈粉、钍粉、铀粉、金粉、铋粉、铋粒、硫粉、粗铂液、镉粉、铜粉、硫酸锌溶液、铂粉、硫酸、氢氧化钴、石膏、盐水、白砷、硫酸钠
 		LargeCentrifugeRecipes.registerRecipes();
@@ -1971,6 +2029,136 @@ public class ModRecipes {
 				new ComparableStack(com.hbm.items.ModItems.item_expensive, 3, EnumExpensiveType.STEEL_PLATING)));
 
 		MakeNTMGreatAgain.LOG.info("Added assembly recipe: industrial brewer (normal / expensive)");
+	}
+
+	/**
+	 * 模块化精馏塔全套 10 种结构块装配机配方（定位在橡胶 + 催化裂化之后的中期化工）。
+	 * 钢板、铜板、铅板、橡胶与基础电路为主，外壳/观察窗/塔盘成批产出便于搭建高塔。
+	 */
+	public static void addDistillTowerAssemblyRecipes() {
+		if(ModBlocks.distill_controller == null) return;
+
+		// 1. 精馏塔控制器 x1
+		if(!hasGenericRecipe(AssemblyMachineRecipes.INSTANCE, "makentmgreatagain.distill.controller")) {
+			RecipeRegistrar.add(AssemblyMachineRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.distill.controller")
+				.setup(300, 1_500)
+				.outputItems(new ItemStack(ModBlocks.distill_controller, 1))
+				.inputItems(
+					new OreDictStack(STEEL.plateCast(), 8),
+					new OreDictStack(RUBBER.ingot(), 4),
+					new ComparableStack(com.hbm.items.ModItems.circuit, 2, EnumCircuitType.BASIC),
+					new ComparableStack(com.hbm.items.ModItems.motor, 2),
+					new OreDictStack(CU.plate(), 6)));
+		}
+
+		// 2. 精馏塔外壳 x4
+		if(ModBlocks.distill_casing != null && !hasGenericRecipe(AssemblyMachineRecipes.INSTANCE, "makentmgreatagain.distill.casing")) {
+			RecipeRegistrar.add(AssemblyMachineRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.distill.casing")
+				.setup(120, 800)
+				.outputItems(new ItemStack(ModBlocks.distill_casing, 4))
+				.inputItems(
+					new OreDictStack(STEEL.plate(), 6),
+					new OreDictStack(RUBBER.ingot(), 2),
+					new OreDictStack(STEEL.bolt(), 4)));
+		}
+
+		// 3. 精馏塔观察窗 x4
+		if(ModBlocks.distill_glass != null && !hasGenericRecipe(AssemblyMachineRecipes.INSTANCE, "makentmgreatagain.distill.glass")) {
+			RecipeRegistrar.add(AssemblyMachineRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.distill.glass")
+				.setup(120, 800)
+				.outputItems(new ItemStack(ModBlocks.distill_glass, 4))
+				.inputItems(
+					new OreDictStack(STEEL.plate(), 4),
+					new OreDictStack(RUBBER.ingot(), 2),
+					new ComparableStack(com.hbm.blocks.ModBlocks.glass_lead, 4)));
+		}
+
+		// 4. 精馏塔接口 x2
+		if(ModBlocks.distill_port != null && !hasGenericRecipe(AssemblyMachineRecipes.INSTANCE, "makentmgreatagain.distill.port")) {
+			RecipeRegistrar.add(AssemblyMachineRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.distill.port")
+				.setup(160, 1_000)
+				.outputItems(new ItemStack(ModBlocks.distill_port, 2))
+				.inputItems(
+					new OreDictStack(STEEL.plateCast(), 4),
+					new OreDictStack(RUBBER.ingot(), 2),
+					new OreDictStack(CU.plate(), 4),
+					new OreDictStack(AL.shell(), 2)));
+		}
+
+		// 5. 再沸器模块 x1
+		if(ModBlocks.distill_reboiler != null && !hasGenericRecipe(AssemblyMachineRecipes.INSTANCE, "makentmgreatagain.distill.reboiler")) {
+			RecipeRegistrar.add(AssemblyMachineRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.distill.reboiler")
+				.setup(200, 1_200)
+				.outputItems(new ItemStack(ModBlocks.distill_reboiler, 1))
+				.inputItems(
+					new OreDictStack(STEEL.plateCast(), 4),
+					new OreDictStack(CU.plate(), 6),
+					new ComparableStack(com.hbm.items.ModItems.coil_tungsten, 4),
+					new OreDictStack(RUBBER.ingot(), 2)));
+		}
+
+		// 6. 泡罩塔盘模块 x4
+		if(ModBlocks.distill_tray != null && !hasGenericRecipe(AssemblyMachineRecipes.INSTANCE, "makentmgreatagain.distill.tray")) {
+			RecipeRegistrar.add(AssemblyMachineRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.distill.tray")
+				.setup(140, 900)
+				.outputItems(new ItemStack(ModBlocks.distill_tray, 4))
+				.inputItems(
+					new OreDictStack(STEEL.plate(), 6),
+					new OreDictStack(AL.plate(), 4),
+					new OreDictStack(RUBBER.ingot(), 2),
+					new OreDictStack(STEEL.bolt(), 4)));
+		}
+
+		// 7. 铜网脱硫层 x2
+		if(ModBlocks.distill_packing_copper != null && !hasGenericRecipe(AssemblyMachineRecipes.INSTANCE, "makentmgreatagain.distill.packing_copper")) {
+			RecipeRegistrar.add(AssemblyMachineRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.distill.packing_copper")
+				.setup(160, 1_000)
+				.outputItems(new ItemStack(ModBlocks.distill_packing_copper, 2))
+				.inputItems(
+					new OreDictStack(CU.plate(), 8),
+					new OreDictStack(STEEL.plate(), 2),
+					new OreDictStack(RUBBER.ingot(), 1),
+					new OreDictStack(ANY_HARDPLASTIC.ingot(), 4)));
+		}
+
+		// 8. 铅炭净化层 x2
+		if(ModBlocks.distill_packing_lead != null && !hasGenericRecipe(AssemblyMachineRecipes.INSTANCE, "makentmgreatagain.distill.packing_lead")) {
+			RecipeRegistrar.add(AssemblyMachineRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.distill.packing_lead")
+				.setup(160, 1_000)
+				.outputItems(new ItemStack(ModBlocks.distill_packing_lead, 2))
+				.inputItems(
+					new OreDictStack(com.hbm.inventory.OreDictManager.PB.plate(), 6),
+					new ComparableStack(Items.coal, 8, 1),
+					new OreDictStack(STEEL.plate(), 2),
+					new OreDictStack(RUBBER.ingot(), 1),
+					new OreDictStack(com.hbm.inventory.OreDictManager.MAGTUNG.wireFine(), 16)));
+		}
+
+		// 9. 顶部冷凝器模块 x1
+		if(ModBlocks.distill_condenser != null && !hasGenericRecipe(AssemblyMachineRecipes.INSTANCE, "makentmgreatagain.distill.condenser")) {
+			RecipeRegistrar.add(AssemblyMachineRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.distill.condenser")
+				.setup(200, 1_200)
+				.outputItems(new ItemStack(ModBlocks.distill_condenser, 1))
+				.inputItems(
+					new OreDictStack(STEEL.plateCast(), 4),
+					new OreDictStack(CU.plate(), 6),
+					new OreDictStack(AL.plate(), 6),
+					new OreDictStack(RUBBER.ingot(), 2)));
+		}
+
+		// 10. 真空抽气泵 x1
+		if(ModBlocks.distill_vacuum != null && !hasGenericRecipe(AssemblyMachineRecipes.INSTANCE, "makentmgreatagain.distill.vacuum")) {
+			RecipeRegistrar.add(AssemblyMachineRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.distill.vacuum")
+				.setup(220, 1_400)
+				.outputItems(new ItemStack(ModBlocks.distill_vacuum, 1))
+				.inputItems(
+					new OreDictStack(STEEL.plateCast(), 4),
+					new ComparableStack(com.hbm.items.ModItems.motor_bismuth, 2),
+					new OreDictStack(RUBBER.ingot(), 4),
+					new ComparableStack(com.hbm.items.ModItems.circuit, 1, EnumCircuitType.BASIC)));
+		}
+
+		MakeNTMGreatAgain.LOG.info("Added assembly recipes: modular distillation column (10 blocks)");
 	}
 
 	/**
@@ -4479,6 +4667,7 @@ public class ModRecipes {
 		step("largeCentrifugeAssembly", ModRecipes::addLargeCentrifugeAssemblyRecipe);
 		step("industrialFermenterAssembly", ModRecipes::addIndustrialFermenterAssemblyRecipe);
 		step("industrialBrewerAssembly", ModRecipes::addIndustrialBrewerAssemblyRecipe);
+		step("distillTowerAssembly", ModRecipes::addDistillTowerAssemblyRecipes);
 		step("hotGasDuctAssembly", ModRecipes::addHotGasDuctAssemblyRecipe);
 		step("heatRecoverySteamGeneratorAssembly", ModRecipes::addHeatRecoverySteamGeneratorAssemblyRecipe);
 		// 核装药核心（gadget_core 同型球）：装配机配方，同样必须在 postInit 兜底注册
@@ -5790,6 +5979,118 @@ public class ModRecipes {
 			'C', com.hbm.items.ModItems.motor_desh,
 			'G', com.hbm.blocks.ModBlocks.machine_autocrafter
 		));
+	}
+
+	/**
+	 * 铂马达工作台有序合成（参考原版铋马达 BCB / SDS / BCB）：
+	 * B = 铂粒 (nuggetPlatinum)，C = 致密磁化钨线 (MAGTUNG.wireDense())，
+	 * S = 铸造土星板 (BIGMT.plateCast())，D = BSCCO锭 (BSCCO.ingot())。
+	 */
+	public static void addPlatinumMotorRecipe() {
+		if(ModItems.motor_platinum == null) return;
+		GameRegistry.addRecipe(new ShapedOreRecipe(
+			new ItemStack(ModItems.motor_platinum, 1),
+			"BCB",
+			"SDS",
+			"BCB",
+			'B', "nuggetPlatinum",
+			'C', MAGTUNG.wireDense(),
+			'S', com.hbm.inventory.OreDictManager.BIGMT.plateCast(),
+			'D', BSCCO.ingot()
+		));
+	}
+
+	/**
+	 * 核材料风味特色食物与一次性核加热自热火锅配方：
+	 * 野火华夫饼 / 野火汉堡 / 凝聚态中子素压缩饼干 / 恶魔核心马卡龙 / 核加热自热火锅。
+	 */
+	public static void addNuclearFoodRecipes() {
+		if(ModItems.balefire_waffle != null) {
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+				new ItemStack(ModItems.balefire_waffle, 1),
+				"WEW",
+				"MPM",
+				"WEW",
+				'W', Items.wheat,
+				'E', Items.egg,
+				'M', Items.milk_bucket,
+				'P', com.hbm.items.ModItems.egg_balefire
+			));
+			GameRegistry.addShapelessRecipe(new ItemStack(ModItems.balefire_waffle, 1),
+				com.hbm.items.ModItems.bomb_waffle, com.hbm.items.ModItems.egg_balefire_shard);
+		}
+		if(ModItems.balefire_burger != null) {
+			GameRegistry.addShapelessRecipe(new ItemStack(ModItems.balefire_burger, 1),
+				Items.bread, Items.cooked_beef, com.hbm.items.ModItems.cheese, com.hbm.items.ModItems.balefire_scrambled);
+			GameRegistry.addShapelessRecipe(new ItemStack(ModItems.balefire_burger, 1),
+				Items.bread, Items.cooked_beef, com.hbm.items.ModItems.cheese, com.hbm.items.ModItems.egg_balefire_shard);
+		}
+		if(ModItems.neutronium_hardtack != null && ModItems.ingot_condensed_neutronium != null) {
+			GameRegistry.addShapelessRecipe(new ItemStack(ModItems.neutronium_hardtack, 2),
+				ModItems.ingot_condensed_neutronium, Items.bread, Items.bread, Items.sugar);
+		}
+		if(ModItems.demon_core_macaron != null) {
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+				new ItemStack(ModItems.demon_core_macaron, 2),
+				" C ",
+				"SPS",
+				" C ",
+				'C', Items.cookie,
+				'S', Items.sugar,
+				'P', com.hbm.inventory.OreDictManager.PU239.nugget()
+			));
+			GameRegistry.addShapelessRecipe(new ItemStack(ModItems.demon_core_macaron, 4),
+				Items.cookie, Items.cookie, Items.sugar, com.hbm.items.ModItems.demon_core_open);
+		}
+		if(ModBlocks.nuclear_hotpot != null) {
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+				new ItemStack(ModBlocks.nuclear_hotpot, 1),
+				"MPV",
+				"ABA",
+				" U ",
+				'M', Items.beef,
+				'P', Items.potato,
+				'V', Items.carrot,
+				'A', com.hbm.inventory.OreDictManager.AL.plate(),
+				'B', Items.bowl,
+				'U', com.hbm.inventory.OreDictManager.U235.nugget()
+			));
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+				new ItemStack(ModBlocks.nuclear_hotpot, 1),
+				"MPV",
+				"ABA",
+				" U ",
+				'M', Items.porkchop,
+				'P', Items.potato,
+				'V', Items.carrot,
+				'A', com.hbm.inventory.OreDictManager.AL.plate(),
+				'B', Items.bowl,
+				'U', com.hbm.inventory.OreDictManager.U235.nugget()
+			));
+		}
+	}
+
+	/** 6 种原版木板藏酒柜工作台合成（PPP / S S / PPP -> 2 个）。 */
+	public static void addWineCabinetRecipes() {
+		net.minecraft.block.Block[] cabs = new net.minecraft.block.Block[] {
+			ModBlocks.wine_cabinet_oak,
+			ModBlocks.wine_cabinet_spruce,
+			ModBlocks.wine_cabinet_birch,
+			ModBlocks.wine_cabinet_jungle,
+			ModBlocks.wine_cabinet_acacia,
+			ModBlocks.wine_cabinet_dark_oak
+		};
+		for(int i = 0; i < cabs.length; i++) {
+			if(cabs[i] == null) continue;
+			GameRegistry.addShapedRecipe(
+				new ItemStack(cabs[i], 2),
+				"PPP",
+				"S S",
+				"PPP",
+				'P', new ItemStack(Blocks.planks, 1, i),
+				'S', Items.stick
+			);
+		}
 	}
 
 	/** 离心机 + 大型离心机：12 种附属枯竭 RTG 靶丸深度拆解提取（可提取 锕-227、铯、砹、铋、钋、双中子素等高价值产物） */

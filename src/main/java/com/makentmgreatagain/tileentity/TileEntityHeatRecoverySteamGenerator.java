@@ -321,15 +321,14 @@ public class TileEntityHeatRecoverySteamGenerator extends TileEntityMachineBase
 		java.util.List<Entity> entities = worldObj.getEntitiesWithinAABB(Entity.class, zone);
 		if(entities.isEmpty()) return;
 
-		double pushStrength = 0.22D * intensity;
+		double ventFlowKgS = coldExitFlowKgS * 0.28D;
 		for(Entity e : entities) {
 			if(e == null || e.isDead || e instanceof EntityPlayer) continue;
 			double dist = (e.posX - ox) * dir.offsetX + (e.posZ - oz) * dir.offsetZ;
 			double lat = Math.abs((e.posX - ox) * side.offsetX + (e.posZ - oz) * side.offsetZ);
 			if(dist < -0.6D || dist > maxDist || lat > 2.4D) continue;
-			double push = TileEntityIndustrialGasTurbine.computeExhaustPush(dist, maxDist, pushStrength);
-			e.motionX += dir.offsetX * push;
-			e.motionZ += dir.offsetZ * push;
+			double effFlow = ventFlowKgS * TileEntityIndustrialGasTurbine.computeExhaustFalloff(dist, maxDist);
+			TileEntityIndustrialGasTurbine.applyExhaustAirflowForce(e, dir.offsetX, 0.0D, dir.offsetZ, effFlow, 1.0D);
 			e.velocityChanged = true;
 		}
 	}
@@ -350,7 +349,7 @@ public class TileEntityHeatRecoverySteamGenerator extends TileEntityMachineBase
 		if(maxDist > 0.1D) {
 			MakeNTMGreatAgain.proxy.applyGasTurbineExhaustToLocalPlayer(
 					worldObj, ox, oy, oz, dir.offsetX, dir.offsetZ, side.offsetX, side.offsetZ,
-					maxDist, 0.22D * intensity, 0.0D, false);
+					maxDist, coldExitFlowKgS * 0.28D, 0.0D, false);
 		}
 
 		double rate = 2.0D * intensity;

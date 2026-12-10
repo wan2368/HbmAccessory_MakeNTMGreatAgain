@@ -260,14 +260,42 @@ public class TileEntityHotGasDuct extends TileEntityMachineBase implements IExha
 		openAreaFraction = (float) Math.max(0.0D, Math.min(1.0D, minOpen));
 	}
 
-	/** 服务端：对管内（及高温敞开出口前）的生物/玩家按实际温度（>150°C）灼烧，并对非玩家实体施加顺流推力。 */
+	/** 计算管道敞开自由出气口的气柱作用距离（随实际排气量向上延伸，并遇实心方块截断，最高 24 格）。 */
+	private double computeFreeOutletReach(ForgeDirection outDir, double exitFlowKgS) {
+		double ratio = Math.max(0.0D, exitFlowKgS / 624.0D);
+		double reachScale = ratio <= 1.0D
+				? (0.35D + 0.65D * ratio)
+				: (1.0D + 1.15D * Math.pow(ratio - 1.0D, 0.72D));
+		double rawReach = Math.min(24.0D, 6.5D * reachScale);
+		int maxStep = (int) Math.ceil(rawReach);
+		int cx = xCoord;
+		int cy = yCoord + 2;
+		int cz = zCoord;
+		for(int s = 1; s <= maxStep; s++) {
+			int bx = cx + outDir.offsetX * (2 + s);
+			int by = cy + outDir.offsetY * (2 + s);
+			int bz = cz + outDir.offsetZ * (2 + s);
+			if(by < 0 || by > 255 || !worldObj.blockExists(bx, by, bz)) break;
+			if(worldObj.getBlock(bx, by, bz).isOpaqueCube()) {
+				return Math.max(0.0D, s - 0.5D);
+			}
+		}
+		return rawReach;
+	}
+
+	/** 服务端：对管内（及高温敞开出口前）的生物/玩家按实际温度（>150°C）灼烧，并对实体施加按流量定标的气动推力/托举与缓降保护。 */
 	private void updateServerInteriorEffects() {
 		double fx = 0.5D * (portFlowKgS[2] - portFlowKgS[3]); // E - W
 		double fy = 0.5D * (portFlowKgS[4] - portFlowKgS[5]); // U - D
 		double fz = 0.5D * (portFlowKgS[1] - portFlowKgS[0]); // S - N
+		// 90° 水平转向上弯头中底面封闭(portFlow[5]=0)，补足向上出口分流避免弯头内升力折半
+		if(portFlowKgS[4] > 8.0D && fy < portFlowKgS[4] * 0.85D) {
+			fy = portFlowKgS[4] * 0.85D;
+		}
 		double fMag = Math.sqrt(fx * fx + fy * fy + fz * fz);
+		double effFlow = Math.max(fMag, nodeFlowKgS);
 		boolean hotBurn = nodeTempC > 150.0D;
-		boolean hasPush = fMag > 8.0D;
+		boolean hasPush = fMag > 8.0D && effFlow > 8.0D;
 
 		if(hotBurn || hasPush) {
 			AxisAlignedBB bore = AxisAlignedBB.getBoundingBox(
@@ -276,8 +304,6 @@ public class TileEntityHotGasDuct extends TileEntityMachineBase implements IExha
 			@SuppressWarnings("unchecked")
 			java.util.List<Entity> inside = worldObj.getEntitiesWithinAABB(Entity.class, bore);
 			if(!inside.isEmpty()) {
-				double strength = Math.max(0.0D, Math.min(1.0D, fMag / 624.0D));
-				double pushMag = hasPush ? (0.012D + 0.048D * strength) : 0.0D;
 				double ux = hasPush ? (fx / fMag) : 0.0D;
 				double uy = hasPush ? (fy / fMag) : 0.0D;
 				double uz = hasPush ? (fz / fMag) : 0.0D;
@@ -288,17 +314,21 @@ public class TileEntityHotGasDuct extends TileEntityMachineBase implements IExha
 					if(hotBurn && e instanceof EntityLivingBase) {
 						e.setFire(fireSecs);
 					}
-					if(hasPush && !(e instanceof EntityPlayer)) {
-						e.motionX += ux * pushMag;
-						e.motionY += uy * pushMag * 0.75D;
-						e.motionZ += uz * pushMag;
-						e.velocityChanged = true;
+					if(hasPush) {
+						if(e instanceof EntityPlayer) {
+							if(uy > 0.2D && effFlow * uy >= 220.0D) {
+								e.fallDistance = 0.0F;
+							}
+						} else {
+							TileEntityIndustrialGasTurbine.applyExhaustAirflowForce(e, ux, uy, uz, effFlow, 1.0D);
+							e.velocityChanged = true;
+						}
 					}
 				}
 			}
 		}
 
-		// 敞开自由出气口外侧 0~5 格：若温度 > 150°C 则灼烧，并推动非玩家实体
+		// 敞开自由出气口外侧气柱：高温灼烧、按流量托举/推动非玩家实体、并为上升气柱中的玩家清零摔落距离
 		int openMask = getEffectiveOpenMask();
 		int freeOutlets = openMask & (~connMask);
 		if(freeOutlets == 0) return;
@@ -309,18 +339,18 @@ public class TileEntityHotGasDuct extends TileEntityMachineBase implements IExha
 			if(exitFlow <= 10.0D) continue;
 
 			ForgeDirection outDir = ALL_DIRS[d];
-			double strength = Math.max(0.0D, Math.min(1.0D, exitFlow / 624.0D));
-			double reach = 5.5D * (0.35D + 0.65D * strength);
+			double reach = computeFreeOutletReach(outDir, exitFlow);
+			if(reach <= 0.1D) continue;
 			double ox = xCoord + 0.5D + outDir.offsetX * 2.5D;
 			double oy = yCoord + 2.5D + outDir.offsetY * 2.5D;
 			double oz = zCoord + 0.5D + outDir.offsetZ * 2.5D;
 
-			double x1 = ox - (outDir.offsetX == 0 ? 1.8D : 0.2D);
-			double x2 = ox + (outDir.offsetX == 0 ? 1.8D : outDir.offsetX * reach);
-			double y1 = oy - (outDir.offsetY == 0 ? 1.8D : 0.2D);
-			double y2 = oy + (outDir.offsetY == 0 ? 1.8D : outDir.offsetY * reach);
-			double z1 = oz - (outDir.offsetZ == 0 ? 1.8D : 0.2D);
-			double z2 = oz + (outDir.offsetZ == 0 ? 1.8D : outDir.offsetZ * reach);
+			double x1 = ox - (outDir.offsetX == 0 ? 1.9D : 0.2D);
+			double x2 = ox + (outDir.offsetX == 0 ? 1.9D : outDir.offsetX * reach);
+			double y1 = oy - (outDir.offsetY == 0 ? 1.9D : 0.2D);
+			double y2 = oy + (outDir.offsetY == 0 ? 1.9D : outDir.offsetY * reach);
+			double z1 = oz - (outDir.offsetZ == 0 ? 1.9D : 0.2D);
+			double z2 = oz + (outDir.offsetZ == 0 ? 1.9D : outDir.offsetZ * reach);
 
 			AxisAlignedBB plume = AxisAlignedBB.getBoundingBox(
 					Math.min(x1, x2), Math.min(y1, y2), Math.min(z1, z2),
@@ -329,17 +359,23 @@ public class TileEntityHotGasDuct extends TileEntityMachineBase implements IExha
 			java.util.List<Entity> list = worldObj.getEntitiesWithinAABB(Entity.class, plume);
 			if(list.isEmpty()) continue;
 
-			double push = 0.012D + 0.044D * strength;
 			int fireSecs = nodeTempC >= 350.0D ? 4 : 2;
 			for(Entity e : list) {
 				if(e == null || e.isDead) continue;
-				if(hotBurn && e instanceof EntityLivingBase) {
+				double dist = (e.posX - ox) * outDir.offsetX
+						+ (e.posY - oy) * outDir.offsetY
+						+ (e.posZ - oz) * outDir.offsetZ;
+				if(hotBurn && e instanceof EntityLivingBase && dist <= 7.0D) {
 					e.setFire(fireSecs);
 				}
-				if(!(e instanceof EntityPlayer)) {
-					e.motionX += outDir.offsetX * push;
-					e.motionY += outDir.offsetY * push * 0.75D;
-					e.motionZ += outDir.offsetZ * push;
+				double localFlow = exitFlow * TileEntityIndustrialGasTurbine.computeExhaustFalloff(dist, reach);
+				if(e instanceof EntityPlayer) {
+					if(outDir == ForgeDirection.UP && localFlow >= 220.0D) {
+						e.fallDistance = 0.0F;
+					}
+				} else {
+					TileEntityIndustrialGasTurbine.applyExhaustAirflowForce(
+							e, outDir.offsetX, outDir.offsetY, outDir.offsetZ, localFlow, 1.0D);
 					e.velocityChanged = true;
 				}
 			}
@@ -361,25 +397,28 @@ public class TileEntityHotGasDuct extends TileEntityMachineBase implements IExha
 		float heatRatio = coolMist ? 0.0F : (float) Math.max(0.0D, Math.min(1.0D, (nodeTempC - 110.0D) / 500.0D));
 		boolean hotSpark = !coolMist && nodeTempC >= 350.0D;
 
-		// 1) 管道内部流动粒子 + 管内玩家顺流推力
+		// 1) 管道内部流动粒子 + 管内玩家按实际质量流量顺流推力/托举
 		double fx = 0.5D * (portFlowKgS[2] - portFlowKgS[3]); // E - W
 		double fy = 0.5D * (portFlowKgS[4] - portFlowKgS[5]); // U - D
 		double fz = 0.5D * (portFlowKgS[1] - portFlowKgS[0]); // S - N
+		if(portFlowKgS[4] > 8.0D && fy < portFlowKgS[4] * 0.85D) {
+			fy = portFlowKgS[4] * 0.85D;
+		}
 		double fMag = Math.sqrt(fx * fx + fy * fy + fz * fz);
+		double effFlow = Math.max(fMag, nodeFlowKgS);
 
-		if(fMag > 8.0D) {
+		if(fMag > 8.0D && effFlow > 8.0D) {
 			double ux = fx / fMag;
 			double uy = fy / fMag;
 			double uz = fz / fMag;
-			double strength = Math.max(0.0D, Math.min(1.0D, fMag / 624.0D));
+			double strength = Math.max(0.0D, Math.min(1.0D, effFlow / 624.0D));
 
-			// 对身处 3×3×3 管腔内的本地玩家施加顺流推力（与燃机出风口同款平滑本地推进）
-			double pushMag = 0.012D + 0.048D * strength;
+			// 对身处 3×3×3 管腔内的本地玩家施加按流量定标的气动力（排气量越大推力/升力越大，速度平滑封顶）
 			MakeNTMGreatAgain.proxy.applyHotGasDuctPushToLocalPlayer(
 					worldObj,
 					xCoord - 1.45D, yCoord + 0.45D, zCoord - 1.45D,
 					xCoord + 2.45D, yCoord + 4.15D, zCoord + 2.45D,
-					ux * pushMag, uy * pushMag * 0.65D, uz * pushMag);
+					ux, uy, uz, effFlow, cx, cy, cz, 0.0D);
 
 			// 仅在玩家较近（36 格内）时在管内生成流动粒子，兼顾观感与帧率
 			if(openAreaFraction > 0.02F && MakeNTMGreatAgain.proxy.isLocalPlayerWithin(worldObj, cx, cy, cz, 36.0D)) {
@@ -440,19 +479,21 @@ public class TileEntityHotGasDuct extends TileEntityMachineBase implements IExha
 			double oy = cy + outDir.offsetY * 2.55D;
 			double oz = cz + outDir.offsetZ * 2.55D;
 
-			double reach = 6.0D * (0.35D + 0.65D * strength);
-			double x1 = ox - (outDir.offsetX == 0 ? 1.9D : 0.2D);
-			double x2 = ox + (outDir.offsetX == 0 ? 1.9D : outDir.offsetX * reach);
-			double y1 = oy - (outDir.offsetY == 0 ? 1.9D : 0.2D);
-			double y2 = oy + (outDir.offsetY == 0 ? 1.9D : outDir.offsetY * reach);
-			double z1 = oz - (outDir.offsetZ == 0 ? 1.9D : 0.2D);
-			double z2 = oz + (outDir.offsetZ == 0 ? 1.9D : outDir.offsetZ * reach);
-			double pushOut = 0.012D + 0.044D * strength;
-			MakeNTMGreatAgain.proxy.applyHotGasDuctPushToLocalPlayer(
-					worldObj,
-					Math.min(x1, x2), Math.min(y1, y2), Math.min(z1, z2),
-					Math.max(x1, x2), Math.max(y1, y2), Math.max(z1, z2),
-					outDir.offsetX * pushOut, outDir.offsetY * pushOut * 0.65D, outDir.offsetZ * pushOut);
+			double reach = computeFreeOutletReach(outDir, exitFlow);
+			if(reach > 0.1D) {
+				double x1 = ox - (outDir.offsetX == 0 ? 1.9D : 0.2D);
+				double x2 = ox + (outDir.offsetX == 0 ? 1.9D : outDir.offsetX * reach);
+				double y1 = oy - (outDir.offsetY == 0 ? 1.9D : 0.2D);
+				double y2 = oy + (outDir.offsetY == 0 ? 1.9D : outDir.offsetY * reach);
+				double z1 = oz - (outDir.offsetZ == 0 ? 1.9D : 0.2D);
+				double z2 = oz + (outDir.offsetZ == 0 ? 1.9D : outDir.offsetZ * reach);
+				MakeNTMGreatAgain.proxy.applyHotGasDuctPushToLocalPlayer(
+						worldObj,
+						Math.min(x1, x2), Math.min(y1, y2), Math.min(z1, z2),
+						Math.max(x1, x2), Math.max(y1, y2), Math.max(z1, z2),
+						outDir.offsetX, outDir.offsetY, outDir.offsetZ, exitFlow,
+						ox, oy, oz, reach);
+			}
 
 			int u1x, u1y, u1z, u2x, u2y, u2z;
 			if(outDir.offsetY != 0) {

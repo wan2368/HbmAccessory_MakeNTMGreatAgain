@@ -148,7 +148,19 @@ public class RenderItemHelicopter extends Render {
 		float spin = (float) EntityItemHelicopter.spinAngleAt(ticksNow);
 		GL11.glScalef(0.5F, 0.5F, 0.5F);
 
-		drawDoubleSidedQuad(icon, spin);
+		if(theItem.requiresMultipleRenderPasses()) {
+			int passes = theItem.getRenderPasses(stack.getItemDamage());
+			for(int pass = 0; pass < passes; pass++) {
+				IIcon passIcon = theItem.getIcon(stack, pass);
+				if(passIcon == null) continue;
+				int col = theItem.getColorFromItemStack(stack, pass);
+				GL11.glColor4f(((col >> 16) & 0xFF) / 255.0F, ((col >> 8) & 0xFF) / 255.0F, (col & 0xFF) / 255.0F, 1.0F);
+				drawDoubleSidedQuad(passIcon, spin);
+			}
+			GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+		} else {
+			drawDoubleSidedQuad(icon, spin);
+		}
 
 		GL11.glPopAttrib();
 		GL11.glPopMatrix();

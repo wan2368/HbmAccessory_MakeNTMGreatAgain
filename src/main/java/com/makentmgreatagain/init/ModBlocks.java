@@ -236,6 +236,21 @@ public class ModBlocks {
 	public static Block battery_array_controller;
 	public static Block battery_array_shell;
 
+	/** 模块化精馏塔（PWR 式任意封闭造型多方块：酿酒精馏与化工分馏双用途） */
+	public static Block distill_controller;
+	public static Block distill_casing;
+	public static Block distill_glass;
+	public static Block distill_port;
+	public static Block distill_reboiler;
+	public static Block distill_tray;
+	public static Block distill_packing_copper;
+	public static Block distill_packing_lead;
+	public static Block distill_condenser;
+	public static Block distill_vacuum;
+	public static Block distill_shell;
+	public static Block distill_shell_glass;
+	public static Block distill_shell_core;
+
 	/** 原子投送探头（6方向贴面云台） */
 	public static Block atomic_probe;
 	public static Block fluid_probe;
@@ -256,6 +271,17 @@ public class ModBlocks {
 	public static Block machine_industrial_brewer;
 	/** 桌面 3D 展示酒瓶方块（由工业酒瓶 Shift+右键顶面放置） */
 	public static Block display_bottle;
+	/** 敞口酿酒大桶/大缸（木/砖/铅/冰/地狱岩 5 种材质，统一容量 8000 mB = 8 瓶） */
+	public static Block brew_vat_wood;
+	public static Block brew_vat_brick;
+	public static Block brew_vat_lead;
+	public static Block brew_vat_ice;
+	public static Block brew_vat_netherrack;
+	/** 一次性核加热自热火锅（落地自热 3 秒，可吃 4 口，吃完留微辐射空铝盒） */
+	public static Block nuclear_hotpot;
+	/** 6 种原版木板藏酒柜（单格放 2 瓶，左右上下四面无缝拼接，不自然陈酿） */
+	public static Block wine_cabinet_oak, wine_cabinet_spruce, wine_cabinet_birch,
+			wine_cabinet_jungle, wine_cabinet_acacia, wine_cabinet_dark_oak;
 
 	public static void init() {
 		block_advanced_alloy = new BlockAdvancedAlloy()
@@ -891,6 +917,9 @@ public class ModBlocks {
 		// 大型电池组（PWR 式成型）
 		registerBatteryArray();
 
+		// 模块化精馏塔（PWR 式任意封闭造型成型）
+		registerDistillTower();
+
 		// 物品投送探头
 		atomic_probe = new com.makentmgreatagain.blocks.BlockAtomicProbe()
 			.setBlockName("atomic_probe")
@@ -965,6 +994,61 @@ public class ModBlocks {
 		GameRegistry.registerBlock(display_bottle, "display_bottle");
 		GameRegistry.registerTileEntity(com.makentmgreatagain.tileentity.TileEntityDisplayBottle.class, "makentmgreatagain.display_bottle");
 
+		// 5 种材质敞口酿酒大桶（木/砖/铅/冰/地狱岩，容量统一 8000 mB = 8 瓶，内置计时器不接受调时间）
+		brew_vat_wood = new com.makentmgreatagain.blocks.BlockBrewVat(com.makentmgreatagain.blocks.BlockBrewVat.VatMaterial.WOOD)
+			.setBlockName("brew_vat_wood");
+		GameRegistry.registerBlock(brew_vat_wood, ItemBlockBase.class, "brew_vat_wood");
+
+		brew_vat_brick = new com.makentmgreatagain.blocks.BlockBrewVat(com.makentmgreatagain.blocks.BlockBrewVat.VatMaterial.BRICK)
+			.setBlockName("brew_vat_brick");
+		GameRegistry.registerBlock(brew_vat_brick, ItemBlockBase.class, "brew_vat_brick");
+
+		brew_vat_lead = new com.makentmgreatagain.blocks.BlockBrewVat(com.makentmgreatagain.blocks.BlockBrewVat.VatMaterial.LEAD)
+			.setBlockName("brew_vat_lead");
+		GameRegistry.registerBlock(brew_vat_lead, ItemBlockBase.class, "brew_vat_lead");
+
+		brew_vat_ice = new com.makentmgreatagain.blocks.BlockBrewVat(com.makentmgreatagain.blocks.BlockBrewVat.VatMaterial.ICE)
+			.setBlockName("brew_vat_ice");
+		GameRegistry.registerBlock(brew_vat_ice, ItemBlockBase.class, "brew_vat_ice");
+
+		brew_vat_netherrack = new com.makentmgreatagain.blocks.BlockBrewVat(com.makentmgreatagain.blocks.BlockBrewVat.VatMaterial.NETHERRACK)
+			.setBlockName("brew_vat_netherrack");
+		GameRegistry.registerBlock(brew_vat_netherrack, ItemBlockBase.class, "brew_vat_netherrack");
+
+		GameRegistry.registerTileEntity(com.makentmgreatagain.tileentity.TileEntityBrewVat.class, "makentmgreatagain.brew_vat");
+
+		// 一次性核加热自热火锅
+		nuclear_hotpot = new com.makentmgreatagain.blocks.BlockNuclearHotpot()
+			.setBlockName("nuclear_hotpot");
+		GameRegistry.registerBlock(nuclear_hotpot, ItemBlockBase.class, "nuclear_hotpot");
+
+		// 6 种原版木板藏酒柜（单格放 2 瓶，左右上下四面无缝连接，纯陈列不陈酿）
+		wine_cabinet_oak = new com.makentmgreatagain.blocks.BlockWineCabinet(com.makentmgreatagain.blocks.BlockWineCabinet.WoodType.OAK)
+			.setBlockName("wine_cabinet_oak");
+		GameRegistry.registerBlock(wine_cabinet_oak, ItemBlockBase.class, "wine_cabinet_oak");
+
+		wine_cabinet_spruce = new com.makentmgreatagain.blocks.BlockWineCabinet(com.makentmgreatagain.blocks.BlockWineCabinet.WoodType.SPRUCE)
+			.setBlockName("wine_cabinet_spruce");
+		GameRegistry.registerBlock(wine_cabinet_spruce, ItemBlockBase.class, "wine_cabinet_spruce");
+
+		wine_cabinet_birch = new com.makentmgreatagain.blocks.BlockWineCabinet(com.makentmgreatagain.blocks.BlockWineCabinet.WoodType.BIRCH)
+			.setBlockName("wine_cabinet_birch");
+		GameRegistry.registerBlock(wine_cabinet_birch, ItemBlockBase.class, "wine_cabinet_birch");
+
+		wine_cabinet_jungle = new com.makentmgreatagain.blocks.BlockWineCabinet(com.makentmgreatagain.blocks.BlockWineCabinet.WoodType.JUNGLE)
+			.setBlockName("wine_cabinet_jungle");
+		GameRegistry.registerBlock(wine_cabinet_jungle, ItemBlockBase.class, "wine_cabinet_jungle");
+
+		wine_cabinet_acacia = new com.makentmgreatagain.blocks.BlockWineCabinet(com.makentmgreatagain.blocks.BlockWineCabinet.WoodType.ACACIA)
+			.setBlockName("wine_cabinet_acacia");
+		GameRegistry.registerBlock(wine_cabinet_acacia, ItemBlockBase.class, "wine_cabinet_acacia");
+
+		wine_cabinet_dark_oak = new com.makentmgreatagain.blocks.BlockWineCabinet(com.makentmgreatagain.blocks.BlockWineCabinet.WoodType.DARK_OAK)
+			.setBlockName("wine_cabinet_dark_oak");
+		GameRegistry.registerBlock(wine_cabinet_dark_oak, ItemBlockBase.class, "wine_cabinet_dark_oak");
+
+		GameRegistry.registerTileEntity(com.makentmgreatagain.tileentity.TileEntityWineCabinet.class, "makentmgreatagain.wine_cabinet");
+
 		// 投送中继节点（普通 32 格 + 高级 128 格，共用 TileEntityDeliveryRelay）
 		delivery_relay = new com.makentmgreatagain.blocks.BlockDeliveryRelay(false)
 			.setBlockName("delivery_relay")
@@ -1002,6 +1086,70 @@ public class ModBlocks {
 			.setBlockName("mnga_battery_array_shell");
 		GameRegistry.registerBlock(battery_array_shell, "mnga_battery_array_shell");
 		GameRegistry.registerTileEntity(com.makentmgreatagain.tileentity.TileEntityBatteryArrayShell.class, "makentmgreatagain.battery_array_shell");
+	}
+
+	/** 模块化精馏塔：控制器/外壳/观察窗/接口/6种内部核心块/3种成型占位壳 + 2 个 TE。 */
+	private static void registerDistillTower() {
+		distill_controller = new com.makentmgreatagain.blocks.distill.BlockDistillController()
+			.setBlockName("mnga_distill_controller");
+		GameRegistry.registerBlock(distill_controller, ItemBlockBase.class, "mnga_distill_controller");
+		GameRegistry.registerTileEntity(com.makentmgreatagain.tileentity.TileEntityDistillTower.class, "makentmgreatagain.distill_controller");
+
+		distill_casing = new com.makentmgreatagain.blocks.distill.BlockDistillPart(false)
+			.setBlockName("mnga_distill_casing");
+		GameRegistry.registerBlock(distill_casing, ItemBlockBase.class, "mnga_distill_casing");
+
+		distill_glass = new com.makentmgreatagain.blocks.distill.BlockDistillGlass()
+			.setBlockName("mnga_distill_glass");
+		GameRegistry.registerBlock(distill_glass, ItemBlockBase.class, "mnga_distill_glass");
+
+		distill_port = new com.makentmgreatagain.blocks.distill.BlockDistillPart(true)
+			.setBlockName("mnga_distill_port");
+		GameRegistry.registerBlock(distill_port, ItemBlockBase.class, "mnga_distill_port");
+
+		distill_reboiler = new com.makentmgreatagain.blocks.distill.BlockDistillCore(
+				com.makentmgreatagain.blocks.distill.DistillCoreType.REBOILER)
+			.setBlockName("mnga_distill_reboiler");
+		GameRegistry.registerBlock(distill_reboiler, ItemBlockBase.class, "mnga_distill_reboiler");
+
+		distill_tray = new com.makentmgreatagain.blocks.distill.BlockDistillCore(
+				com.makentmgreatagain.blocks.distill.DistillCoreType.TRAY)
+			.setBlockName("mnga_distill_tray");
+		GameRegistry.registerBlock(distill_tray, ItemBlockBase.class, "mnga_distill_tray");
+
+		distill_packing_copper = new com.makentmgreatagain.blocks.distill.BlockDistillCore(
+				com.makentmgreatagain.blocks.distill.DistillCoreType.COPPER_PACKING)
+			.setBlockName("mnga_distill_packing_copper");
+		GameRegistry.registerBlock(distill_packing_copper, ItemBlockBase.class, "mnga_distill_packing_copper");
+
+		distill_packing_lead = new com.makentmgreatagain.blocks.distill.BlockDistillCore(
+				com.makentmgreatagain.blocks.distill.DistillCoreType.LEAD_PACKING)
+			.setBlockName("mnga_distill_packing_lead");
+		GameRegistry.registerBlock(distill_packing_lead, ItemBlockBase.class, "mnga_distill_packing_lead");
+
+		distill_condenser = new com.makentmgreatagain.blocks.distill.BlockDistillCore(
+				com.makentmgreatagain.blocks.distill.DistillCoreType.CONDENSER)
+			.setBlockName("mnga_distill_condenser");
+		GameRegistry.registerBlock(distill_condenser, ItemBlockBase.class, "mnga_distill_condenser");
+
+		distill_vacuum = new com.makentmgreatagain.blocks.distill.BlockDistillCore(
+				com.makentmgreatagain.blocks.distill.DistillCoreType.VACUUM)
+			.setBlockName("mnga_distill_vacuum");
+		GameRegistry.registerBlock(distill_vacuum, ItemBlockBase.class, "mnga_distill_vacuum");
+
+		distill_shell = new com.makentmgreatagain.blocks.distill.BlockDistillShell()
+			.setBlockName("mnga_distill_shell");
+		GameRegistry.registerBlock(distill_shell, "mnga_distill_shell");
+
+		distill_shell_glass = new com.makentmgreatagain.blocks.distill.BlockDistillShellGlass()
+			.setBlockName("mnga_distill_shell_glass");
+		GameRegistry.registerBlock(distill_shell_glass, "mnga_distill_shell_glass");
+
+		distill_shell_core = new com.makentmgreatagain.blocks.distill.BlockDistillShellCore()
+			.setBlockName("mnga_distill_shell_core");
+		GameRegistry.registerBlock(distill_shell_core, "mnga_distill_shell_core");
+
+		GameRegistry.registerTileEntity(com.makentmgreatagain.tileentity.TileEntityDistillShell.class, "makentmgreatagain.distill_shell");
 	}
 
 	/**

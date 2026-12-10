@@ -72,6 +72,12 @@ public class ModNetwork {
 				com.makentmgreatagain.packet.BrewerControlPacket.class,
 				9,
 				Side.SERVER);
+		// 暗窖独有特质激活状态同步（S→C，消除挖掘速度/吃喝读条/衰变冻结/滑翔双端不同步）
+		NETWORK.registerMessage(
+				com.makentmgreatagain.packet.CellarBuffSyncPacket.Handler.class,
+				com.makentmgreatagain.packet.CellarBuffSyncPacket.class,
+				10,
+				Side.CLIENT);
 		// 成就走 Minecraft 原生的 S37PacketStatistics，不再需要自定义包
 	}
 }

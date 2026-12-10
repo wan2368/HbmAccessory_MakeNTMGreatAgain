@@ -46,6 +46,9 @@ public class CommonProxy {
         cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
                 com.makentmgreatagain.entity.EntityItemHelicopter.class,
                 "mnga_helicopter_item", 0, MakeNTMGreatAgain.instance, 64, 2, true);
+        cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
+                com.makentmgreatagain.entity.EntityThrownBottle.class,
+                "mnga_thrown_bottle", 1, MakeNTMGreatAgain.instance, 64, 5, true);
     }
 
     /** 主初始化：注册本模组自己的合成配方（原版工作台配方，不依赖 HBM）。 */
@@ -55,6 +58,12 @@ public class CommonProxy {
         // 放在 init 而不是 preInit：此时所有模组的 preInit 矿物词典登记都已完成，不会重复登记。
         com.makentmgreatagain.init.HBMCompat.ensureZincDust();
         ModRecipes.init();
+        cpw.mods.fml.common.registry.GameRegistry.addRecipe(new com.makentmgreatagain.brew.RecipeBlindBottle());
+        net.minecraftforge.oredict.RecipeSorter.register(
+                "makentmgreatagain:blind_bottle",
+                com.makentmgreatagain.brew.RecipeBlindBottle.class,
+                net.minecraftforge.oredict.RecipeSorter.Category.SHAPELESS,
+                "after:minecraft:shapeless");
         MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.tileentity.DeliveryRelayNetwork.ChunkListener());
         // 挖掘红石矿概率伴生朱砂（基础 20%，时运每级 +5%，上限 35%）
         MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.hook.RedstoneCinnabarDropHandler());
@@ -80,6 +89,35 @@ public class CommonProxy {
         MinecraftForge.EVENT_BUS.register(heliArmorHandler);
         cpw.mods.fml.common.FMLCommonHandler.instance().bus().register(heliArmorHandler);
 
+        // 酿酒微醺度与痛觉麻木缓伤池：LivingHurt/饮奶醒酒走 Forge 总线，PlayerTick 代谢走 FML 总线
+        com.makentmgreatagain.brew.BrewDrunkHandler drunkHandler = new com.makentmgreatagain.brew.BrewDrunkHandler();
+        MinecraftForge.EVENT_BUS.register(drunkHandler);
+        cpw.mods.fml.common.FMLCommonHandler.instance().bus().register(drunkHandler);
+
+        // 发射器支持直接掷出成品酒瓶
+        if(com.makentmgreatagain.init.ModItems.industrial_bottle != null) {
+            net.minecraft.block.BlockDispenser.dispenseBehaviorRegistry.putObject(
+                    com.makentmgreatagain.init.ModItems.industrial_bottle,
+                    new net.minecraft.dispenser.BehaviorDefaultDispenseItem() {
+                        @Override
+                        protected net.minecraft.item.ItemStack dispenseStack(
+                                net.minecraft.dispenser.IBlockSource source, net.minecraft.item.ItemStack stack) {
+                            if(!com.makentmgreatagain.items.ItemIndustrialBottle.isFilled(stack)) {
+                                return super.dispenseStack(source, stack);
+                            }
+                            net.minecraft.world.World w = source.getWorld();
+                            net.minecraft.dispenser.IPosition pos = net.minecraft.block.BlockDispenser.func_149939_a(source);
+                            net.minecraft.util.EnumFacing face = net.minecraft.block.BlockDispenser.func_149937_b(source.getBlockMetadata());
+                            com.makentmgreatagain.entity.EntityThrownBottle bottle =
+                                    new com.makentmgreatagain.entity.EntityThrownBottle(w, pos.getX(), pos.getY(), pos.getZ(), stack);
+                            bottle.setThrowableHeading(face.getFrontOffsetX(), face.getFrontOffsetY() + 0.12F, face.getFrontOffsetZ(), 1.05F, 5.0F);
+                            w.spawnEntityInWorld(bottle);
+                            stack.splitStack(1);
+                            return stack;
+                        }
+                    });
+        }
+
         // 耐摔合金的字节码守卫（拦直接改血量 / onDeath / setDead）到这里才启用：
         // 护甲材质与处理器都已就绪，早于此时 setHealth 就可能被调用，会撞上类加载时序
         com.makentmgreatagain.hook.HelicopterGuardHook.armed = true;
@@ -103,6 +141,10 @@ public class CommonProxy {
      * 最后初始化：其他模组此时已全部加载完毕。
      * 「接入 HBM 机器配方」必须放在这里，放早了会拿到 HBM 还没注册好的 null 对象。
      */
+    public boolean isLocalPlayerChargingBottle(net.minecraft.item.ItemStack stack) {
+        return false;
+    }
+
     public void postInit(FMLPostInitializationEvent event) {
         // ===== Threx 的辐射隔绝：切到 PRISM 3D 系统 =====
         // 默认的 ChunkRadiationHandlerSimple 按区块存一个标量，没有方向也没有空间结构，
@@ -152,6 +194,7 @@ public class CommonProxy {
         // 复合材料储罐：把 HBM 的「易燃易爆 / 遇水反应 / 自燃 / 致盲」换成带护腿检查的包装类型。
         // 必须在 HBM 把所有 hazard 注册完之后做，postInit 是能拿到完整注册表的最早时机。
         com.makentmgreatagain.hazard.CompositeTankHazardGuard.install();
+        com.makentmgreatagain.hazard.HazardTransformerBrewBottle.install();
         com.makentmgreatagain.init.ModItems.registerRTGHazards();
         NTMCompat.init();
         // ===== 流体冷却机配对表 =====
@@ -246,10 +289,10 @@ public class CommonProxy {
     }
 
     /**
-     * 对本地客户端玩家施加平滑的热气流推力（避免服务端累加玩家动量或覆盖 W 键输入）。
+     * 对本地客户端玩家施加按实际排气量定标的热气流气动力（排气量越大推力越强，但顺风速度封顶）。
      */
     public void applyGasTurbineExhaustToLocalPlayer(World world, double nx, double ny, double nz,
-            int dirX, int dirZ, int sideX, int sideZ, double maxDist, double strength, double heatRatio, boolean active) {
+            int dirX, int dirZ, int sideX, int sideZ, double maxDist, double exhaustFlowKgS, double heatRatio, boolean active) {
     }
 
     /**
@@ -267,10 +310,12 @@ public class CommonProxy {
     }
 
     /**
-     * 对处于 5×5 余热管道内部或出气口前的本地客户端玩家施加顺气流推力（支持三维水平/竖向风道）。
+     * 对处于 5×5 余热管道内部或出气口前的本地客户端玩家施加按排气质量流量定标的三维气动力（支持向上托举与终端速度封顶）。
+     * {@code reach > 0} 时按距喷口 {@code (ox, oy, oz)} 的轴向距离平滑衰减；{@code reach <= 0} 表示管内均匀流。
      */
     public void applyHotGasDuctPushToLocalPlayer(World world,
             double minX, double minY, double minZ, double maxX, double maxY, double maxZ,
-            double pushX, double pushY, double pushZ) {
+            double ux, double uy, double uz, double flowKgS,
+            double ox, double oy, double oz, double reach) {
     }
 }

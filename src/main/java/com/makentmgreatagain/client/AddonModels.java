@@ -592,4 +592,178 @@ public class AddonModels {
 		}
 		return industrialBrewer;
 	}
+
+	// ==================== 3D 展示酒瓶（7 种造型 VBO + 像素风贴图） ====================
+
+	public static final ResourceLocation bottle_wine_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/wine_classic.png");
+	public static final ResourceLocation bottle_whisky_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/whisky_square.png");
+	public static final ResourceLocation bottle_baijiu_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/baijiu_porcelain.png");
+	public static final ResourceLocation bottle_clay_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/clay_jar.png");
+	public static final ResourceLocation bottle_beer_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/beer_crown.png");
+	public static final ResourceLocation bottle_nuclear_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/nuclear_containment.png");
+	public static final ResourceLocation bottle_blind_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/blind_wrap.png");
+	public static final ResourceLocation bottle_wuliangye_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/wuliangye_lotus.png");
+	public static final ResourceLocation bottle_fenjiu_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/fenjiu_vase.png");
+	public static final ResourceLocation bottle_sake_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/sake_tokkuri.png");
+	public static final ResourceLocation bottle_tequila_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/tequila_agave.png");
+	public static final ResourceLocation bottle_absinthe_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/absinthe_apothecary.png");
+	public static final ResourceLocation bottle_champagne_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/champagne_flute.png");
+	public static final ResourceLocation bottle_big_smoke_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/big_smoke_mega.png");
+	public static final ResourceLocation bottle_yuzusoft_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/yuzusoft_rect.png");
+	public static final ResourceLocation bottle_reagent_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/reagent_bottle.png");
+	public static final ResourceLocation bottle_beer_mug_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/zhapi_purple.png");
+
+	private static IModelCustom bottleWine = null;
+	private static IModelCustom bottleWhisky = null;
+	private static IModelCustom bottleBaijiu = null;
+	private static IModelCustom bottleClay = null;
+	private static IModelCustom bottleBeer = null;
+	private static IModelCustom bottleNuclear = null;
+	private static IModelCustom bottleBlind = null;
+	private static IModelCustom bottleWuliangye = null;
+	private static IModelCustom bottleFenjiu = null;
+	private static IModelCustom bottleSake = null;
+	private static IModelCustom bottleTequila = null;
+	private static IModelCustom bottleAbsinthe = null;
+	private static IModelCustom bottleChampagne = null;
+	private static IModelCustom bottleBigSmoke = null;
+	private static IModelCustom bottleYuzusoft = null;
+	private static IModelCustom bottleReagent = null;
+	private static IModelCustom bottleBeerMug = null;
+
+	public static IModelCustom bottleWineModel() {
+		if(bottleWine == null) {
+			bottleWine = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/wine_classic.obj")).asVBO();
+		}
+		return bottleWine;
+	}
+
+	public static IModelCustom bottleWhiskyModel() {
+		if(bottleWhisky == null) {
+			bottleWhisky = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/whisky_square.obj")).asVBO();
+		}
+		return bottleWhisky;
+	}
+
+	public static IModelCustom bottleBaijiuModel() {
+		if(bottleBaijiu == null) {
+			bottleBaijiu = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/baijiu_porcelain.obj")).asVBO();
+		}
+		return bottleBaijiu;
+	}
+
+	public static IModelCustom bottleClayModel() {
+		if(bottleClay == null) {
+			bottleClay = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/clay_jar.obj")).asVBO();
+		}
+		return bottleClay;
+	}
+
+	public static IModelCustom bottleBeerModel() {
+		if(bottleBeer == null) {
+			bottleBeer = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/beer_crown.obj")).asVBO();
+		}
+		return bottleBeer;
+	}
+
+	public static IModelCustom bottleNuclearModel() {
+		if(bottleNuclear == null) {
+			bottleNuclear = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/nuclear_containment.obj")).asVBO();
+		}
+		return bottleNuclear;
+	}
+
+	public static IModelCustom bottleBlindModel() {
+		if(bottleBlind == null) {
+			bottleBlind = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/blind_wrap.obj")).asVBO();
+		}
+		return bottleBlind;
+	}
+
+	public static IModelCustom bottleWuliangyeModel() {
+		if(bottleWuliangye == null) {
+			bottleWuliangye = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/wuliangye_lotus.obj")).asVBO();
+		}
+		return bottleWuliangye;
+	}
+
+	public static IModelCustom bottleFenjiuModel() {
+		if(bottleFenjiu == null) {
+			bottleFenjiu = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/fenjiu_vase.obj")).asVBO();
+		}
+		return bottleFenjiu;
+	}
+
+	public static IModelCustom bottleSakeModel() {
+		if(bottleSake == null) {
+			bottleSake = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/sake_tokkuri.obj")).asVBO();
+		}
+		return bottleSake;
+	}
+
+	public static IModelCustom bottleTequilaModel() {
+		if(bottleTequila == null) {
+			bottleTequila = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/tequila_agave.obj")).asVBO();
+		}
+		return bottleTequila;
+	}
+
+	public static IModelCustom bottleAbsintheModel() {
+		if(bottleAbsinthe == null) {
+			bottleAbsinthe = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/absinthe_apothecary.obj")).asVBO();
+		}
+		return bottleAbsinthe;
+	}
+
+	public static IModelCustom bottleChampagneModel() {
+		if(bottleChampagne == null) {
+			bottleChampagne = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/champagne_flute.obj")).asVBO();
+		}
+		return bottleChampagne;
+	}
+
+	public static IModelCustom bottleBigSmokeModel() {
+		if(bottleBigSmoke == null) {
+			bottleBigSmoke = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/big_smoke_mega.obj")).asVBO();
+		}
+		return bottleBigSmoke;
+	}
+
+	public static IModelCustom bottleYuzusoftModel() {
+		if(bottleYuzusoft == null) {
+			bottleYuzusoft = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/yuzusoft_rect.obj")).asVBO();
+		}
+		return bottleYuzusoft;
+	}
+
+	public static IModelCustom bottleReagentModel() {
+		if(bottleReagent == null) {
+			bottleReagent = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/reagent_bottle.obj")).asVBO();
+		}
+		return bottleReagent;
+	}
+
+	public static IModelCustom bottleBeerMugModel() {
+		if(bottleBeerMug == null) {
+			bottleBeerMug = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/zhapi_purple.obj")).asVBO();
+		}
+		return bottleBeerMug;
+	}
 }
