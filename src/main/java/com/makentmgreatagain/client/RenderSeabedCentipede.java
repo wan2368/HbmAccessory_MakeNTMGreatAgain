@@ -90,9 +90,10 @@ public class RenderSeabedCentipede extends Render {
 		if(!cent.isInvisible()) {
 			float savedLightX = OpenGlHelper.lastBrightnessX;
 			float savedLightY = OpenGlHelper.lastBrightnessY;
-			GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_POLYGON_BIT);
+			GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_POLYGON_BIT | GL11.GL_FOG_BIT);
 			try {
 				this.bindTexture(TEX_GLOW);
+				GL11.glFog(GL11.GL_FOG_COLOR, RenderEuropaFlier.BLACK_FOG_COLOR);
 				GL11.glEnable(GL11.GL_BLEND);
 				GL11.glDisable(GL11.GL_ALPHA_TEST);
 				GL11.glBlendFunc(GL11.GL_ONE, GL11.GL_ONE);

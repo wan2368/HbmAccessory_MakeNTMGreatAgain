@@ -41,7 +41,7 @@ public class BlockHydrothermalVent extends BlockContainer {
 	private IIcon topIcon;
 	@SideOnly(Side.CLIENT)
 	private IIcon sideIcon;
-	@SideOnly(Side.CLIENT)
+	// 切勿标注 @SideOnly(Side.CLIENT)：字段内联初始化会编入构造函数，专用服务端裁剪字段后会抛 NoSuchFieldError
 	private int renderPart = PART_THROAT;
 
 	public BlockHydrothermalVent() {

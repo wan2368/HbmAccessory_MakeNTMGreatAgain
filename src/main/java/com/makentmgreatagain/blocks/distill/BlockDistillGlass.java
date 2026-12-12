@@ -55,6 +55,7 @@ public class BlockDistillGlass extends Block implements ITooltipProvider {
 	}
 
 	@Override
+	@cpw.mods.fml.relauncher.SideOnly(cpw.mods.fml.relauncher.Side.CLIENT)
 	@SuppressWarnings({ "rawtypes", "unchecked" })
 	public void addInformation(ItemStack stack, EntityPlayer player, List list, boolean ext) {
 		list.add(EnumChatFormatting.AQUA + StatCollector.translateToLocal("mnga.distill.glass.desc1"));

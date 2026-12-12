@@ -9,7 +9,6 @@ import com.makentmgreatagain.MakeNTMGreatAgain;
 import com.makentmgreatagain.init.ModBlocks;
 import com.makentmgreatagain.tileentity.TileEntityElectricFencePost;
 
-import cpw.mods.fml.client.registry.RenderingRegistry;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import net.minecraft.block.Block;
@@ -40,7 +39,8 @@ import net.minecraft.world.chunk.Chunk;
  */
 public class BlockElectricFence extends BlockFence implements ITooltipProvider {
 
-	public static int renderID = RenderingRegistry.getNextAvailableRenderId();
+	/** 由 ClientProxy 注册时分配，避免专用服务端静态加载 RenderingRegistry。 */
+	public static int renderID = -1;
 
 	public static final float SHOCK_DAMAGE = 8.0F;
 

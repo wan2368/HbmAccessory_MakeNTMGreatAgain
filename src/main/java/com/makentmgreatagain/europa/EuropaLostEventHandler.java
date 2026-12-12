@@ -94,6 +94,7 @@ public class EuropaLostEventHandler {
 	private static final List<PendingEnvAction> PENDING_ENV = new ArrayList<PendingEnvAction>();
 	private static final String TAG_INITIAL_SPAWNED = "mnga_europa_initial_spawned";
 	public static final DamageSource DMG_ACID_MIST = new DamageSource("mnga.acid_mist").setDamageBypassesArmor();
+	public static final DamageSource DMG_ACID_RAIN = new DamageSource("mnga.acid_rain").setDamageBypassesArmor();
 
 	private static final class PendingEnvAction {
 		final int dimId;
@@ -288,6 +289,20 @@ public class EuropaLostEventHandler {
 			return;
 		}
 
+		// ---- 情况 B2：暴露在欧罗巴绿色酸雨下 —— 除非穿戴全套 4 件护甲或身处火山高温无雨区，否则每秒受到强酸灼伤 ----
+		if(player.worldObj.isRaining() && (player.ticksExisted % 20) == 0) {
+			int headY = MathHelper.floor_double(player.boundingBox.maxY);
+			if(player.worldObj.getPrecipitationHeight(px, pz) <= headY + 1
+					&& !ChunkProviderEuropaLost.isInVolcanoHeatZone(player.worldObj, player.posX, player.posZ)
+					&& !ItemAcidProofMod.hasFullArmorSet(player)) {
+				boolean stormActive = EuropaStormManager.isStormActive(player.worldObj);
+				float rainDmg = stormActive ? 2.0F : 1.5F;
+				player.attackEntityFrom(DMG_ACID_RAIN, rainDmg);
+				player.worldObj.playSoundAtEntity(player, "random.fizz",
+						0.45F, 1.15F + player.worldObj.rand.nextFloat() * 0.30F);
+			}
+		}
+
 		// ---- 情况 C：暴露于欧罗巴有毒大气 ----
 		// 1) 佩戴有氧 PLSS -> 无需防毒面具，但暴露在大气中会持续消耗氧气 (1 mB / 10t)
 		if(hasActivePlssAndConsume(player, 1, deductTick)) {
@@ -431,6 +446,9 @@ public class EuropaLostEventHandler {
 		if(EuropaLostMode.isEuropaWorld(world)) {
 			guardNonEnvironmentPumps(world);
 			EuropaStormManager.tickWorld(world);
+			if((world.getTotalWorldTime() % 10L) == 0L) {
+				EuropaCleanRoomManager.tickResidualZones(world);
+			}
 		}
 		if((world.getTotalWorldTime() % 20L) != 0L) return;
 		enforceNormalDifficulty(world);
@@ -438,7 +456,6 @@ public class EuropaLostEventHandler {
 			com.makentmgreatagain.europa.entity.EuropaGullRecallData.tickWorldRecalls(world);
 		}
 		if(EuropaLostMode.isEuropaWorld(world)) {
-			EuropaCleanRoomManager.tickResidualZones(world);
 			processPendingOutdoorEnv(world);
 			sweepExposedPlantsNearPlayers(world);
 		}
@@ -667,12 +684,59 @@ public class EuropaLostEventHandler {
 		event.setResult(Event.Result.DENY);
 	}
 
-	/** 在被酸腐核海水侵蚀过的动力护甲/无耐久护甲上显示当前强酸腐蚀度提示。 */
+	/** 在受强酸侵蚀护甲、以及通用耐酸覆层（橡胶/Desh/Gh336/航天版 CMB）与已安装胸甲上显示耐酸余量/腐蚀度提示。 */
 	@SubscribeEvent
 	@cpw.mods.fml.relauncher.SideOnly(cpw.mods.fml.relauncher.Side.CLIENT)
 	public void onArmorCorrosionTooltip(ItemTooltipEvent event) {
 		if(event == null || event.itemStack == null || event.toolTip == null) return;
-		NBTTagCompound tag = event.itemStack.stackTagCompound;
+		ItemStack stack = event.itemStack;
+
+		// 1) HBM 通用耐酸覆层（橡胶/Desh/Gh336/航天版 CMB）本体提示
+		if(!(stack.getItem() instanceof ItemAcidProofMod) && ItemAcidProofMod.isSupportedAcidCladding(stack)) {
+			int max = ItemAcidProofMod.getMaxImmersionSeconds(stack);
+			if(max == ItemAcidProofMod.DURATION_INFINITE) {
+				event.toolTip.add(EnumChatFormatting.AQUA + net.minecraft.util.StatCollector.translateToLocal(
+						"item.acid_proof_coating.time_infinite"));
+			} else if(max > 0) {
+				int rem = ItemAcidProofMod.getRemainingSeconds(stack);
+				EnumChatFormatting col = ItemAcidProofMod.getDurationColor(rem, max);
+				event.toolTip.add(col + net.minecraft.util.StatCollector.translateToLocalFormatted(
+						"item.acid_proof_coating.time",
+						ItemAcidProofMod.formatDuration(rem),
+						ItemAcidProofMod.formatDuration(max)));
+			}
+			event.toolTip.add(EnumChatFormatting.GRAY + net.minecraft.util.StatCollector.translateToLocal(
+					"item.acid_proof_coating.desc1"));
+		}
+
+		// 2) 已安装于胸甲的 HBM 通用耐酸覆层余量提示
+		if(stack.getItem() instanceof net.minecraft.item.ItemArmor
+				&& ((net.minecraft.item.ItemArmor) stack.getItem()).armorType == 1) {
+			try {
+				ItemStack cladding = com.hbm.handler.ArmorModHandler.pryMod(stack, com.hbm.handler.ArmorModHandler.cladding);
+				ItemStack kevlar = com.hbm.handler.ArmorModHandler.pryMod(stack, com.hbm.handler.ArmorModHandler.kevlar);
+				ItemStack active = ItemAcidProofMod.isInfiniteCladding(cladding) ? cladding
+						: (ItemAcidProofMod.isInfiniteCladding(kevlar) ? kevlar
+						: (ItemAcidProofMod.isSupportedAcidCladding(cladding) ? cladding : null));
+				if(active != null && !(active.getItem() instanceof ItemAcidProofMod)) {
+					int max = ItemAcidProofMod.getMaxImmersionSeconds(active);
+					if(max == ItemAcidProofMod.DURATION_INFINITE) {
+						event.toolTip.add(EnumChatFormatting.AQUA + "  " + net.minecraft.util.StatCollector.translateToLocal(
+								"item.acid_proof_coating.time_infinite"));
+					} else if(max > 0) {
+						int rem = ItemAcidProofMod.getRemainingSeconds(active);
+						EnumChatFormatting col = ItemAcidProofMod.getDurationColor(rem, max);
+						event.toolTip.add(col + "  " + net.minecraft.util.StatCollector.translateToLocalFormatted(
+								"item.acid_proof_coating.time",
+								ItemAcidProofMod.formatDuration(rem),
+								ItemAcidProofMod.formatDuration(max)));
+					}
+				}
+			} catch(Throwable ignored) {}
+		}
+
+		// 3) 动力护甲/无耐久护甲的强酸腐蚀度提示
+		NBTTagCompound tag = stack.stackTagCompound;
 		if(tag == null || !tag.hasKey(BlockAcidNuclearSeawater.TAG_ARMOR_ACID_CORR)) return;
 		int corr = tag.getInteger(BlockAcidNuclearSeawater.TAG_ARMOR_ACID_CORR);
 		if(corr > 0) {
@@ -1105,6 +1169,16 @@ public class EuropaLostEventHandler {
 					world.setBlockToAir(x, y, z);
 				} finally {
 					clearing = false;
+				}
+			} else if(!world.isRemote && b == Blocks.snow_layer) {
+				// 欧罗巴无水酸雨严禁在高海拔或火山表面降下白雪：立即清除天气/火山热区积雪
+				if(world.isRaining() || ChunkProviderEuropaLost.isInVolcanoHeatZone(world, x, z)) {
+					clearing = true;
+					try {
+						world.setBlockToAir(x, y, z);
+					} finally {
+						clearing = false;
+					}
 				}
 			} else if(!world.isRemote && (b == Blocks.water || b == Blocks.flowing_water)) {
 				// 室外倒出淡水：3.5 秒后受 -25°C 极寒冻结为冰块

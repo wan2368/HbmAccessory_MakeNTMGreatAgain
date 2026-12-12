@@ -58,7 +58,7 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase
 	private int sealCheckTimer = 0;
 	private int fluidTickCounter = 0;
 	private int pipeAdaptTimer = 0;
-	private Set<Long> lastRoomCells = null;
+	private EuropaCleanRoomManager.CleanCellVolume lastRoomCells = null;
 	private AudioWrapper audio;
 
 	protected ModulePortManFluidAdaptive moduleFluidPorts;
@@ -94,10 +94,10 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase
 			this.moduleFluidPorts.update(ports);
 			this.modulePowerPorts.update(ports);
 
-			// 定期重测气密状态（首次放置/加载首 tick 立刻测，此后每 10 tick = 0.5 秒复检一次，快速响应气闸开关门）
+			// 定期重测气密状态（中小舱室每 10 tick 响应气闸开关门；超大型 48×48×48 厂房自动放缓至 20~40 tick 保性能）
 			if(sealCheckTimer <= 0) {
-				sealCheckTimer = 10;
 				recheckSeal();
+				sealCheckTimer = (sealedVolume > 16384) ? 40 : (sealedVolume > 4096 ? 20 : 10);
 			} else {
 				sealCheckTimer--;
 			}
@@ -220,7 +220,7 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase
 		this.leakZ = res.leakZ;
 
 		if(res.sealed) {
-			Set<Long> prevCells = this.lastRoomCells;
+			EuropaCleanRoomManager.CleanCellVolume prevCells = this.lastRoomCells;
 			this.lastRoomCells = res.cells;
 			// 若该密封房间原本已由无洗涤机残留洁净室保压，则直接继承其洁净度并接管，避免重放/挪动洗涤机时空气被重置
 			float inheritedHaze = EuropaCleanRoomManager.absorbResidualZonesInCells(worldObj, res.cells);

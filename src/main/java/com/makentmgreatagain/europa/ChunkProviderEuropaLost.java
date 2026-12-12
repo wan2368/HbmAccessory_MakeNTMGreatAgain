@@ -120,6 +120,75 @@ public class ChunkProviderEuropaLost implements IChunkProvider {
 		return nx0 + (nx1 - nx0) * v;
 	}
 
+	/** 火山地热无雨/无雪热区半径（覆盖整座火山口、玄武岩坡体及炽热外缘）。 */
+	public static final double VOLCANO_DRY_INNER_RADIUS = 68.0D;
+	public static final double VOLCANO_DRY_OUTER_RADIUS = 86.0D;
+
+	/** 静态哈希：供任意位置零开销判定该坐标是否处于某座自然火山的高温无雨/无雪热区内。 */
+	private static double staticHash01(long worldSeed, int x, int z, long salt) {
+		long h = (x * 341873128712L) ^ (z * 132897987541L) ^ worldSeed ^ salt;
+		h = (h ^ (h >>> 30)) * 0xBF58476D1CE4E5B9L;
+		h = (h ^ (h >>> 27)) * 0x94D049BB133111EBL;
+		h = h ^ (h >>> 31);
+		return ((h >>> 11) & 0x1FFFFFL) / (double) 0x1FFFFFL;
+	}
+
+	/**
+	 * 返回坐标 (wx, wz) 处的酸雨透射系数：{@code 0.0F} = 火山高温无雨区（完全不下雨/不积雪），
+	 * {@code 0..1} = 火山热区边缘蒸发过渡带，{@code 1.0F} = 常规酸雨区。
+	 * 双端通用：同时检查已加载的 {@link TileEntityVolcanoHeart}（兼容多人客户端）与服务端种子确定性坐标。
+	 */
+	public static float getVolcanoRainFactor(World world, double wx, double wz) {
+		if(world == null) return 1.0F;
+		double minDistSq = Double.MAX_VALUE;
+		double outerSq = VOLCANO_DRY_OUTER_RADIUS * VOLCANO_DRY_OUTER_RADIUS;
+
+		if(world.loadedTileEntityList != null && !world.loadedTileEntityList.isEmpty()) {
+			int n = world.loadedTileEntityList.size();
+			for(int i = 0; i < n; i++) {
+				Object o = world.loadedTileEntityList.get(i);
+				if(o instanceof TileEntityVolcanoHeart) {
+					TileEntityVolcanoHeart heart = (TileEntityVolcanoHeart) o;
+					double dx = wx - (heart.xCoord + 0.5D);
+					double dz = wz - (heart.zCoord + 0.5D);
+					double d2 = dx * dx + dz * dz;
+					if(d2 < minDistSq) minDistSq = d2;
+				}
+			}
+		}
+
+		if(!world.isRemote && minDistSq > outerSq) {
+			long s = world.getSeed();
+			int gx0 = (int) Math.floor(wx / FEATURE_CELL_SIZE);
+			int gz0 = (int) Math.floor(wz / FEATURE_CELL_SIZE);
+			for(int dx = -1; dx <= 1; dx++) {
+				for(int dz = -1; dz <= 1; dz++) {
+					int gx = gx0 + dx;
+					int gz = gz0 + dz;
+					if(staticHash01(s, gx, gz, 0x2F41BL) >= 0.90D) continue;
+					double typeRoll = staticHash01(s, gx, gz, 0x8C3D1L);
+					if(typeRoll < 0.28D || typeRoll >= 0.405D) continue;
+					double fx = (gx + 0.22D + staticHash01(s, gx, gz, 0x3A17DL) * 0.56D) * FEATURE_CELL_SIZE;
+					double fz = (gz + 0.22D + staticHash01(s, gx, gz, 0x5E9B3L) * 0.56D) * FEATURE_CELL_SIZE;
+					if(fx * fx + fz * fz < 108.0D * 108.0D) continue;
+					double d2 = (wx - fx) * (wx - fx) + (wz - fz) * (wz - fz);
+					if(d2 < minDistSq) minDistSq = d2;
+				}
+			}
+		}
+
+		if(minDistSq >= outerSq) return 1.0F;
+		double innerSq = VOLCANO_DRY_INNER_RADIUS * VOLCANO_DRY_INNER_RADIUS;
+		if(minDistSq <= innerSq) return 0.0F;
+		double d = Math.sqrt(minDistSq);
+		return (float) ((d - VOLCANO_DRY_INNER_RADIUS) / (VOLCANO_DRY_OUTER_RADIUS - VOLCANO_DRY_INNER_RADIUS));
+	}
+
+	/** 判断坐标是否处于火山高温无雨/无雪区域内（<= 78 格）。 */
+	public static boolean isInVolcanoHeatZone(World world, double wx, double wz) {
+		return getVolcanoRainFactor(world, wx, wz) < 0.55F;
+	}
+
 	private double hash01(int x, int z, long salt) {
 		long h = (x * 341873128712L) ^ (z * 132897987541L) ^ seed ^ salt;
 		h = (h ^ (h >>> 30)) * 0xBF58476D1CE4E5B9L;

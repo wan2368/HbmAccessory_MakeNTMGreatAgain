@@ -95,6 +95,23 @@ public final class VolcanoEruptionFX {
 		CHUNK_LIST.clear();
 	}
 
+	/** 检查视角 220 格范围内是否存在正在进行的火山蓄压或大喷发，用于在雾效中确保炽焰喷柱穿透雾霾可见。 */
+	public static boolean hasActiveEruptionNear(net.minecraft.entity.EntityLivingBase view) {
+		if(view == null || (PRE_LIST.isEmpty() && PLUME_LIST.isEmpty())) return false;
+		double maxSq = 220.0D * 220.0D;
+		for(int i = 0; i < PLUME_LIST.size(); i++) {
+			ActivePlume p = PLUME_LIST.get(i);
+			double dx = p.cx - view.posX, dy = p.cy - view.posY, dz = p.cz - view.posZ;
+			if(dx * dx + dy * dy + dz * dz <= maxSq) return true;
+		}
+		for(int i = 0; i < PRE_LIST.size(); i++) {
+			ActivePre p = PRE_LIST.get(i);
+			double dx = p.cx - view.posX, dy = p.cy - view.posY, dz = p.cz - view.posZ;
+			if(dx * dx + dy * dy + dz * dz <= maxSq) return true;
+		}
+		return false;
+	}
+
 	// =========================================================================
 	// 热液喷口客户端平滑体积粒子（替代原版 cloud / reddust 解决渲染瑕疵，高度 4~11 格）
 	// =========================================================================

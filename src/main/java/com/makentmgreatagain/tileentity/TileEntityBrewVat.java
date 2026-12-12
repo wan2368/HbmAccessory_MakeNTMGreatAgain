@@ -174,6 +174,22 @@ public class TileEntityBrewVat extends TileEntity {
 			absorbThrownItems();
 		}
 
+		// 2B. 欧罗巴酸雨期间：敞口且露天无顶棚遮挡的各类酒桶自动承接绿色酸雨（火山高温无雨区除外，每秒 +20 mB，上限 8000 mB）
+		if(!sealed && internalTick % 20 == 0 && fillMb < MAX_CAPACITY
+				&& worldObj.isRaining()
+				&& com.makentmgreatagain.europa.EuropaLostMode.isEuropaWorld(worldObj)
+				&& !com.makentmgreatagain.europa.ChunkProviderEuropaLost.isInVolcanoHeatZone(worldObj, xCoord + 0.5D, zCoord + 0.5D)
+				&& worldObj.getPrecipitationHeight(xCoord, zCoord) <= yCoord + 1) {
+			FluidType acidRain = com.makentmgreatagain.init.ModFluids.ACID_RAIN.type;
+			if(acidRain != null && acidRain != Fluids.NONE
+					&& (state == STATE_EMPTY || (state == STATE_FLUID && isSinglePureFluid() && mashFluid == acidRain))) {
+				int add = Math.min(20, MAX_CAPACITY - fillMb);
+				if(add > 0) {
+					pourHbmFluid(acidRain, add, "");
+				}
+			}
+		}
+
 		// 3. 严格内置计时器推进自然发酵（盖盖后自动推进；只要桶内有任意流体，无需投入物品即可直接发酵）
 		if((state == STATE_FERMENTING || state == STATE_FLUID) && fillMb > 0) {
 			if(sealed) {

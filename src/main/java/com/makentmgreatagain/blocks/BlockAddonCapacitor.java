@@ -5,7 +5,6 @@ import java.util.List;
 import com.hbm.blocks.ITooltipProvider;
 import com.hbm.util.BobMathUtil;
 
-import cpw.mods.fml.client.registry.RenderingRegistry;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import net.minecraft.block.Block;
@@ -45,8 +44,8 @@ public class BlockAddonCapacitor extends Block implements ITooltipProvider, IBat
     /** 本方块代表的电容规格（数值唯一来源）。 */
     public final BatteryCellSpec spec;
 
-    /** 附属自己的渲染 ID，与原版 {@code MachineCapacitor.renderID} 完全分开。 */
-    public static final int renderID = RenderingRegistry.getNextAvailableRenderId();
+    /** 附属自己的渲染 ID（由 ClientProxy 注册时分配，避免专用服务端静态加载 RenderingRegistry）。 */
+    public static int renderID = -1;
 
     @SideOnly(Side.CLIENT) public IIcon iconTop;
     @SideOnly(Side.CLIENT) public IIcon iconSide;

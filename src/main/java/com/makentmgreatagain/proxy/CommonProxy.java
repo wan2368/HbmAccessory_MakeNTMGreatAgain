@@ -376,6 +376,10 @@ public class CommonProxy {
 	public void syncEuropaStormClient(int state, float windAngle, float intensity, float pressureKpa, int remainingTicks) {
 	}
 
+	/** 欧罗巴大气雾霾浓度同步至客户端：仅客户端生效，专用服务端空实现。 */
+	public void setEuropaTargetHaze(float hazeLevel) {
+	}
+
 	/** 判断给定实体是否为当前客户端本地玩家（专用服务端恒为 false）。 */
 	public boolean isLocalPlayer(net.minecraft.entity.Entity entity) {
 		return false;

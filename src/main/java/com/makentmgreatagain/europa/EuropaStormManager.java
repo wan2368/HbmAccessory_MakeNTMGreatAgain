@@ -60,6 +60,8 @@ public final class EuropaStormManager {
 	private static final String DATA_NAME = "mnga_europa_storm";
 	/** 机器暴露于迎风面时，每损失 1 格碰撞体积的间隔：1 秒 = 20 ticks */
 	private static final int EROSION_INTERVAL_TICKS = 20;
+	/** 酸雨期间露天机器受酸蚀损失 1 格碰撞体积的间隔：2 秒 = 40 ticks（风暴的一半效率） */
+	private static final int RAIN_EROSION_INTERVAL_TICKS = EROSION_INTERVAL_TICKS * 2;
 	/** 迎风防风墙最大有效遮挡距离（格） */
 	private static final int WINDBREAK_RANGE = 24;
 
@@ -71,6 +73,8 @@ public final class EuropaStormManager {
 		final int volumeBlocks;
 		long lastShieldCheckTick = -1000L;
 		boolean shielded = false;
+		long lastRainCheckTick = -1000L;
+		boolean rainShielded = false;
 
 		MachineCacheEntry(Block block, int meta, int[] box) {
 			this.block = block;
@@ -164,13 +168,36 @@ public final class EuropaStormManager {
 			long day = getPlanetaryDayTicks(world);
 			data.state = STATE_CALM;
 			data.stateElapsed = 0L;
-			data.stateDuration = Math.round(day * (3.5D + world.rand.nextDouble() * 2.0D));
+			data.stateDuration = computeCalmDuration(world, day);
 			data.windAngle = world.rand.nextFloat() * (float) (Math.PI * 2.0D);
 			data.forecastErrorFactor = rollForecastError(world);
 			world.perWorldStorage.setData(DATA_NAME, data);
 			data.markDirty();
 		}
 		return data;
+	}
+
+	private static long computeCalmDuration(World world, long day) {
+		if(EuropaSpaceCompat.isEelooModeActive()) {
+			// 航天版：风暴间隔为行星日的一半（平静期 0.35 + 预警期 0.15 = 0.50 行星日）
+			return Math.max(1_200L, Math.round(day * 0.35D));
+		}
+		return Math.round(day * (3.5D + world.rand.nextDouble() * 2.0D));
+	}
+
+	private static long computeWarningDuration(long day) {
+		if(EuropaSpaceCompat.isEelooModeActive()) {
+			return Math.max(600L, Math.round(day * 0.15D));
+		}
+		return day; // 原版 HBM：严格提前 1 个游戏日（24,000 ticks）
+	}
+
+	private static long computeStormDuration(World world, boolean fixedForCommand) {
+		if(EuropaSpaceCompat.isEelooModeActive()) {
+			// 航天版：风暴持续时间增加一半（×1.5 倍：4.5 ~ 6.75 分钟）
+			return fixedForCommand ? 6_300L : (5_400L + world.rand.nextInt(2_701));
+		}
+		return fixedForCommand ? 4_200L : (3_600L + world.rand.nextInt(1_801));
 	}
 
 	/**
@@ -194,7 +221,7 @@ public final class EuropaStormManager {
 					Object res = mGetRotationalPeriod.invoke(null, world);
 					if(res instanceof Number) {
 						long ticks = Math.round(((Number) res).doubleValue());
-						if(ticks >= 6_000L && ticks <= 240_000L) {
+						if(ticks >= 6_000L && ticks <= 1_200_000L) {
 							return ticks;
 						}
 					}
@@ -265,6 +292,13 @@ public final class EuropaStormManager {
 		return 76.0F - inten * 7.5F + (1.0F - inten) * 20.0F + ripple;
 	}
 
+	/** 判断该欧罗巴世界当前是否正处于强风风暴爆发期。 */
+	public static boolean isStormActive(World world) {
+		if(world == null || world.isRemote || !EuropaLostMode.isEuropaWorld(world)) return false;
+		StormData data = getData(world);
+		return data != null && data.state == STATE_STORM && computeIntensity(data) > 0.15F;
+	}
+
 	/** 服务端每 tick 驱动欧罗巴风暴状态机、实体风压推力、机器迎风风蚀与客户端状态同步。 */
 	public static void tickWorld(World world) {
 		if(world == null || world.isRemote || !EuropaLostMode.isEuropaWorld(world)) return;
@@ -275,8 +309,24 @@ public final class EuropaStormManager {
 			long day = getPlanetaryDayTicks(world);
 			data.state = STATE_CALM;
 			data.stateElapsed = 0L;
-			data.stateDuration = Math.round(day * 4.0D);
+			data.stateDuration = computeCalmDuration(world, day);
 			data.markDirty();
+		} else if(EuropaSpaceCompat.isEelooModeActive()) {
+			// 兼容旧航天版存档：若旧平静/预警时长仍为数个行星日，自动收缩至新的半个行星日间隔
+			long day = getPlanetaryDayTicks(world);
+			if(data.state == STATE_CALM) {
+				long cap = Math.max(1_200L, Math.round(day * 0.35D));
+				if(data.stateDuration > cap) {
+					data.stateDuration = cap;
+					data.markDirty();
+				}
+			} else if(data.state == STATE_WARNING) {
+				long cap = Math.max(600L, Math.round(day * 0.15D));
+				if(data.stateDuration > cap) {
+					data.stateDuration = cap;
+					data.markDirty();
+				}
+			}
 		}
 
 		data.stateElapsed++;
@@ -289,7 +339,7 @@ public final class EuropaStormManager {
 			data.markDirty();
 		}
 
-		// 风暴爆发期间：1) 顺风气动力推力；2) 每 5 秒 (100 ticks) 结算无遮挡机器体积风蚀
+		// 风暴爆发期间：1) 顺风气动力推力；2) 每 1 秒 (20 ticks) 结算无遮挡机器体积风蚀
 		if(data.state == STATE_STORM) {
 			float intensity = computeIntensity(data);
 			if(intensity > 0.15F) {
@@ -298,6 +348,11 @@ public final class EuropaStormManager {
 			if((world.getTotalWorldTime() % EROSION_INTERVAL_TICKS) == 0L && intensity > 0.25F) {
 				tickExposedMachineErosion(world, data);
 			}
+		}
+
+		// 绿色酸雨期间：每 2 秒 (40 ticks) 结算露天无顶棚遮挡机器的酸雨腐蚀（效率为风暴的一半）
+		if(world.isRaining() && (world.getTotalWorldTime() % RAIN_EROSION_INTERVAL_TICKS) == 0L) {
+			tickRainExposedMachineErosion(world, data);
 		}
 
 		// 每 20 tick (1 秒) 同步风暴/气压/风向状态至欧罗巴维度内所有在线玩家
@@ -311,19 +366,27 @@ public final class EuropaStormManager {
 		if(data.state == STATE_CALM) {
 			data.state = STATE_WARNING;
 			data.stateElapsed = 0L;
-			data.stateDuration = day; // 严格提前 1 个星球日（原版 24,000 ticks / 航天版 Eeloo 自转周期）
+			data.stateDuration = computeWarningDuration(day);
 			data.windAngle = pickNextWindAngle(world, data.windAngle);
 			data.forecastErrorFactor = rollForecastError(world);
 			MACHINE_CACHE.clear();
 		} else if(data.state == STATE_WARNING) {
 			data.state = STATE_STORM;
 			data.stateElapsed = 0L;
-			data.stateDuration = 3_600L + world.rand.nextInt(1_801); // 3 ~ 4.5 分钟强风酸雾暴
+			data.stateDuration = computeStormDuration(world, false);
 			MACHINE_CACHE.clear();
+			// 风暴爆发时有 50% 概率裹挟绿色酸雨形成「强风酸雨暴」（仅在原版主世界欧罗巴直接触发天气，不干扰航天版 Kerbin）
+			if(world.getWorldInfo() != null && !EuropaSpaceCompat.isEelooModeActive()
+					&& !world.isRaining() && world.rand.nextFloat() < 0.50F) {
+				int rainDur = (int) Math.min(Integer.MAX_VALUE, Math.max(1200L, data.stateDuration + 600L));
+				world.getWorldInfo().setRaining(true);
+				world.getWorldInfo().setRainTime(rainDur);
+				world.getWorldInfo().setThundering(false);
+			}
 		} else {
 			data.state = STATE_CALM;
 			data.stateElapsed = 0L;
-			data.stateDuration = Math.round(day * (3.5D + world.rand.nextDouble() * 2.0D));
+			data.stateDuration = computeCalmDuration(world, day);
 			data.forecastErrorFactor = rollForecastError(world);
 			MACHINE_CACHE.clear();
 		}
@@ -344,11 +407,11 @@ public final class EuropaStormManager {
 		data.forecastErrorFactor = rollForecastError(world);
 		MACHINE_CACHE.clear();
 		if(targetState == STATE_WARNING) {
-			data.stateDuration = day;
+			data.stateDuration = computeWarningDuration(day);
 		} else if(targetState == STATE_STORM) {
-			data.stateDuration = 4_200L;
+			data.stateDuration = computeStormDuration(world, true);
 		} else {
-			data.stateDuration = Math.round(day * 4.0D);
+			data.stateDuration = computeCalmDuration(world, day);
 		}
 		data.markDirty();
 		syncToWorldPlayers(world, data);
@@ -539,6 +602,90 @@ public final class EuropaStormManager {
 		if(dirty) {
 			data.markDirty();
 		}
+	}
+
+	/**
+	 * 绿色酸雨露天机器腐蚀（效率为强风酸雾暴的一半：每 2 秒累计损失 1 格碰撞体积）。
+	 * <ul>
+	 *   <li>只要机器正上方有任意挡雨方块（石顶、金属顶、玻璃顶、台阶等）或处于正压洁净室内，即完全免疫酸雨腐蚀；</li>
+	 *   <li>共享 {@link StormData#machineDamage} 与 {@link #MACHINE_CACHE}，损毁至满体积后同样无残留解体。</li>
+	 * </ul>
+	 */
+	private static void tickRainExposedMachineErosion(World world, StormData data) {
+		if(world.loadedTileEntityList == null || world.loadedTileEntityList.isEmpty()) return;
+		long now = world.getTotalWorldTime();
+		int dim = world.provider != null ? world.provider.dimensionId : 0;
+
+		List<TileEntity> snapshot = new ArrayList<TileEntity>(world.loadedTileEntityList);
+		boolean dirty = false;
+
+		for(int i = 0; i < snapshot.size(); i++) {
+			TileEntity te = snapshot.get(i);
+			if(te == null || te.isInvalid()) continue;
+			int cx = te.xCoord, cy = te.yCoord, cz = te.zCoord;
+			if(!world.blockExists(cx, cy, cz)) continue;
+			Block blk = world.getBlock(cx, cy, cz);
+			if(!isStormVulnerableMachine(world, te, blk, cx, cy, cz)) continue;
+
+			// 正压洁净室内或火山高温无雨区内完全免受酸雨腐蚀
+			if(EuropaCleanRoomManager.getAtmosphereHaze(world, cx, cy, cz) < 0.35F) continue;
+			if(ChunkProviderEuropaLost.isInVolcanoHeatZone(world, cx + 0.5D, cz + 0.5D)) continue;
+
+			String cacheKey = dim + ":" + cx + "," + cy + "," + cz;
+			int meta = world.getBlockMetadata(cx, cy, cz);
+			MachineCacheEntry entry = MACHINE_CACHE.get(cacheKey);
+			if(entry == null || entry.block != blk || entry.meta != meta) {
+				entry = new MachineCacheEntry(blk, meta, computeMachineCollisionFootprint(world, blk, cx, cy, cz));
+				MACHINE_CACHE.put(cacheKey, entry);
+			}
+
+			// 顶棚遮挡每 40 tick 复检一次（使用区块缓存的 getPrecipitationHeight，O(1) 开销）
+			if(now - entry.lastRainCheckTick >= 40L) {
+				entry.rainShielded = isMachineShieldedFromRain(world,
+						entry.minX, entry.maxX, entry.maxY, entry.minZ, entry.maxZ);
+				entry.lastRainCheckTick = now;
+			}
+			if(entry.rainShielded) continue;
+
+			String dmgKey = cx + "," + cy + "," + cz;
+			Integer prev = data.machineDamage.get(dmgKey);
+			int next = (prev == null ? 0 : prev.intValue()) + 1;
+			dirty = true;
+
+			if(next >= entry.volumeBlocks) {
+				data.machineDamage.remove(dmgKey);
+				MACHINE_CACHE.remove(cacheKey);
+				destroyMachineByWind(world, blk, cx, cy, cz,
+						entry.minX, entry.maxX, entry.minY, entry.maxY, entry.minZ, entry.maxZ);
+			} else {
+				data.machineDamage.put(dmgKey, Integer.valueOf(next));
+				if((next % 3) == 1) {
+					double midX = (entry.minX + entry.maxX) * 0.5D + 0.5D;
+					double midY = entry.maxY + 0.5D;
+					double midZ = (entry.minZ + entry.maxZ) * 0.5D + 0.5D;
+					world.playSoundEffect(midX, midY, midZ, "random.fizz", 0.36F, 0.85F + world.rand.nextFloat() * 0.25F);
+				}
+			}
+		}
+		if(dirty) {
+			data.markDirty();
+		}
+	}
+
+	/** 判定机器顶面是否被任意挡雨顶棚（含玻璃/台阶/实心方块）完全遮蔽。 */
+	private static boolean isMachineShieldedFromRain(World world, int minX, int maxX, int maxY, int minZ, int maxZ) {
+		int midX = (minX + maxX) >> 1;
+		int midZ = (minZ + maxZ) >> 1;
+		if(world.getPrecipitationHeight(midX, midZ) <= maxY + 1) {
+			return false;
+		}
+		if(maxX > minX || maxZ > minZ) {
+			if(world.getPrecipitationHeight(minX, minZ) <= maxY + 1) return false;
+			if(world.getPrecipitationHeight(maxX, minZ) <= maxY + 1) return false;
+			if(world.getPrecipitationHeight(minX, maxZ) <= maxY + 1) return false;
+			if(world.getPrecipitationHeight(maxX, maxZ) <= maxY + 1) return false;
+		}
+		return true;
 	}
 
 	/** 判定该 TileEntity 是否属于暴露室外会被强风吹毁的机器（多方块仅在核心格计一次，排除自然地标/电缆管道/纯家具）。 */

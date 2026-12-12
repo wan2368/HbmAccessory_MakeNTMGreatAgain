@@ -9,11 +9,11 @@ import net.minecraft.world.World;
 
 /**
  * 工作台无序修复「耐酸防腐覆层插件」：
- * 1 枚未满耐酸防腐覆层插件 + 1~6 张「耐酸鱼膜」→ 每张鱼膜恢复 10 分钟（600 秒）浸泡余量，上限 1 小时。
+ * 1 枚未满耐酸防腐覆层插件 + 1~3 张「耐酸鱼膜」→ 每张鱼膜恢复 5 分钟（300 秒）浸泡余量，上限 15 分钟。
  */
 public class RecipeRepairAcidCoating implements IRecipe {
 
-	public static final int SECONDS_PER_MEMBRANE = 600;
+	public static final int SECONDS_PER_MEMBRANE = 300;
 
 	@Override
 	public boolean matches(InventoryCrafting inv, World world) {

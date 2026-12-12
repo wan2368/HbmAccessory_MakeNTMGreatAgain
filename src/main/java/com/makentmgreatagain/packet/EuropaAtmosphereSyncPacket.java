@@ -1,6 +1,6 @@
 package com.makentmgreatagain.packet;
 
-import com.makentmgreatagain.europa.EuropaClientHandler;
+import com.makentmgreatagain.MakeNTMGreatAgain;
 
 import cpw.mods.fml.common.network.simpleimpl.IMessage;
 import cpw.mods.fml.common.network.simpleimpl.IMessageHandler;
@@ -33,8 +33,8 @@ public class EuropaAtmosphereSyncPacket implements IMessage {
 	public static class Handler implements IMessageHandler<EuropaAtmosphereSyncPacket, IMessage> {
 		@Override
 		public IMessage onMessage(EuropaAtmosphereSyncPacket message, MessageContext ctx) {
-			if(message != null) {
-				EuropaClientHandler.setServerTargetHaze(message.hazeLevel);
+			if(message != null && MakeNTMGreatAgain.proxy != null) {
+				MakeNTMGreatAgain.proxy.setEuropaTargetHaze(message.hazeLevel);
 			}
 			return null;
 		}

@@ -3,7 +3,6 @@ package com.makentmgreatagain.blocks;
 import com.makentmgreatagain.ModCreativeTabs;
 import com.makentmgreatagain.tileentity.TileEntityWirelessStation;
 
-import cpw.mods.fml.client.registry.RenderingRegistry;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import net.minecraft.block.BlockContainer;
@@ -45,8 +44,8 @@ public class BlockWirelessStation extends BlockContainer {
 		return String.format("%,d", value);
 	}
 
-	/** 附属自己的渲染 ID，与 HBM 的方块渲染器完全分开。 */
-	public static final int RENDER_ID = RenderingRegistry.getNextAvailableRenderId();
+	/** 附属自己的渲染 ID（由 ClientProxy 注册时分配，避免专用服务端静态加载 RenderingRegistry）。 */
+	public static int RENDER_ID = -1;
 
 	@SideOnly(Side.CLIENT) public static IIcon iconFront;
 	@SideOnly(Side.CLIENT) public static IIcon iconSide;

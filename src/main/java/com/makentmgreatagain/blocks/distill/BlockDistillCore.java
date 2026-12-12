@@ -77,6 +77,7 @@ public class BlockDistillCore extends Block implements ITooltipProvider {
 	}
 
 	@Override
+	@cpw.mods.fml.relauncher.SideOnly(cpw.mods.fml.relauncher.Side.CLIENT)
 	@SuppressWarnings({ "rawtypes", "unchecked" })
 	public void addInformation(ItemStack stack, EntityPlayer player, List list, boolean ext) {
 		String baseKey = "mnga.distill.core." + coreType.registryName;

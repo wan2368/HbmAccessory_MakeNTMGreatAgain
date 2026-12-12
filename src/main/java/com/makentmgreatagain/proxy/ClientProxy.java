@@ -240,10 +240,14 @@ public class ClientProxy extends CommonProxy {
                 new com.makentmgreatagain.client.RenderSeabedCentipede());
 
         // 弃用单方块电容：用附属自己的 OBJ 模型与五面贴图渲染，不依赖原版 RenderCapacitor
+        com.makentmgreatagain.blocks.BlockAddonCapacitor.renderID =
+                cpw.mods.fml.client.registry.RenderingRegistry.getNextAvailableRenderId();
         cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(
                 new com.makentmgreatagain.client.RenderAddonCapacitor());
 
         // 无线充电站：标准立方体 + 灯条自发光 overlay
+        com.makentmgreatagain.blocks.BlockWirelessStation.RENDER_ID =
+                cpw.mods.fml.client.registry.RenderingRegistry.getNextAvailableRenderId();
         cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(
                 new com.makentmgreatagain.client.RenderWirelessStation());
 
@@ -406,6 +410,10 @@ public class ClientProxy extends CommonProxy {
         // 附属侧无侵入接管 HBM CT.renderID：补齐 setRenderBoundsFromBlock，修复精馏塔与原版 PWR 顶面全黑（不改动 com.hbm 源码）
         cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(new com.makentmgreatagain.client.RenderAddonCTFixed());
         // 高压电铁丝网 & 端点供电柱
+        com.makentmgreatagain.blocks.BlockElectricFence.renderID =
+                cpw.mods.fml.client.registry.RenderingRegistry.getNextAvailableRenderId();
+        com.makentmgreatagain.blocks.BlockElectricFencePost.renderID =
+                cpw.mods.fml.client.registry.RenderingRegistry.getNextAvailableRenderId();
         cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(new com.makentmgreatagain.client.RenderElectricFence());
         cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(new com.makentmgreatagain.client.RenderElectricFencePost());
 
@@ -1090,6 +1098,11 @@ public class ClientProxy extends CommonProxy {
     @Override
     public void syncEuropaStormClient(int state, float windAngle, float intensity, float pressureKpa, int remainingTicks) {
         com.makentmgreatagain.europa.EuropaClientHandler.setStormState(state, windAngle, intensity, pressureKpa, remainingTicks);
+    }
+
+    @Override
+    public void setEuropaTargetHaze(float hazeLevel) {
+        com.makentmgreatagain.europa.EuropaClientHandler.setServerTargetHaze(hazeLevel);
     }
 
     @Override

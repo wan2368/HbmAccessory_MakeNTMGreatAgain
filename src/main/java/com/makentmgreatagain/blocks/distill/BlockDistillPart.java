@@ -29,6 +29,7 @@ public class BlockDistillPart extends Block implements ITooltipProvider {
 	}
 
 	@Override
+	@cpw.mods.fml.relauncher.SideOnly(cpw.mods.fml.relauncher.Side.CLIENT)
 	@SuppressWarnings({ "rawtypes", "unchecked" })
 	public void addInformation(ItemStack stack, EntityPlayer player, List list, boolean ext) {
 		String prefix = isPort ? "mnga.distill.port" : "mnga.distill.casing";

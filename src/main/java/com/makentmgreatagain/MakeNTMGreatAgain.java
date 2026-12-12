@@ -418,6 +418,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addZincElectrolyserRecipe();// 硫酸锌液 → 硫酸 + 锌粉 x2（1.5 倍原料换 2 倍产出）
 					ModRecipes.addDeepSeaFluidElectrolyserRecipes();// 尾砂浆 / 重砂浆电解：水、氢气、阳极泥
 					ModRecipes.addEuropaSeawaterElectrolyserRecipes();// 欧罗巴核海馏分电解：硫酰氯 / 氟磺酸
+					ModRecipes.addEuropaAcidRainElectrolyserRecipes();// 欧罗巴酸雨两步电解：高流体产率 + 硫/水银/萤石/硅晶固体增产
 				}
 				if(recipeClassName.equals("CombinationRecipes")) {
 					ModRecipes.addSulfurCombinationRecipe();// 复式炼焦炉：硫粉 → 二氧化硫
@@ -579,6 +580,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 				if(recipeClassName.equals("FractionRecipes")) {
 					ModRecipes.addDeepSeaFractionRecipe();// 四氯化钛、尾氯重馏分
 					ModRecipes.addPropaneFractionRecipe();// 液化石油气分馏制丙烷
+					ModRecipes.addEuropaAcidRainFractionRecipes();// 欧罗巴酸雨两步分馏：含汞硫混酸 / 氟氯混酸 → 硫酸/汞/氢氟酸/盐酸
 					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("ElectrolyserMetalRecipes")) {

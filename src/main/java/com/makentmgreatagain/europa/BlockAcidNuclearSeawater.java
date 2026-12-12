@@ -335,11 +335,11 @@ public class BlockAcidNuclearSeawater extends BlockFluidClassic {
 	@Override
 	@SideOnly(Side.CLIENT)
 	public void randomDisplayTick(World world, int x, int y, int z, Random rand) {
-		if(rand.nextInt(24) == 0 && world.isAirBlock(x, y + 1, z)) {
+		if(rand.nextInt(40) == 0 && world.isAirBlock(x, y + 1, z)) {
 			double px = x + rand.nextDouble();
-			double py = y + 0.92D;
+			double py = y + 0.94D;
 			double pz = z + rand.nextDouble();
-			world.spawnParticle("mobSpell", px, py, pz, 0.52D, 0.58D, 0.14D);
+			world.spawnParticle("smoke", px, py, pz, 0.0D, 0.025D, 0.0D);
 		}
 	}
 }

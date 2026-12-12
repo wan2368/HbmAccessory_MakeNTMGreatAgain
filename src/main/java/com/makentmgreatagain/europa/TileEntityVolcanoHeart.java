@@ -62,6 +62,7 @@ public class TileEntityVolcanoHeart extends TileEntity {
 
 	private int lavaLevel = -1;
 	private int ticker = 0;
+	private int snowSweepIndex = 0;
 	private int state = STATE_IDLE;
 	private int stateTicks = 0;
 	private int cooldown = 0;
@@ -70,6 +71,34 @@ public class TileEntityVolcanoHeart extends TileEntity {
 	public void setLavaLevel(int level) {
 		this.lavaLevel = level;
 		markDirty();
+	}
+
+	/** 轻量分片融化火山半径 76 格内地表残留积雪，确保火山口与山坡绝不出现违和白雪。 */
+	private void meltSnowAroundVolcano() {
+		final int rad = 76;
+		final int span = rad * 2 + 1;
+		final int total = span * span;
+		for(int i = 0; i < 64; i++) {
+			int idx = this.snowSweepIndex++;
+			if(this.snowSweepIndex >= total) {
+				this.snowSweepIndex = 0;
+			}
+			int dx = (idx % span) - rad;
+			int dz = (idx / span) - rad;
+			if(dx * dx + dz * dz > rad * rad) continue;
+			int wx = this.xCoord + dx;
+			int wz = this.zCoord + dz;
+			if(!this.worldObj.blockExists(wx, 64, wz)) continue;
+			int topY = this.worldObj.getHeightValue(wx, wz);
+			if(topY > 1 && topY < 255) {
+				if(this.worldObj.getBlock(wx, topY, wz) == Blocks.snow_layer) {
+					this.worldObj.setBlockToAir(wx, topY, wz);
+				}
+				if(this.worldObj.getBlock(wx, topY - 1, wz) == Blocks.snow_layer) {
+					this.worldObj.setBlockToAir(wx, topY - 1, wz);
+				}
+			}
+		}
 	}
 
 	public int getLavaLevel() {
@@ -85,6 +114,11 @@ public class TileEntityVolcanoHeart extends TileEntity {
 		this.ticker++;
 
 		int targetLavaY = getLavaLevel();
+
+		// 持续融化并清除火山热区山体与口缘上可能残存的积雪（每 10 tick 轻量扫 64 列，旧存档既有积雪亦会自动化净）
+		if((this.ticker % 10) == 0) {
+			meltSnowAroundVolcano();
+		}
 
 		if(!this.pendingImpacts.isEmpty()) {
 			tickPendingImpacts();

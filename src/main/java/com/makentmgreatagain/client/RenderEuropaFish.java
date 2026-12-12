@@ -53,17 +53,34 @@ public class RenderEuropaFish extends RenderLiving {
 	}
 
 	/**
-	 * 相机在酸腐核海水液面上方空气中时，隐藏完全浸没在浑浊酸海中的生物，
+	 * 相机在酸腐核海水液面上方空气中时，隐藏浸没在浑浊酸海中的生物（含贴近海面 1 格处游动的水生生物），
 	 * 避免 Pass 0 实体的空气雾剪影与自发光穿透半透明液面形成“透视白影”；潜入水下后恢复正常可见。
 	 */
 	public static boolean isHiddenUnderAcidSea(Entity entity, float partialTicks) {
 		if(entity == null || entity.worldObj == null || ModBlocks.acid_nuclear_seawater == null) return false;
 		if(isCameraInAcidSea(partialTicks)) return false;
+		Block sea = ModBlocks.acid_nuclear_seawater;
 		int bx = MathHelper.floor_double(entity.posX);
-		double topY = (entity.boundingBox != null) ? (entity.boundingBox.maxY - 0.05D) : (entity.posY + entity.height * 0.85D);
-		int byTop = MathHelper.floor_double(topY);
 		int bz = MathHelper.floor_double(entity.posZ);
-		return entity.worldObj.getBlock(bx, byTop, bz) == ModBlocks.acid_nuclear_seawater;
+		double minY = (entity.boundingBox != null) ? entity.boundingBox.minY : entity.posY;
+		double maxY = (entity.boundingBox != null) ? entity.boundingBox.maxY : (entity.posY + Math.max(0.4D, entity.height));
+		int byFeet = MathHelper.floor_double(minY + 0.08D);
+		int byMid  = MathHelper.floor_double((minY + maxY) * 0.5D);
+		int byTop  = MathHelper.floor_double(maxY - 0.05D);
+
+		// 原生海生生物只要身处酸海中（哪怕紧贴表层 1 格导致头顶略微触及空气），在岸上俯视时一律隐藏
+		if(entity instanceof EntityEuropaFish
+				|| entity instanceof com.makentmgreatagain.europa.entity.EntitySeabedCentipede) {
+			if(entity.worldObj.getBlock(bx, byFeet, bz) == sea
+					|| entity.worldObj.getBlock(bx, byMid, bz) == sea
+					|| entity.worldObj.getBlock(bx, byTop, bz) == sea) {
+				return true;
+			}
+			return entity.isInWater() && entity.worldObj.getBlock(bx, byFeet - 1, bz) == sea;
+		}
+		// 其余非水生生物：淹没至躯干/头部时隐藏于酸海之下
+		return entity.worldObj.getBlock(bx, byMid, bz) == sea
+				|| entity.worldObj.getBlock(bx, byTop, bz) == sea;
 	}
 
 	@Override
@@ -120,9 +137,10 @@ public class RenderEuropaFish extends RenderLiving {
 		float savedLightX = OpenGlHelper.lastBrightnessX;
 		float savedLightY = OpenGlHelper.lastBrightnessY;
 
-		GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_POLYGON_BIT);
+		GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_POLYGON_BIT | GL11.GL_FOG_BIT);
 		try {
 			this.bindTexture(this.glowTexture);
+			GL11.glFog(GL11.GL_FOG_COLOR, RenderEuropaFlier.BLACK_FOG_COLOR);
 			GL11.glEnable(GL11.GL_BLEND);
 			GL11.glDisable(GL11.GL_ALPHA_TEST);
 			GL11.glBlendFunc(GL11.GL_ONE, GL11.GL_ONE);

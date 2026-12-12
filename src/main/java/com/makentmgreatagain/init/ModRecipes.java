@@ -494,6 +494,8 @@ public class ModRecipes {
 		addDeepSeaFractionRecipe();
 		// 液化石油气分馏出丙烷与石油气
 		addPropaneFractionRecipe();
+		// 欧罗巴酸雨两步分馏：35% 硫酸 + 30% 氢氟酸 + 25% 盐酸 + 10% 汞
+		addEuropaAcidRainFractionRecipes();
 		// 铂熔体、金粉
 		addDeepSeaMetalElectrolyserRecipe();
 		// PEEK 特种工程塑料线：氢氟酸、氟苯、PEEK 锭与粉末
@@ -2744,27 +2746,19 @@ public class ModRecipes {
 				'X', alloy, '#', stick, 'B', alloyblock);
 
 		// 高级合金头盔、胸甲、护腿、靴子
-		ItemStack helmet = new ItemStack(ModItems.alloy_helmet_reborn);
-		helmet.addEnchantment(Enchantment.protection, 1);
-		GameRegistry.addShapedRecipe(helmet,
+		GameRegistry.addShapedRecipe(new ItemStack(ModItems.alloy_helmet_reborn),
 			"XXX", "X X",
 			'X', alloy);
 
-		ItemStack plate = new ItemStack(ModItems.alloy_plate_reborn);
-		plate.addEnchantment(Enchantment.protection, 1);
-		GameRegistry.addShapedRecipe(plate,
+		GameRegistry.addShapedRecipe(new ItemStack(ModItems.alloy_plate_reborn),
 			"X X", "XXX", "XXX",
 			'X', alloy);
 
-		ItemStack legs = new ItemStack(ModItems.alloy_legs_reborn);
-		legs.addEnchantment(Enchantment.protection, 1);
-		GameRegistry.addShapedRecipe(legs,
+		GameRegistry.addShapedRecipe(new ItemStack(ModItems.alloy_legs_reborn),
 			"XXX", "X X", "X X",
 			'X', alloy);
 
-		ItemStack boots = new ItemStack(ModItems.alloy_boots_reborn);
-		boots.addEnchantment(Enchantment.protection, 1);
-		GameRegistry.addShapedRecipe(boots,
+		GameRegistry.addShapedRecipe(new ItemStack(ModItems.alloy_boots_reborn),
 			"X X", "X X",
 			'X', alloy);
 
@@ -5209,6 +5203,9 @@ public class ModRecipes {
 		// 欧罗巴无水核海馏分下游：硫酰氯/氟磺酸电解、氟磺酸拆解与六氯乙硅烷制硅晶
 		step("europaSeawaterElectrolyser", ModRecipes::addEuropaSeawaterElectrolyserRecipes);
 		step("europaSeawaterChem",         ModRecipes::addEuropaSeawaterChemRecipes);
+		// 欧罗巴酸雨两步分离（两步分馏塔 + 两步高产带固体增产电解）
+		step("europaAcidRainFraction",     ModRecipes::addEuropaAcidRainFractionRecipes);
+		step("europaAcidRainElectrolyser", ModRecipes::addEuropaAcidRainElectrolyserRecipes);
 		// 全局化学制糖（纤维素酸水解 / 甲醇甲醛缩合）与合成皮革（对齐航天版 chem.synleather）
 		step("syntheticSugarAndLeather",   ModRecipes::addSyntheticSugarAndLeatherRecipes);
 		// 欧罗巴独占矿物全局加工链（蓝石棉矿 / 烧绿石：粉碎 / 离心 / 化工厂）
@@ -6624,6 +6621,81 @@ public class ModRecipes {
 					new FluidStack(hf, 500),
 					new FluidStack(Fluids.SULFURIC_ACID, 500),
 					40));
+		}
+	}
+
+	/**
+	 * 欧罗巴酸雨两步分馏塔（100 mB 基准，无水 35% 硫酸 / 30% 氢氟酸 / 25% 盐酸 / 10% 汞）：
+	 * <ul>
+	 *   <li>第一步：100 mB 欧罗巴酸雨 → 45 mB 含汞硫混酸 + 55 mB 氟氯混酸</li>
+	 *   <li>第二步A：100 mB 含汞硫混酸 → 78 mB 硫酸 + 22 mB 汞</li>
+	 *   <li>第二步B：100 mB 氟氯混酸 → 55 mB 氢氟酸 + 45 mB 盐酸</li>
+	 * </ul>
+	 */
+	public static void addEuropaAcidRainFractionRecipes() {
+		FluidType acidRain = addonFluid(ModFluids.ACID_RAIN);
+		FluidType heavy = addonFluid(ModFluids.ACID_RAIN_HEAVY);
+		FluidType halide = addonFluid(ModFluids.ACID_RAIN_HALIDE);
+		FluidType hf = addonFluid(ModFluids.HYDROFLUORIC_ACID);
+		FluidType hcl = HBMCompat.hcl();
+		if(acidRain == Fluids.NONE || heavy == Fluids.NONE || halide == Fluids.NONE) return;
+
+		if(!FractionRecipes.fractions.containsKey(acidRain)) {
+			FractionRecipes.fractions.put(acidRain,
+				new Pair<FluidStack, FluidStack>(new FluidStack(heavy, 45), new FluidStack(halide, 55)));
+		}
+		if(!FractionRecipes.fractions.containsKey(heavy)) {
+			FractionRecipes.fractions.put(heavy,
+				new Pair<FluidStack, FluidStack>(new FluidStack(Fluids.SULFURIC_ACID, 78), new FluidStack(Fluids.MERCURY, 22)));
+		}
+		if(hf != Fluids.NONE && hcl != null && hcl != Fluids.NONE && !FractionRecipes.fractions.containsKey(halide)) {
+			FractionRecipes.fractions.put(halide,
+				new Pair<FluidStack, FluidStack>(new FluidStack(hf, 55), new FluidStack(hcl, 45)));
+		}
+	}
+
+	/**
+	 * 欧罗巴酸雨两步电解机（1000 mB 基准，更高流体产率 + 固体副产增产，与分馏塔共享中间流体可自由混搭）：
+	 * <ul>
+	 *   <li>第一步：1000 mB 欧罗巴酸雨 → 520 mB 含汞硫混酸 + 630 mB 氟氯混酸 + 1 硫磺 + 1 萤石</li>
+	 *   <li>第二步A：1000 mB 含汞硫混酸 → 880 mB 硫酸 + 270 mB 汞 + 2 硫磺 + 1 一滴水银</li>
+	 *   <li>第二步B：1000 mB 氟氯混酸 → 640 mB 氢氟酸 + 510 mB 盐酸 + 1 萤石 + 1 硅晶</li>
+	 * </ul>
+	 */
+	public static void addEuropaAcidRainElectrolyserRecipes() {
+		FluidType acidRain = addonFluid(ModFluids.ACID_RAIN);
+		FluidType heavy = addonFluid(ModFluids.ACID_RAIN_HEAVY);
+		FluidType halide = addonFluid(ModFluids.ACID_RAIN_HALIDE);
+		FluidType hf = addonFluid(ModFluids.HYDROFLUORIC_ACID);
+		FluidType hcl = HBMCompat.hcl();
+		if(acidRain == Fluids.NONE || heavy == Fluids.NONE || halide == Fluids.NONE) return;
+
+		if(!ElectrolyserFluidRecipes.recipes.containsKey(acidRain)) {
+			ElectrolyserFluidRecipes.recipes.put(acidRain, new ElectrolyserFluidRecipes.ElectrolysisRecipe(
+					1_000,
+					new FluidStack(heavy, 520),
+					new FluidStack(halide, 630),
+					40,
+					new ItemStack(com.hbm.items.ModItems.sulfur, 1),
+					new ItemStack(com.hbm.items.ModItems.fluorite, 1)));
+		}
+		if(!ElectrolyserFluidRecipes.recipes.containsKey(heavy)) {
+			ElectrolyserFluidRecipes.recipes.put(heavy, new ElectrolyserFluidRecipes.ElectrolysisRecipe(
+					1_000,
+					new FluidStack(Fluids.SULFURIC_ACID, 880),
+					new FluidStack(Fluids.MERCURY, 270),
+					40,
+					new ItemStack(com.hbm.items.ModItems.sulfur, 2),
+					new ItemStack(com.hbm.items.ModItems.ingot_mercury, 1)));
+		}
+		if(hf != Fluids.NONE && hcl != null && hcl != Fluids.NONE && !ElectrolyserFluidRecipes.recipes.containsKey(halide)) {
+			ElectrolyserFluidRecipes.recipes.put(halide, new ElectrolyserFluidRecipes.ElectrolysisRecipe(
+					1_000,
+					new FluidStack(hf, 640),
+					new FluidStack(hcl, 510),
+					40,
+					new ItemStack(com.hbm.items.ModItems.fluorite, 1),
+					new ItemStack(com.hbm.items.ModItems.nugget_silicon, 1)));
 		}
 	}
 

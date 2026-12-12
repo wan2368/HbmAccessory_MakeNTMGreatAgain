@@ -2,6 +2,7 @@ package com.makentmgreatagain.europa;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.List;
 
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GLContext;
@@ -24,6 +25,9 @@ import net.minecraft.client.gui.GuiCreateWorld;
 import net.minecraft.client.gui.GuiOptions;
 import net.minecraft.client.gui.GuiTextField;
 import net.minecraft.client.multiplayer.WorldClient;
+import net.minecraft.client.particle.EffectRenderer;
+import net.minecraft.client.particle.EntityFX;
+import net.minecraft.client.particle.EntityRainFX;
 import net.minecraft.client.renderer.ActiveRenderInfo;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.resources.I18n;
@@ -43,6 +47,7 @@ import net.minecraftforge.client.event.EntityViewRenderEvent.RenderFogEvent;
 import net.minecraftforge.client.event.GuiScreenEvent;
 import net.minecraftforge.client.event.RenderBlockOverlayEvent;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
+import net.minecraftforge.client.event.RenderWorldLastEvent;
 
 /**
  * 「欧罗巴失联」客户端水下视野渲染处理：
@@ -68,7 +73,24 @@ public final class EuropaClientHandler {
 	private static volatile int stormRemainingTicks = 0;
 	/** 客户端平滑过渡的风暴能见度压低系数 [0..1]（预警 0..0.45，风暴 0.45..1.0）。 */
 	private static float smoothedStormVis = 0.0F;
+	/** 客户端平滑过渡的风力倾斜系数 [0..1]（平静 0，预警 0.12..0.50，风暴 0.68..1.0）。 */
+	private static float smoothedWindFactor = 0.0F;
+	/** 客户端平滑过渡的酸雨强度 [0..1]，用于联动雾效压暗、屏幕雨雾与风压斜雨。 */
+	private static float smoothedRain = 0.0F;
 	private static int windHowlCooldown = 0;
+
+	public static float getStormWindAngle() {
+		return stormWindAngle;
+	}
+
+	/** 返回客户端平滑过渡后的当前有效风力系数 [0..1]，供酸雨渲染器驱动丝滑连续的斜风骤雨动画。 */
+	public static float getEffectiveWindFactor() {
+		return smoothedWindFactor;
+	}
+
+	public static float getSmoothedRain() {
+		return smoothedRain;
+	}
 
 	public static void setServerTargetHaze(float haze) {
 		serverTargetHaze = MathHelper.clamp_float(haze, 0.0F, 1.0F);
@@ -108,6 +130,11 @@ public final class EuropaClientHandler {
 		return cachedEelooSkyRenderer;
 	}
 
+	/** 航天版 Eeloo 专用天气屏蔽器：覆盖 WorldProviderCelestial.getWeatherRenderer()，由 RenderWorldLast 统一渲染单层绿色酸雨。 */
+	public static IRenderHandler getEelooWeatherRenderer() {
+		return EuropaAcidRainRenderer.SUPPRESS_VANILLA;
+	}
+
 	private static boolean isAcidSeaBlock(Block block) {
 		return block != null && ModBlocks.acid_nuclear_seawater != null && block == ModBlocks.acid_nuclear_seawater;
 	}
@@ -124,6 +151,8 @@ public final class EuropaClientHandler {
 			stormPressureKpa = 101.3F;
 			stormRemainingTicks = 0;
 			smoothedStormVis = 0.0F;
+			smoothedWindFactor = 0.0F;
+			smoothedRain = 0.0F;
 			VolcanoEruptionFX.clearAll();
 			return;
 		}
@@ -140,6 +169,10 @@ public final class EuropaClientHandler {
 			}
 		}
 		if(!EuropaLostMode.isEuropaWorld(mc.theWorld)) {
+			if(mc.theWorld.provider != null
+					&& mc.theWorld.provider.getWeatherRenderer() == EuropaAcidRainRenderer.SUPPRESS_VANILLA) {
+				mc.theWorld.provider.setWeatherRenderer(null);
+			}
 			serverTargetHaze = 0.0F;
 			smoothedHaze = 0.0F;
 			stormState = EuropaStormManager.STATE_CALM;
@@ -147,9 +180,45 @@ public final class EuropaClientHandler {
 			stormPressureKpa = 101.3F;
 			stormRemainingTicks = 0;
 			smoothedStormVis = 0.0F;
+			smoothedWindFactor = 0.0F;
+			smoothedRain = 0.0F;
 			return;
 		}
+		if(mc.theWorld.provider != null
+				&& mc.theWorld.provider.getWeatherRenderer() != EuropaAcidRainRenderer.SUPPRESS_VANILLA) {
+			mc.theWorld.provider.setWeatherRenderer(EuropaAcidRainRenderer.SUPPRESS_VANILLA);
+		}
 		if(mc.isGamePaused()) return;
+
+		float targetWind = 0.0F;
+		if(stormState == EuropaStormManager.STATE_WARNING) {
+			targetWind = 0.12F + stormIntensity * 0.38F;
+		} else if(stormState == EuropaStormManager.STATE_STORM) {
+			targetWind = 0.68F + stormIntensity * 0.32F;
+		}
+		if(smoothedWindFactor < targetWind) {
+			smoothedWindFactor = Math.min(targetWind, smoothedWindFactor + 0.025F);
+		} else if(smoothedWindFactor > targetWind) {
+			smoothedWindFactor = Math.max(targetWind, smoothedWindFactor - 0.025F);
+		}
+
+		EuropaAcidRainRenderer.INSTANCE.tick(smoothedWindFactor);
+
+		float targetRain = MathHelper.clamp_float(mc.theWorld.getRainStrength(1.0F), 0.0F, 1.0F);
+		if(smoothedRain < targetRain) {
+			smoothedRain = Math.min(targetRain, smoothedRain + 0.02F);
+		} else if(smoothedRain > targetRain) {
+			smoothedRain = Math.max(targetRain, smoothedRain - 0.02F);
+		}
+
+		// 欧罗巴绿色酸雨：将原版落地蓝色水花实时转换为像素风绿色酸液溅滴（火山高温无雨区内直接清除水花），并补充强风斜吹酸汽
+		if(smoothedRain > 0.05F) {
+			recolorVanillaRainSplashes(mc);
+			if(!mc.thePlayer.isInWater()
+					&& !ChunkProviderEuropaLost.isInVolcanoHeatZone(mc.theWorld, mc.thePlayer.posX, mc.thePlayer.posZ)) {
+				tickAcidRainSplashParticles(mc);
+			}
+		}
 
 		float target = serverTargetHaze;
 		float step = 0.025F;
@@ -179,22 +248,75 @@ public final class EuropaClientHandler {
 		if(smoothedStormVis > 0.08F && !mc.thePlayer.isInWater()) {
 			tickStormWindAudioAndParticles(mc);
 		}
+	}
 
-		// 在室外或未封闭/正在排雾的室内：播撒清晰可见的淡橄榄酸绿漂浮雾霾微粒（近距离环绕视野，室内充气与净化一目了然）
-		if(smoothedHaze > 0.06F && !mc.thePlayer.isInWater()) {
-			int ambientCount = Math.max(1, Math.round(smoothedHaze * 7.0F));
-			for(int i = 0; i < ambientCount; i++) {
-				double px = mc.thePlayer.posX + (mc.theWorld.rand.nextDouble() - 0.5D) * 9.0D;
-				double py = mc.thePlayer.posY + (mc.theWorld.rand.nextDouble() - 0.25D) * 4.5D;
-				double pz = mc.thePlayer.posZ + (mc.theWorld.rand.nextDouble() - 0.5D) * 9.0D;
-				mc.theWorld.spawnParticle("mobSpellAmbient", px, py, pz, 0.54D, 0.68D, 0.34D);
+	private static Field fEffectLayers = null;
+	private static boolean effectLayersChecked = false;
+
+	/**
+	 * 将原版 {@code EntityRenderer.addRainParticles} 在地面刷出的蓝色水滴溅花（{@link EntityRainFX} / {@code EntitySplashFX}）
+	 * 在渲染前切换为纯白灰度水滴贴图槽（113/114）并染成酸绿色，彻底消除「绿雨落蓝水花」的穿帮感。
+	 */
+	@SuppressWarnings("rawtypes")
+	private static void recolorVanillaRainSplashes(Minecraft mc) {
+		if(mc == null || mc.effectRenderer == null) return;
+		if(!effectLayersChecked) {
+			effectLayersChecked = true;
+			try {
+				for(Field f : EffectRenderer.class.getDeclaredFields()) {
+					if(f.getType().isArray() && List.class.isAssignableFrom(f.getType().getComponentType())) {
+						f.setAccessible(true);
+						fEffectLayers = f;
+						break;
+					}
+				}
+			} catch(Throwable ignored) {}
+		}
+		if(fEffectLayers == null) return;
+		try {
+			List[] layers = (List[]) fEffectLayers.get(mc.effectRenderer);
+			if(layers == null || layers.length == 0 || layers[0] == null) return;
+			List layer0 = layers[0];
+			for(int i = layer0.size() - 1; i >= 0; i--) {
+				Object o = layer0.get(i);
+				if(o instanceof EntityRainFX) {
+					EntityFX fx = (EntityFX) o;
+					// 火山高温无雨区内直接销毁原版降雨溅滴
+					if(ChunkProviderEuropaLost.isInVolcanoHeatZone(mc.theWorld, fx.posX, fx.posZ)) {
+						fx.setDead();
+						continue;
+					}
+					// 113 = 灰度空中液滴，114 = 灰度落地溅滴（与原版滴水/滴岩浆同源，可纯净染成任意颜色）
+					fx.setParticleTextureIndex(fx.onGround ? 114 : 113);
+					fx.setRBGColorF(0.46F, 0.90F, 0.28F);
+				}
 			}
-			// 浓度较高时混入少量更凝实的同色薄雾粒，让未封闭室内的毒雾悬浮感更直观
-			if(smoothedHaze > 0.25F && mc.theWorld.rand.nextFloat() < smoothedHaze) {
-				double px = mc.thePlayer.posX + (mc.theWorld.rand.nextDouble() - 0.5D) * 8.0D;
-				double py = mc.thePlayer.posY + (mc.theWorld.rand.nextDouble() - 0.2D) * 3.8D;
-				double pz = mc.thePlayer.posZ + (mc.theWorld.rand.nextDouble() - 0.5D) * 8.0D;
-				mc.theWorld.spawnParticle("mobSpell", px, py, pz, 0.52D, 0.66D, 0.32D);
+		} catch(Throwable ignored) {}
+	}
+
+	/** 欧罗巴强风+酸雨混合态：仅在露天迎风处轻量刷出顺风斜飞的微弱酸汽烟丝（不再刷出出戏的药水漩涡图标）。 */
+	private static void tickAcidRainSplashParticles(Minecraft mc) {
+		if((mc.thePlayer.ticksExisted & 1) != 0) return;
+		float windFactor = getEffectiveWindFactor();
+		if(windFactor <= 0.25F || smoothedHaze < 0.20F) return;
+
+		int px = MathHelper.floor_double(mc.thePlayer.posX);
+		int pz = MathHelper.floor_double(mc.thePlayer.posZ);
+		int headY = MathHelper.floor_double(mc.thePlayer.boundingBox.maxY);
+		double wx = Math.cos(stormWindAngle);
+		double wz = Math.sin(stormWindAngle);
+
+		if(mc.theWorld.getPrecipitationHeight(px, pz) <= headY + 1
+				&& !EuropaStormManager.isPointShieldedUpwind(
+						mc.theWorld, mc.thePlayer.posX, mc.thePlayer.posY + mc.thePlayer.height * 0.5D,
+						mc.thePlayer.posZ, wx, wz, 12)) {
+			double speed = 0.48D + 0.36D * windFactor;
+			for(int i = 0; i < 2; i++) {
+				double sx = mc.thePlayer.posX - wx * 5.0D + (mc.theWorld.rand.nextDouble() - 0.5D) * 12.0D;
+				double sy = mc.thePlayer.posY + 0.6D + (mc.theWorld.rand.nextDouble() - 0.2D) * 4.5D;
+				double sz = mc.thePlayer.posZ - wz * 5.0D + (mc.theWorld.rand.nextDouble() - 0.5D) * 12.0D;
+				if(mc.theWorld.getPrecipitationHeight(MathHelper.floor_double(sx), MathHelper.floor_double(sz)) > MathHelper.floor_double(sy)) continue;
+				mc.theWorld.spawnParticle("smoke", sx, sy, sz, wx * speed, -0.18D * windFactor, wz * speed);
 			}
 		}
 	}
@@ -215,29 +337,31 @@ public final class EuropaClientHandler {
 			windHowlCooldown--;
 		} else {
 			boolean isStorm = (stormState == EuropaStormManager.STATE_STORM);
-			float vol = (isStorm ? 0.85F : (0.20F + stormIntensity * 0.45F)) * (indoors ? 0.35F : (playerShielded ? 0.55F : 1.0F));
+			boolean rainSquall = (smoothedRain > 0.25F);
+			float rainBoost = rainSquall ? (1.0F + smoothedRain * 0.35F) : 1.0F;
+			float vol = (isStorm ? 0.85F : (0.20F + stormIntensity * 0.45F)) * rainBoost * (indoors ? 0.35F : (playerShielded ? 0.55F : 1.0F));
 			float pitch = isStorm ? (0.42F + mc.theWorld.rand.nextFloat() * 0.16F) : (0.52F + mc.theWorld.rand.nextFloat() * 0.18F);
 			double sx = mc.thePlayer.posX - wx * 6.0D;
 			double sy = mc.thePlayer.posY + 2.0D;
 			double sz = mc.thePlayer.posZ - wz * 6.0D;
-			mc.theWorld.playSound(sx, sy, sz, "ambient.weather.rain", vol, pitch, false);
+			mc.theWorld.playSound(sx, sy, sz, "ambient.weather.rain", vol, rainSquall ? pitch * 0.88F : pitch, false);
 			if(isStorm || stormIntensity > 0.55F) {
-				mc.theWorld.playSound(sx, sy, sz, "mob.enderdragon.wings", vol * 0.65F, 0.38F + mc.theWorld.rand.nextFloat() * 0.12F, false);
+				mc.theWorld.playSound(sx, sy, sz, "mob.enderdragon.wings", vol * (rainSquall ? 0.80F : 0.65F), 0.36F + mc.theWorld.rand.nextFloat() * 0.12F, false);
 			}
-			windHowlCooldown = isStorm ? (24 + mc.theWorld.rand.nextInt(18)) : (50 + mc.theWorld.rand.nextInt(45));
+			windHowlCooldown = isStorm ? (rainSquall ? 18 : 24) + mc.theWorld.rand.nextInt(16) : (50 + mc.theWorld.rand.nextInt(45));
 		}
 
-		// 玩家身处室内、墙后或机器遮挡背风区时，不生成任何风沙粒子；迎风开阔处粒子亦逐点避开背风区
-		if(!playerShielded) {
+		// 玩家身处室内、墙后或机器遮挡背风区时，不生成任何风沙粒子；迎风开阔处粒子轻量刷出保帧率
+		if(!playerShielded && (mc.thePlayer.ticksExisted & 1) == 0) {
 			int streakCount = (stormState == EuropaStormManager.STATE_STORM)
-					? Math.max(4, Math.round(12.0F * stormIntensity))
-					: Math.max(1, Math.round(4.0F * stormIntensity));
-			double speed = (stormState == EuropaStormManager.STATE_STORM) ? 0.85D : 0.42D;
+					? Math.max(2, Math.round(5.0F * stormIntensity))
+					: Math.max(1, Math.round(2.0F * stormIntensity));
+			double speed = (stormState == EuropaStormManager.STATE_STORM) ? 0.78D : 0.40D;
 			for(int i = 0; i < streakCount; i++) {
-				double px = mc.thePlayer.posX - wx * 6.0D + (mc.theWorld.rand.nextDouble() - 0.5D) * 16.0D;
-				double py = mc.thePlayer.posY + (mc.theWorld.rand.nextDouble() - 0.2D) * 6.0D;
-				double pz = mc.thePlayer.posZ - wz * 6.0D + (mc.theWorld.rand.nextDouble() - 0.5D) * 16.0D;
-				if(EuropaStormManager.isPointShieldedUpwind(mc.theWorld, px, py, pz, wx, wz, 12)) continue;
+				double px = mc.thePlayer.posX - wx * 6.0D + (mc.theWorld.rand.nextDouble() - 0.5D) * 14.0D;
+				double py = mc.thePlayer.posY + (mc.theWorld.rand.nextDouble() - 0.2D) * 5.0D;
+				double pz = mc.thePlayer.posZ - wz * 6.0D + (mc.theWorld.rand.nextDouble() - 0.5D) * 14.0D;
+				if(EuropaStormManager.isPointShieldedUpwind(mc.theWorld, px, py, pz, wx, wz, 10)) continue;
 				mc.theWorld.spawnParticle("smoke", px, py, pz, wx * speed, -0.02D, wz * speed);
 			}
 		}
@@ -302,7 +426,7 @@ public final class EuropaClientHandler {
 		if(event.isCanceled() && event.entity.worldObj != null && EuropaLostMode.isEuropaWorld(event.entity.worldObj)) {
 			Minecraft mc = Minecraft.getMinecraft();
 			float far = (mc != null && mc.gameSettings != null) ? Math.max(32.0F, mc.gameSettings.renderDistanceChunks * 16.0F) : 128.0F;
-			applyEuropaAtmosphericFog(far, false);
+			applyEuropaAtmosphericFog(far, false, event.entity);
 			event.density = 0.0F;
 		}
 	}
@@ -314,36 +438,53 @@ public final class EuropaClientHandler {
 		if(!EuropaLostMode.isEuropaWorld(event.entity.worldObj)) return;
 
 		float far = Math.max(32.0F, event.farPlaneDistance);
-		applyEuropaAtmosphericFog(far, event.fogMode == -1);
+		applyEuropaAtmosphericFog(far, event.fogMode == -1, event.entity);
 	}
 
 	/**
 	 * 统一设置欧罗巴行星大气线性雾效（原版与航天版通用）：
 	 * <ul>
-	 *   <li><b>洁净室内 (smoothedHaze = 0)</b>：近处 16 格内完全通透无雾，窗外 16~58 格自然渐起星球雾霾，透过窗户看远处冰川/海洋仍有真实雾霾阻挡；</li>
-	 *   <li><b>室外或漏气室内 (smoothedHaze -> 1)</b>：雾面平滑前推至 1.5~36 格，与漂浮雾粒/轻纱共同营造置身毒雾大气的压迫感。</li>
+	 *   <li><b>洁净室内 (smoothedHaze = 0)</b>：近中景 28 格内完全通透，远处 136 格自然淡入星球大气雾；</li>
+	 *   <li><b>平静室外 (smoothedHaze -> 1)</b>：12~96 格平滑渐雾，保留异星毒雾氛围且不切断火山/冰川/地形粒子；</li>
+	 *   <li><b>风暴 / 酸雨 / 火山大喷发</b>：风暴期平缓收拢至 ~44 格；附近火山喷发时放宽远景雾限，确保百格冲天喷柱在任何视角都不被雾霾裁掉。</li>
 	 * </ul>
 	 */
-	private static void applyEuropaAtmosphericFog(float far, boolean isSkyPass) {
+	private static void applyEuropaAtmosphericFog(float far, boolean isSkyPass, EntityLivingBase view) {
+		boolean volcanoActive = VolcanoEruptionFX.hasActiveEruptionNear(view);
+		if(isSkyPass) {
+			// 天空保持欧罗巴异星淡绿阴霾天色，不露出刺眼的原版蓝天
+			float skyEnd = volcanoActive ? Math.max(80.0F, far * 0.70F) : Math.min(far * 0.50F, 56.0F);
+			GL11.glFogi(GL11.GL_FOG_MODE, GL11.GL_LINEAR);
+			GL11.glFogf(GL11.GL_FOG_START, 0.0F);
+			GL11.glFogf(GL11.GL_FOG_END, Math.max(32.0F, skyEnd));
+			return;
+		}
+
 		float haze = smoothedHaze;
 		float sv = smoothedStormVis;
-		// 预警与风暴期同步拉近室内外雾距：室内仍保持 11~16 格通透，窗外与室外浓雾压迫感剧增
-		float indoorStart = Math.min(far * 0.45F, 16.0F - sv * 4.0F);
-		float indoorEnd = Math.min(far, 58.0F - sv * 26.0F);
-		float outdoorStart = 1.5F - sv * 0.9F;
-		float outdoorEnd = Math.min(far, 36.0F - sv * 18.0F);
+		float rain = smoothedRain;
+		float rainCompress = rain * (0.10F + sv * 0.16F);
+
+		// 洁净室内：近处 18 格通透，窗外 18~72 格明显起雾；室外平静期 3~50 格浓重异星雾霾，风暴期收拢至 ~22~26 格
+		float indoorStart = Math.min(far * 0.35F, 18.0F - sv * 4.0F);
+		float indoorEnd = Math.min(far, 72.0F - sv * 30.0F - rain * 8.0F);
+		float outdoorStart = Math.max(1.5F, 3.0F - sv * 1.5F - rain * 0.5F);
+		float outdoorEnd = Math.min(far, Math.max(22.0F, (50.0F - sv * 24.0F) * (1.0F - rainCompress)));
 
 		float fogStart = indoorStart + (outdoorStart - indoorStart) * haze;
 		float fogEnd = indoorEnd + (outdoorEnd - indoorEnd) * haze;
-		if(isSkyPass) {
-			fogStart = 0.0F;
+
+		// 附近存在正在喷发的火山时，临时拉远远景雾限，保证百格炽焰喷柱与火山弹在任意 360° 视角穿透雾霾可见
+		if(volcanoActive) {
+			fogEnd = Math.min(far, Math.max(fogEnd + 80.0F, 136.0F));
 		}
+
 		if(GLContext.getCapabilities().GL_NV_fog_distance) {
-			GL11.glFogi(0x855A, 0x855B); // GL_FOG_DISTANCE_MODE_NV = GL_EYE_RADIAL_NV，消除室内转头窗外雾边缘突变
+			GL11.glFogi(0x855A, 0x855B);
 		}
 		GL11.glFogi(GL11.GL_FOG_MODE, GL11.GL_LINEAR);
 		GL11.glFogf(GL11.GL_FOG_START, Math.max(0.0F, fogStart));
-		GL11.glFogf(GL11.GL_FOG_END, Math.max(fogStart + 10.0F, fogEnd));
+		GL11.glFogf(GL11.GL_FOG_END, Math.max(fogStart + 16.0F, fogEnd));
 	}
 
 	@SubscribeEvent(priority = EventPriority.LOWEST)
@@ -371,19 +512,28 @@ public final class EuropaClientHandler {
 			return;
 		}
 
-		// 欧罗巴大气淡雾霾色：与酸腐核海水同色系，但更浅更轻薄，并随昼夜光照与强风酸雾暴压暗变浓
+		// 欧罗巴大气淡雾霾色：保留自然光照与天空层次，随强风酸雾暴与酸雨平缓压暗并偏绿
 		if(event.entity.worldObj != null && EuropaLostMode.isEuropaWorld(event.entity.worldObj)) {
-			float sunBright = MathHelper.clamp_float(event.entity.worldObj.getSunBrightness(1.0F), 0.22F, 1.0F);
-			float stormDark = 1.0F - smoothedStormVis * 0.28F;
-			float targetR = 0.60F * sunBright * stormDark;
-			float targetG = 0.67F * sunBright * stormDark;
-			float targetB = 0.44F * sunBright * (1.0F - smoothedStormVis * 0.42F);
-			// 无论室内看窗外还是身处室外，远景大气雾霾始终保持一致的淡橄榄酸绿色（风暴期更浓）
-			float blend = Math.min(0.95F, 0.72F + smoothedHaze * 0.14F + smoothedStormVis * 0.12F);
+			float sunBright = MathHelper.clamp_float(event.entity.worldObj.getSunBrightness(1.0F), 0.24F, 1.0F);
+			float rainDark = 1.0F - smoothedRain * (0.12F + smoothedStormVis * 0.12F);
+			float stormDark = (1.0F - smoothedStormVis * 0.24F) * rainDark;
+			float targetR = (0.58F - smoothedRain * 0.10F) * sunBright * stormDark;
+			float targetG = (0.66F + smoothedRain * 0.03F) * sunBright * stormDark;
+			float targetB = (0.44F - smoothedRain * 0.08F) * sunBright * (1.0F - smoothedStormVis * 0.32F) * rainDark;
+			float blend = Math.min(0.95F, 0.78F + smoothedHaze * 0.10F + smoothedStormVis * 0.07F + smoothedRain * 0.04F);
 			event.red   = event.red   + (targetR - event.red)   * blend;
 			event.green = event.green + (targetG - event.green) * blend;
 			event.blue  = event.blue  + (targetB - event.blue)  * blend;
 		}
+	}
+
+	/** 在全部透明海面 (Pass 1) 渲染完毕之后绘制欧罗巴绿色酸雨，彻底杜绝半透明酸海盖掉雨幕形成横向断层。 */
+	@SubscribeEvent(priority = EventPriority.LOW)
+	public void onRenderWorldLast(RenderWorldLastEvent event) {
+		Minecraft mc = Minecraft.getMinecraft();
+		if(mc == null || mc.theWorld == null || mc.renderViewEntity == null) return;
+		if(!EuropaLostMode.isEuropaWorld(mc.theWorld)) return;
+		EuropaAcidRainRenderer.INSTANCE.render(event.partialTicks, mc.theWorld, mc);
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -421,11 +571,8 @@ public final class EuropaClientHandler {
 			// 极淡的同色半透明水下轻纱（14% 不透明度，穿防化/夜视降至 8%），绝不遮挡视线
 			int alpha = hasEnhancedUnderseaVision(mc.thePlayer) ? 0x16 : 0x24;
 			color = (alpha << 24) | 0x6F843C;
-		} else if(EuropaLostMode.isEuropaWorld(mc.theWorld) && smoothedHaze > 0.04F) {
-			// 清晰可辨的淡橄榄酸绿大气雾霾轻纱（满浓度约 13% 不透明度，室内漏气弥漫与洗涤机缓慢排雾对比鲜明）
-			int alpha = Math.max(2, Math.min(0x22, Math.round(smoothedHaze * 34.0F)));
-			color = (alpha << 24) | 0x86A154;
 		} else {
+			// 空气中改由真实 3D OpenGL 线性大气雾呈现雾霾，不再叠放会糊平全屏 3D 光影/火焰/酸雨的 2D 绿膜
 			return;
 		}
 

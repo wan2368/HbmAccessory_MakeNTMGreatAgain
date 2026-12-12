@@ -1,5 +1,8 @@
 package com.makentmgreatagain.client;
 
+import java.nio.FloatBuffer;
+
+import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 
 import com.makentmgreatagain.MakeNTMGreatAgain;
@@ -19,6 +22,16 @@ import net.minecraft.util.ResourceLocation;
  */
 @SideOnly(Side.CLIENT)
 public class RenderEuropaFlier extends RenderLiving {
+
+	/** 供加色自发光层 (GL_ONE, GL_ONE) 使用的纯黑雾色缓冲：防止雾色被加色叠加导致远距鸟类/生物变成发光白影。 */
+	public static final FloatBuffer BLACK_FOG_COLOR = createBlackFogBuffer();
+
+	private static FloatBuffer createBlackFogBuffer() {
+		FloatBuffer buf = BufferUtils.createFloatBuffer(4);
+		buf.put(0.0F).put(0.0F).put(0.0F).put(0.0F);
+		buf.flip();
+		return buf;
+	}
 
 	private final ResourceLocation baseTexture;
 	private final ResourceLocation glowTexture;
@@ -73,9 +86,11 @@ public class RenderEuropaFlier extends RenderLiving {
 		float savedLightX = OpenGlHelper.lastBrightnessX;
 		float savedLightY = OpenGlHelper.lastBrightnessY;
 
-		GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_POLYGON_BIT);
+		GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_POLYGON_BIT | GL11.GL_FOG_BIT);
 		try {
 			this.bindTexture(this.glowTexture);
+			// 加色混合 (GL_ONE, GL_ONE) 必须将雾色设为纯黑 (0,0,0,0)，否则背景黑像素会被雾色染亮并叠加成 2x 发光白影
+			GL11.glFog(GL11.GL_FOG_COLOR, BLACK_FOG_COLOR);
 			GL11.glEnable(GL11.GL_BLEND);
 			GL11.glDisable(GL11.GL_ALPHA_TEST);
 			GL11.glBlendFunc(GL11.GL_ONE, GL11.GL_ONE);

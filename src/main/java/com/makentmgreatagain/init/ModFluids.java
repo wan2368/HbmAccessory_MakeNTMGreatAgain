@@ -1412,6 +1412,40 @@ public final class ModFluids {
             .canister(0x46B8AA)
             .tankTexture("tank_FLUOROCARBON_EXTRACTANT");
 
+    /** 欧罗巴酸雨：欧罗巴含氯/氟/硫有毒大气凝结降落的强酸绿雨（无水：35% 硫酸 / 30% 氢氟酸 / 25% 盐酸 / 10% 汞），可通过露天敞口酒桶收集。 */
+    public static final FluidDef ACID_RAIN = def("ACID_RAIN", 2116, 0x7CD442, "acid_rain")
+            .liquid()
+            .temp(-25)
+            .hazard(2, 0, 1, EnumSymbol.ACID)
+            .corrosive(35)
+            .trait(new FT_Poison(true, 1))
+            .polluting(new FT_Polluting().release(PollutionType.POISON, 0.0002F))
+            .canister(0x7CD442)
+            .tankTexture("tank_ACID_RAIN");
+
+    /** 含汞硫混酸：欧罗巴酸雨一级分离的重质酸相（硫酸 + 溶存火山羽流汞），二级分馏或电解可得硫酸与液态汞。 */
+    public static final FluidDef ACID_RAIN_HEAVY = def("ACID_RAIN_HEAVY", 2117, 0x9B9452, "acid_rain_heavy")
+            .liquid()
+            .viscous()
+            .temp(20)
+            .hazard(3, 0, 2, EnumSymbol.ACID)
+            .corrosive(50)
+            .trait(new FT_Poison(true, 2))
+            .polluting(new FT_Polluting().release(PollutionType.POISON, 0.0003F))
+            .canister(0x9B9452)
+            .tankTexture("tank_ACID_RAIN_HEAVY");
+
+    /** 氟氯混酸：欧罗巴酸雨一级分离的轻质挥发卤酸相（氢氟酸 + 盐酸），二级分馏或电解可得氢氟酸与盐酸。 */
+    public static final FluidDef ACID_RAIN_HALIDE = def("ACID_RAIN_HALIDE", 2118, 0x5CC89C, "acid_rain_halide")
+            .liquid()
+            .temp(20)
+            .hazard(3, 0, 1, EnumSymbol.ACID)
+            .corrosive(45)
+            .trait(new FT_Poison(true, 2))
+            .polluting(new FT_Polluting().release(PollutionType.POISON, 0.0003F))
+            .canister(0x5CC89C)
+            .tankTexture("tank_ACID_RAIN_HALIDE");
+
     /**
      * 最简示例（复制这一行改参数即可）：
      * 一种可燃烧的燃料，每桶 120,000 热量，燃烧值 300,000，MEDIUM 级。

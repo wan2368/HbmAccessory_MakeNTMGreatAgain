@@ -544,6 +544,15 @@ public final class EuropaSpaceCompat {
 		mv.visitMaxs(0, 0);
 		mv.visitEnd();
 
+		// 12) public IRenderHandler getWeatherRenderer() — 覆盖 WorldProviderCelestial 的默认天气渲染器，杜绝航天版重叠绘制第二层垂直雨幕
+		mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "getWeatherRenderer", "()Lnet/minecraftforge/client/IRenderHandler;", null, null);
+		mv.visitCode();
+		mv.visitVarInsn(Opcodes.ALOAD, 0);
+		mv.visitMethodInsn(Opcodes.INVOKESTATIC, helper, "getEelooWeatherRenderer", "(Lnet/minecraft/world/WorldProvider;)Lnet/minecraftforge/client/IRenderHandler;", false);
+		mv.visitInsn(Opcodes.ARETURN);
+		mv.visitMaxs(0, 0);
+		mv.visitEnd();
+
 		cw.visitEnd();
 		return cw.toByteArray();
 	}
@@ -555,6 +564,19 @@ public final class EuropaSpaceCompat {
 		try {
 			Class<?> cls = Class.forName("com.makentmgreatagain.europa.EuropaClientHandler");
 			Method m = cls.getMethod("getEelooSkyRenderer");
+			Object res = m.invoke(null);
+			if(res instanceof net.minecraftforge.client.IRenderHandler) {
+				return (net.minecraftforge.client.IRenderHandler) res;
+			}
+		} catch(Throwable ignored) {}
+		return null;
+	}
+
+	public static net.minecraftforge.client.IRenderHandler getEelooWeatherRenderer(WorldProvider provider) {
+		if(!FMLCommonHandler.instance().getEffectiveSide().isClient()) return null;
+		try {
+			Class<?> cls = Class.forName("com.makentmgreatagain.europa.EuropaClientHandler");
+			Method m = cls.getMethod("getEelooWeatherRenderer");
 			Object res = m.invoke(null);
 			if(res instanceof net.minecraftforge.client.IRenderHandler) {
 				return (net.minecraftforge.client.IRenderHandler) res;
@@ -836,7 +858,7 @@ public final class EuropaSpaceCompat {
 						public Object invoke(Object p, Method method, Object[] args) {
 							String name = method.getName();
 							if("getWorld".equals(name)) return scrubber.getWorldObj();
-							if("getMaxBlobRadius".equals(name)) return Integer.valueOf(32);
+							if("getMaxBlobRadius".equals(name)) return Integer.valueOf(48);
 							if("getRootPosition".equals(name)) return new ThreeInts(scrubber.xCoord, scrubber.yCoord + 3, scrubber.zCoord);
 							if("getFluidType".equals(name)) return indoorOxy;
 							if("getFluidPressure".equals(name)) return Double.valueOf(0.25D);
@@ -913,7 +935,7 @@ public final class EuropaSpaceCompat {
 							public Object invoke(Object p, Method method, Object[] args) {
 								String name = method.getName();
 								if("getWorld".equals(name)) return world;
-								if("getMaxBlobRadius".equals(name)) return Integer.valueOf(32);
+								if("getMaxBlobRadius".equals(name)) return Integer.valueOf(48);
 								if("getRootPosition".equals(name)) return new ThreeInts(rootX, rootY, rootZ);
 								if("getFluidType".equals(name)) return indoorOxy;
 								if("getFluidPressure".equals(name)) return Double.valueOf(0.25D);

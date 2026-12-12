@@ -13,7 +13,6 @@ import com.makentmgreatagain.tileentity.TileEntityElectricFencePost;
 
 import api.hbm.block.IToolable;
 import api.hbm.energymk2.IEnergyConnectorBlock;
-import cpw.mods.fml.client.registry.RenderingRegistry;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import net.minecraft.block.Block;
@@ -41,7 +40,8 @@ import net.minecraftforge.common.util.ForgeDirection;
  */
 public class BlockElectricFencePost extends BlockContainer implements IEnergyConnectorBlock, ILookOverlay, IToolable, ITooltipProvider {
 
-	public static int renderID = RenderingRegistry.getNextAvailableRenderId();
+	/** 由 ClientProxy 注册时分配，避免专用服务端静态加载 RenderingRegistry。 */
+	public static int renderID = -1;
 
 	@SideOnly(Side.CLIENT) public IIcon iconSideOn;
 	@SideOnly(Side.CLIENT) public IIcon iconTop;

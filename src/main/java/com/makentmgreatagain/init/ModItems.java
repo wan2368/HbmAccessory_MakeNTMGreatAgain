@@ -1379,8 +1379,6 @@ public class ModItems {
         // 沿用碳化钨护甲的套装架构（头盔写属性、另三件 cloneStats），但数值定档在钢护甲与钛护甲之间
         ItemArmorAlloyReborn alloyHelmet = new ItemArmorAlloyReborn(MNGAMaterials.ARMOR_ALLOY, 0, "makentmgreatagain:textures/armor/alloy_1.png");
         alloyHelmet
-                // 全套：轻度重甲落地（与碳化钨同系工业合金手感；不附带永久抗火，避免功能越级超过钛护甲）
-                .setHasHardLanding(true)
                 // 单件：头盔防护风沙与粗颗粒（比碳化钨少一档 PARTICLE_FINE 细尘防护）
                 .setHazardClass(HazardClass.SAND, HazardClass.PARTICLE_COARSE);
         // 全套：轻度移速修正（-4%，比碳化钨 -10% 轻盈，由 ArmorSpeedHandler 读取）
