@@ -272,7 +272,7 @@ static def parseConfig(File config) {
 //   3) src/addon/resources/mcmod.info 里的 version（独立 jar 用）
 //   4) src/main/resources/mcmod.info 里 modid=makentmgreatagain 那一条的 version
 //      —— 为什么本体那份里也有附属一条，见下面的说明
-ext.addon_version = "1.0.43_5894-5853H261"
+ext.addon_version = "1.0.44_5894-5853H261"
 
 /**
  * 【为什么 src/main/resources/mcmod.info 里有两条】
@@ -318,6 +318,8 @@ task buildAddonJar(type: Jar) {
 		 * 只有打包成独立 jar 之后才会整批消失。
 		 */
 		include 'assets/hbm/manual/makentmgreatagain/**'
+		// 航天版 (NTM: Space) Sarnus 卫星 Eeloo 的 VOTV 驱动器星球叠加图标（固定路径 hbm:votv.eeloo）
+		include 'assets/hbm/textures/items/votv.eeloo.png'
 	}
 
 	from('src/addon/resources') {

@@ -12,6 +12,7 @@ import com.makentmgreatagain.client.RenderFluidCooler;
 import com.makentmgreatagain.client.RenderMachineDrain;
 import com.makentmgreatagain.client.RenderArcHeater;
 import com.makentmgreatagain.client.RenderCoreLavaExtractor;
+import com.makentmgreatagain.client.RenderExhaustTreatmentUnit;
 import com.makentmgreatagain.client.RenderHeatRecoverySteamGenerator;
 import com.makentmgreatagain.client.RenderHotGasDuct;
 import com.makentmgreatagain.client.RenderIndustrialGasTurbine;
@@ -47,6 +48,7 @@ import com.makentmgreatagain.tileentity.TileEntityMachineDrain;
 import com.makentmgreatagain.tileentity.TileEntityNuclearExplosionGenerator;
 import com.makentmgreatagain.tileentity.TileEntityArcHeater;
 import com.makentmgreatagain.tileentity.TileEntityCoreLavaExtractor;
+import com.makentmgreatagain.tileentity.TileEntityExhaustTreatmentUnit;
 import com.makentmgreatagain.tileentity.TileEntityHeatRecoverySteamGenerator;
 import com.makentmgreatagain.tileentity.TileEntityHotGasDuct;
 import com.makentmgreatagain.tileentity.TileEntityIndustrialGasTurbine;
@@ -91,6 +93,11 @@ public class ClientProxy extends CommonProxy {
         Minecraft mc = Minecraft.getMinecraft();
         if(mc == null || mc.thePlayer == null || !mc.thePlayer.isUsingItem()) return false;
         return mc.thePlayer.getItemInUse() == stack && mc.thePlayer.getItemInUseCount() > 100;
+    }
+
+    @Override
+    public String localize(String key) {
+        return net.minecraft.client.resources.I18n.format(key);
     }
 
     @Override
@@ -153,6 +160,11 @@ public class ClientProxy extends CommonProxy {
         MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.client.NeutrinoLavaVision());
         com.makentmgreatagain.client.NeutrinoLocatorClient.register();
 
+        // 「欧罗巴失联」水下视野 + 淡橄榄酸绿大气雾霾渲染 + PLSS 氧气条 HUD（需同时挂双总线驱动 ClientTick）
+        com.makentmgreatagain.europa.EuropaClientHandler europaClient = new com.makentmgreatagain.europa.EuropaClientHandler();
+        MinecraftForge.EVENT_BUS.register(europaClient);
+        FMLCommonHandler.instance().bus().register(europaClient);
+
         // 核爆屏幕抖动：相机设置事件里加随机偏移
         MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.render.ClientScreenShake());
 
@@ -178,8 +190,16 @@ public class ClientProxy extends CommonProxy {
         // 高强度碳化钨锭：物品栏图标放大 20%（替换 GUI/HUD 渲染实例，失败回退原尺寸）
         com.makentmgreatagain.client.BigIconRender.install();
 
-        // 乱码X晶体：SILEX NEI 配方页不显示它（机器分离照常），替换 HBM 的 SILEX handler
-        com.makentmgreatagain.compat.nei.SILEXHiddenHandler.install();
+        // 乱码X晶体：SILEX NEI 配方页不显示它（机器分离照常），替换 HBM 的 SILEX handler（仅在安装 NEI 时加载）
+        if(cpw.mods.fml.common.Loader.isModLoaded("NotEnoughItems")) {
+            try {
+                Class.forName("com.makentmgreatagain.compat.nei.SILEXHiddenHandler")
+                        .getMethod("install")
+                        .invoke(null);
+            } catch(Throwable t) {
+                MakeNTMGreatAgain.LOG.warn("[NEI] 跳过 SILEXHiddenHandler 安装（未安装 NEI 或版本不兼容）", t);
+            }
+        }
 
         // 耐摔合金掉落物：原版 RenderItem 会对掉落物做 billboard 旋转，绕 Y 轴转多少都被
         // 抵消，所以必须自己画 quad 才能看出「顺时针自旋」，见 client/RenderItemHelicopter
@@ -189,6 +209,36 @@ public class ClientProxy extends CommonProxy {
         cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
                 com.makentmgreatagain.entity.EntityThrownBottle.class,
                 new com.makentmgreatagain.client.RenderThrownBottle());
+        cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
+                com.makentmgreatagain.europa.EntityAcidHoverboat.class,
+                new com.makentmgreatagain.client.RenderAcidHoverboat());
+        cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
+                com.makentmgreatagain.europa.entity.EntityFluorofin.class,
+                new com.makentmgreatagain.client.RenderEuropaFish(
+                        new com.makentmgreatagain.client.ModelFluorofin(), "fluorofin", 0.25F, 0.90F));
+        cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
+                com.makentmgreatagain.europa.entity.EntitySulfurRay.class,
+                new com.makentmgreatagain.client.RenderEuropaFish(
+                        new com.makentmgreatagain.client.ModelSulfurRay(), "sulfur_ray", 0.75F, 1.15F));
+        cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
+                com.makentmgreatagain.europa.entity.EntityNitrosylEel.class,
+                new com.makentmgreatagain.client.RenderEuropaFish(
+                        new com.makentmgreatagain.client.ModelNitrosylEel(), "nitrosyl_eel", 0.45F, 1.05F));
+        cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
+                com.makentmgreatagain.europa.entity.EntityVentChimera.class,
+                new com.makentmgreatagain.client.RenderEuropaFish(
+                        new com.makentmgreatagain.client.ModelVentChimera(), "vent_chimera", 0.55F, 1.05F));
+        cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
+                com.makentmgreatagain.europa.entity.EntityAcidPetrel.class,
+                new com.makentmgreatagain.client.RenderEuropaFlier(
+                        new com.makentmgreatagain.client.ModelAcidPetrel(), "acid_petrel", 0.30F, 0.95F));
+        cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
+                com.makentmgreatagain.europa.entity.EntityCorroShrike.class,
+                new com.makentmgreatagain.client.RenderEuropaFlier(
+                        new com.makentmgreatagain.client.ModelCorroShrike(), "corro_shrike", 0.36F, 0.88F));
+        cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
+                com.makentmgreatagain.europa.entity.EntitySeabedCentipede.class,
+                new com.makentmgreatagain.client.RenderSeabedCentipede());
 
         // 弃用单方块电容：用附属自己的 OBJ 模型与五面贴图渲染，不依赖原版 RenderCapacitor
         cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(
@@ -204,6 +254,18 @@ public class ClientProxy extends CommonProxy {
         cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(
                 new com.makentmgreatagain.client.RenderDistillCore());
 
+        // 欧罗巴玄武岩热液喷口阶梯火山烟囱渲染器
+        com.makentmgreatagain.europa.BlockHydrothermalVent.renderID =
+                cpw.mods.fml.client.registry.RenderingRegistry.getNextAvailableRenderId();
+        cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(
+                new com.makentmgreatagain.client.RenderHydrothermalVent());
+
+        // 欧罗巴硅酸盐钟乳柱倒悬阶梯锥渲染器
+        com.makentmgreatagain.europa.BlockSilicateStalactite.renderID =
+                cpw.mods.fml.client.registry.RenderingRegistry.getNextAvailableRenderId();
+        cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(
+                new com.makentmgreatagain.client.RenderSilicateStalactite());
+
         // 晶体簇走原版 renderType 1（交叉平面），不需要自定义方块渲染器
 
         // 手册兜底通道：挂得比 HBM 的 QMAWLoader 晚，每次资源重载都在它之后补页
@@ -215,8 +277,16 @@ public class ClientProxy extends CommonProxy {
 
         // NEI 页签的「属于哪个模组」：不发这条 IMC，悬浮提示里 mod 名会显示 Unknown，
         // 并且把 HandlerName/HandlerID/HandlerOrder 三行调试信息一并常驻出来。
-        // 原理与字段坑见 compat/nei/NEIHandlerInfos 的类注释。
-        com.makentmgreatagain.compat.nei.NEIHandlerInfos.send();
+        // 原理与字段坑见 compat/nei/NEIHandlerInfos 的类注释。仅在安装 NEI 时发送并反射加载。
+        if(cpw.mods.fml.common.Loader.isModLoaded("NotEnoughItems")) {
+            try {
+                Class.forName("com.makentmgreatagain.compat.nei.NEIHandlerInfos")
+                        .getMethod("send")
+                        .invoke(null);
+            } catch(Throwable t) {
+                MakeNTMGreatAgain.LOG.warn("[NEI] 跳过 NEIHandlerInfos 注册", t);
+            }
+        }
     }
 
     /**
@@ -225,6 +295,10 @@ public class ClientProxy extends CommonProxy {
     @Override
     public void postInit(FMLPostInitializationEvent event) {
         super.postInit(event);
+
+        // 注册 3D 物品图标离屏缓存与快速 OBJ 解析监听，并后台预解析重型机器模型
+        com.makentmgreatagain.client.InventoryIconCache.registerHooks();
+        AddonModels.preparseHeavyModelsCpu();
 
         ClientRegistry.bindTileEntitySpecialRenderer(
                 TileEntityMachineFluidTank.class,
@@ -242,7 +316,9 @@ public class ClientProxy extends CommonProxy {
         // 物品形态（手持/物品栏/掉落物）也画同一套模型，替代方块图标
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.block_bat9000_reborn),
-                new ItemRenderBat9000Reborn());
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        new ItemRenderBat9000Reborn(),
+                        new net.minecraft.item.ItemStack(ModBlocks.block_bat9000_reborn)));
 
         // 环境地下泵：贴图随当前产出流体切换，只能由 TESR 决定
         RenderEnvironmentPump pumpRenderer = new RenderEnvironmentPump();
@@ -256,30 +332,42 @@ public class ClientProxy extends CommonProxy {
         ClientRegistry.bindTileEntitySpecialRenderer(TileEntityHeatexReborn.class, heatexRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.heatex_reborn),
-                heatexRenderer.getRenderer());
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        heatexRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.heatex_reborn)));
 
         // 流体冷却机：3×3×7 机体，模型沿用本体紧凑型压缩机的 obj
         RenderFluidCooler fluidCoolerRenderer = new RenderFluidCooler();
         ClientRegistry.bindTileEntitySpecialRenderer(TileEntityFluidCooler.class, fluidCoolerRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.machine_fluid_cooler),
-                fluidCoolerRenderer.getRenderer());
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        fluidCoolerRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.machine_fluid_cooler)));
 
         // 排液管：1×1×1 底座，底部内凹 2px 排口，UV 沿用原版 drain.obj
         RenderMachineDrain drainRenderer = new RenderMachineDrain();
         ClientRegistry.bindTileEntitySpecialRenderer(TileEntityMachineDrain.class, drainRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.machine_drain),
-                drainRenderer.getRenderer());
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        drainRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.machine_drain)));
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.machine_drain_tungsten),
-                drainRenderer.itemRenderer(AddonModels.drain_tungsten_tex));
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        drainRenderer.itemRenderer(AddonModels.drain_tungsten_tex),
+                        new net.minecraft.item.ItemStack(ModBlocks.machine_drain_tungsten)));
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.machine_drain_adjustable_steel),
-                drainRenderer.itemRenderer(AddonModels.drain_adjustable_tex));
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        drainRenderer.itemRenderer(AddonModels.drain_adjustable_tex),
+                        new net.minecraft.item.ItemStack(ModBlocks.machine_drain_adjustable_steel)));
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.machine_drain_adjustable_tungsten),
-                drainRenderer.itemRenderer(AddonModels.drain_adjustable_tungsten_tex));
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        drainRenderer.itemRenderer(AddonModels.drain_adjustable_tungsten_tex),
+                        new net.minecraft.item.ItemStack(ModBlocks.machine_drain_adjustable_tungsten)));
 
         // 流体传送器 / 物品传送器：1×1×1 EIO 风格外框 + 悬浮旋转 X 晶体
         com.makentmgreatagain.client.RenderXenTransceiver xenTransceiverRenderer = new com.makentmgreatagain.client.RenderXenTransceiver();
@@ -287,24 +375,32 @@ public class ClientProxy extends CommonProxy {
         ClientRegistry.bindTileEntitySpecialRenderer(com.makentmgreatagain.tileentity.TileEntityXenItemTransceiver.class, xenTransceiverRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.xen_fluid_transceiver),
-                xenTransceiverRenderer.itemRenderer(AddonModels.xen_fluid_transceiver_tex));
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        xenTransceiverRenderer.itemRenderer(AddonModels.xen_fluid_transceiver_tex),
+                        new net.minecraft.item.ItemStack(ModBlocks.xen_fluid_transceiver)));
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.xen_item_transceiver),
-                xenTransceiverRenderer.itemRenderer(AddonModels.xen_item_transceiver_tex));
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        xenTransceiverRenderer.itemRenderer(AddonModels.xen_item_transceiver_tex),
+                        new net.minecraft.item.ItemStack(ModBlocks.xen_item_transceiver)));
 
         // 物品投送探头：6方向贴面云台 + 短脉冲原子光束
         com.makentmgreatagain.client.RenderAtomicProbe atomicProbeRenderer = new com.makentmgreatagain.client.RenderAtomicProbe();
         ClientRegistry.bindTileEntitySpecialRenderer(com.makentmgreatagain.tileentity.TileEntityAtomicProbe.class, atomicProbeRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.atomic_probe),
-                atomicProbeRenderer.getItemRenderer());
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        atomicProbeRenderer.getItemRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.atomic_probe)));
 
         // 流体投送探头：冷蓝云台 + 深海青蓝光束
         com.makentmgreatagain.client.RenderFluidProbe fluidProbeRenderer = new com.makentmgreatagain.client.RenderFluidProbe();
         ClientRegistry.bindTileEntitySpecialRenderer(com.makentmgreatagain.tileentity.TileEntityFluidProbe.class, fluidProbeRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.fluid_probe),
-                fluidProbeRenderer.getItemRenderer());
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        fluidProbeRenderer.getItemRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.fluid_probe)));
 
         // 铒玻璃板 CT 连接纹理渲染器
         cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(new com.makentmgreatagain.client.RenderErbiumGlassPaneCT());
@@ -319,122 +415,167 @@ public class ClientProxy extends CommonProxy {
         ClientRegistry.bindTileEntitySpecialRenderer(com.makentmgreatagain.tileentity.TileEntityDeliveryRelay.class, deliveryRelayRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.delivery_relay),
-                deliveryRelayRenderer.getItemRenderer(false));
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        deliveryRelayRenderer.getItemRenderer(false),
+                        new net.minecraft.item.ItemStack(ModBlocks.delivery_relay)));
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.delivery_relay_adv),
-                deliveryRelayRenderer.getItemRenderer(true));
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        deliveryRelayRenderer.getItemRenderer(true),
+                        new net.minecraft.item.ItemStack(ModBlocks.delivery_relay_adv)));
 
         // 混合催化分馏塔：5×5×6 八棱柱，底部 8 个检修口
         RenderHybridCatalyticFractionTower fractionTowerRenderer = new RenderHybridCatalyticFractionTower();
         ClientRegistry.bindTileEntitySpecialRenderer(TileEntityHybridCatalyticFractionTower.class, fractionTowerRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.machine_hybrid_catalytic_fraction_tower),
-                fractionTowerRenderer.getRenderer());
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        fractionTowerRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.machine_hybrid_catalytic_fraction_tower)));
 
         // 可控核爆炸发生器：13×13×17，模型按材质拆成 6 个 OBJ 逐个换贴图
         RenderNuclearExplosionGenerator nukeGeneratorRenderer = new RenderNuclearExplosionGenerator();
         ClientRegistry.bindTileEntitySpecialRenderer(TileEntityNuclearExplosionGenerator.class, nukeGeneratorRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.machine_nuclear_explosion_generator),
-                nukeGeneratorRenderer.getRenderer());
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        nukeGeneratorRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.machine_nuclear_explosion_generator)));
 
         // 大型催化化工厂：8×4×8 机体 + 顶部两个风扇
         RenderLargeCatalyticChemicalFactory chemfacRenderer = new RenderLargeCatalyticChemicalFactory();
         ClientRegistry.bindTileEntitySpecialRenderer(TileEntityLargeCatalyticChemicalFactory.class, chemfacRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.machine_large_catalytic_chemical_factory),
-                chemfacRenderer.getRenderer());
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        chemfacRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.machine_large_catalytic_chemical_factory)));
 
         // 快子诱导核跃迁系统：5×3×3 机体 + 自发光快子视窗与靶丸
         com.makentmgreatagain.client.RenderTachyonTransitionSystem tachyonRenderer = new com.makentmgreatagain.client.RenderTachyonTransitionSystem();
         ClientRegistry.bindTileEntitySpecialRenderer(com.makentmgreatagain.tileentity.TileEntityTachyonTransitionSystem.class, tachyonRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.machine_tachyon_transition_system),
-                tachyonRenderer.getRenderer());
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        tachyonRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.machine_tachyon_transition_system)));
 
         // 电力高炉：5×5×7 机体
         RenderElectricBlastFurnace ebfRenderer = new RenderElectricBlastFurnace();
         ClientRegistry.bindTileEntitySpecialRenderer(TileEntityElectricBlastFurnace.class, ebfRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.machine_electric_blast_furnace),
-                ebfRenderer.getRenderer());
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        ebfRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.machine_electric_blast_furnace)));
 
         // 小型电解机：2×2×3 机体，模型原点在足迹中心，渲染时额外平移半格
         RenderElectrolyzerReborn electrolyzerRenderer = new RenderElectrolyzerReborn();
         ClientRegistry.bindTileEntitySpecialRenderer(TileEntityElectrolyzerReborn.class, electrolyzerRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.electrolyzer_reborn),
-                electrolyzerRenderer.getRenderer());
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        electrolyzerRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.electrolyzer_reborn)));
 
         // 电弧加热器：3×2×3 机体，模型 3.5 格高，背部接线柱伸出半格
         RenderArcHeater arcHeaterRenderer = new RenderArcHeater();
         ClientRegistry.bindTileEntitySpecialRenderer(TileEntityArcHeater.class, arcHeaterRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.arc_heater),
-                arcHeaterRenderer.getRenderer());
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        arcHeaterRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.arc_heater)));
 
         // 大型离心机：旧版回旋加速器模型，5×5×3
         RenderLargeCentrifuge centrifugeRenderer = new RenderLargeCentrifuge();
         ClientRegistry.bindTileEntitySpecialRenderer(TileEntityLargeCentrifuge.class, centrifugeRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.large_centrifuge),
-                centrifugeRenderer.getRenderer());
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        centrifugeRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.large_centrifuge)));
 
         // 地核熔岩开采机（旧版 AMS发射极）：5×5×6，熔毁换烧毁模型 + 效率>0 时向下画光束
         RenderCoreLavaExtractor coreLavaExtractorRenderer = new RenderCoreLavaExtractor();
         ClientRegistry.bindTileEntitySpecialRenderer(TileEntityCoreLavaExtractor.class, coreLavaExtractorRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.core_lava_extractor),
-                coreLavaExtractorRenderer.getRenderer());
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        coreLavaExtractorRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.core_lava_extractor)));
 
         // 工业燃气轮机：4×13×4 外观多方块，模型原点在核心格底面中心，仅按 metadata 旋转
         RenderIndustrialGasTurbine gasTurbineRenderer = new RenderIndustrialGasTurbine();
         ClientRegistry.bindTileEntitySpecialRenderer(TileEntityIndustrialGasTurbine.class, gasTurbineRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.industrial_gas_turbine),
-                gasTurbineRenderer.getRenderer());
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        gasTurbineRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.industrial_gas_turbine)));
 
         // 余热锅炉（HRSG）：7×11×20 无 GUI 多方块
         RenderHeatRecoverySteamGenerator hrsgRenderer = new RenderHeatRecoverySteamGenerator();
         ClientRegistry.bindTileEntitySpecialRenderer(TileEntityHeatRecoverySteamGenerator.class, hrsgRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.heat_recovery_steam_generator),
-                hrsgRenderer.getRenderer());
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        hrsgRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.heat_recovery_steam_generator)));
 
         // 5×5×5 全连接余热管道（11 种连接形态自动切换）
         RenderHotGasDuct hotGasDuctRenderer = new RenderHotGasDuct();
         ClientRegistry.bindTileEntitySpecialRenderer(TileEntityHotGasDuct.class, hotGasDuctRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.hot_gas_duct),
-                hotGasDuctRenderer.getRenderer());
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        hotGasDuctRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.hot_gas_duct)));
+
+        // 尾气处理装置（11×12×12 无 GUI 多方块，5×5 烟道 + 东侧 4 通用流体法兰）
+        RenderExhaustTreatmentUnit exhaustTreatmentRenderer = new RenderExhaustTreatmentUnit();
+        ClientRegistry.bindTileEntitySpecialRenderer(TileEntityExhaustTreatmentUnit.class, exhaustTreatmentRenderer);
+        MinecraftForgeClient.registerItemRenderer(
+                Item.getItemFromBlock(ModBlocks.exhaust_treatment_unit),
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        exhaustTreatmentRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.exhaust_treatment_unit)));
 
         // 大型火力发电站：6×4×5 外观多方块，模型原点在核心格底面中心，仅按 metadata 旋转
         RenderLargeThermalPowerStation thermalPowerStationRenderer = new RenderLargeThermalPowerStation();
         ClientRegistry.bindTileEntitySpecialRenderer(TileEntityLargeThermalPowerStation.class, thermalPowerStationRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.large_thermal_power_station),
-                thermalPowerStationRenderer.getRenderer());
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        thermalPowerStationRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.large_thermal_power_station)));
 
         // 仿星器：31×29×9 外观多方块，模型原点在核心格底面中心，仅按 metadata 旋转
         RenderStellarator stellaratorRenderer = new RenderStellarator();
         ClientRegistry.bindTileEntitySpecialRenderer(TileEntityStellarator.class, stellaratorRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.stellarator),
-                stellaratorRenderer.getRenderer());
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        stellaratorRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.stellarator)));
 
         // 等离子加热器：21×7×8 长条机器，模型原点在核心格底面中心
         RenderPlasmaHeater plasmaHeaterRenderer = new RenderPlasmaHeater();
         ClientRegistry.bindTileEntitySpecialRenderer(com.makentmgreatagain.tileentity.TileEntityPlasmaHeater.class, plasmaHeaterRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.plasma_heater),
-                plasmaHeaterRenderer.getRenderer());
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        plasmaHeaterRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.plasma_heater)));
 
         // 超临界磁流体膨胀发电机：11×5×5 无 GUI 多方块
         com.makentmgreatagain.client.RenderSupercriticalMHDGenerator mhdRenderer = new com.makentmgreatagain.client.RenderSupercriticalMHDGenerator();
         ClientRegistry.bindTileEntitySpecialRenderer(com.makentmgreatagain.tileentity.TileEntitySupercriticalMHDGenerator.class, mhdRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.supercritical_mhd_generator),
-                mhdRenderer.getRenderer());
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        mhdRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.supercritical_mhd_generator)));
 
         // 工业种植站：7×7×5 多方块
         com.makentmgreatagain.client.RenderIndustrialCultivationStation cultRenderer =
@@ -443,7 +584,9 @@ public class ClientProxy extends CommonProxy {
                 com.makentmgreatagain.tileentity.TileEntityIndustrialCultivationStation.class, cultRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.industrial_cultivation_station),
-                cultRenderer.getRenderer());
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        cultRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.industrial_cultivation_station)));
 
         // 工业酿造机：沿用旧版催化重整装置 OBJ 模型与贴图
         com.makentmgreatagain.client.RenderIndustrialBrewer brewerRenderer =
@@ -452,7 +595,20 @@ public class ClientProxy extends CommonProxy {
                 com.makentmgreatagain.tileentity.TileEntityIndustrialBrewer.class, brewerRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.machine_industrial_brewer),
-                brewerRenderer.getRenderer());
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        brewerRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.machine_industrial_brewer)));
+
+        // 正压空气洗涤机：2×3×2 欧罗巴气密洁净室核心（参考航天版大气排放器 + 旋转风叶）
+        com.makentmgreatagain.europa.RenderPositiveAirScrubber scrubberRenderer =
+                new com.makentmgreatagain.europa.RenderPositiveAirScrubber();
+        ClientRegistry.bindTileEntitySpecialRenderer(
+                com.makentmgreatagain.europa.TileEntityPositiveAirScrubber.class, scrubberRenderer);
+        MinecraftForgeClient.registerItemRenderer(
+                Item.getItemFromBlock(ModBlocks.positive_air_scrubber),
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        scrubberRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.positive_air_scrubber)));
 
         // 桌面 3D 展示酒瓶 TESR
         ClientRegistry.bindTileEntitySpecialRenderer(
@@ -511,7 +667,9 @@ public class ClientProxy extends CommonProxy {
         ClientRegistry.bindTileEntitySpecialRenderer(TileEntityRiserRig.class, riserRigRenderer);
         MinecraftForgeClient.registerItemRenderer(
                 Item.getItemFromBlock(ModBlocks.riser_rig),
-                riserRigRenderer.getRenderer());
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        riserRigRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.riser_rig)));
 
         // 泵送时落下的输送管道方块
         ClientRegistry.bindTileEntitySpecialRenderer(TileEntityRiserPipe.class, new RenderRiserPipe());
@@ -550,7 +708,10 @@ public class ClientProxy extends CommonProxy {
                 new ResourceLocation("makentmgreatagain", "textures/models/network/pipe_anchor_advanced.png"));
         ClientRegistry.bindTileEntitySpecialRenderer(TileEntityPipeAnchorAdvanced.class, advancedAnchorRenderer);
         MinecraftForgeClient.registerItemRenderer(
-                Item.getItemFromBlock(ModBlocks.pipe_anchor_advanced), advancedAnchorRenderer.getRenderer());
+                Item.getItemFromBlock(ModBlocks.pipe_anchor_advanced),
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        advancedAnchorRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.pipe_anchor_advanced)));
 
         // 工业发酵器：5×3×4 多方块（含动态液体视窗渲染）
         com.makentmgreatagain.client.RenderIndustrialFermenter fermenterRenderer =
@@ -558,7 +719,10 @@ public class ClientProxy extends CommonProxy {
         ClientRegistry.bindTileEntitySpecialRenderer(
                 com.makentmgreatagain.tileentity.TileEntityIndustrialFermenter.class, fermenterRenderer);
         MinecraftForgeClient.registerItemRenderer(
-                Item.getItemFromBlock(ModBlocks.machine_industrial_fermenter), fermenterRenderer.getRenderer());
+                Item.getItemFromBlock(ModBlocks.machine_industrial_fermenter),
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        fermenterRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.machine_industrial_fermenter)));
     }
 
     /**
@@ -902,5 +1066,30 @@ public class ClientProxy extends CommonProxy {
         double scale = player.capabilities.isFlying ? 0.25D : 1.0D;
         com.makentmgreatagain.tileentity.TileEntityIndustrialGasTurbine.applyExhaustAirflowForce(
                 player, ux, uy, uz, effFlow, scale);
+    }
+
+    @Override
+    public void tickHydrothermalVentWarning(World world, int x, int y, int z, boolean playHiss) {
+        com.makentmgreatagain.europa.VolcanoEruptionFX.tickVentWarning(world, x, y, z, playHiss);
+    }
+
+    @Override
+    public void tickHydrothermalVentJet(World world, int x, int y, int z, int cycleTick, int jetHeight) {
+        com.makentmgreatagain.europa.VolcanoEruptionFX.tickVentJet(world, x, y, z, cycleTick, jetHeight);
+    }
+
+    @Override
+    public void startVolcanoPreEruption(int cx, int cy, int cz) {
+        com.makentmgreatagain.europa.VolcanoEruptionFX.startPreEruption(cx, cy, cz);
+    }
+
+    @Override
+    public void startVolcanoMainEruption(int cx, int cy, int cz, int[] arcs) {
+        com.makentmgreatagain.europa.VolcanoEruptionFX.startMainEruption(cx, cy, cz, arcs);
+    }
+
+    @Override
+    public void syncEuropaStormClient(int state, float windAngle, float intensity, float pressureKpa, int remainingTicks) {
+        com.makentmgreatagain.europa.EuropaClientHandler.setStormState(state, windAngle, intensity, pressureKpa, remainingTicks);
     }
 }

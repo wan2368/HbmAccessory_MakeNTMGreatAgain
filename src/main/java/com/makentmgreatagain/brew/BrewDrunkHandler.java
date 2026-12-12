@@ -581,7 +581,8 @@ public class BrewDrunkHandler {
 				}
 			}
 
-			if(event.source != DamageSource.outOfWorld && event.ammount >= victim.getHealth()
+			boolean isArsenicBrew = event.source != null && "mnga.arsenic_brew".equals(event.source.damageType);
+			if(!isArsenicBrew && event.source != DamageSource.outOfWorld && event.ammount >= victim.getHealth()
 					&& tryConsumeBedrockSave(victim)) {
 				event.ammount = 0.0F;
 				event.setCanceled(true);
@@ -593,7 +594,8 @@ public class BrewDrunkHandler {
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public void onLivingDeath(LivingDeathEvent event) {
 		if(!(event.entityLiving instanceof EntityPlayer) || event.entityLiving.worldObj.isRemote) return;
-		if(event.source == DamageSource.outOfWorld) return;
+		if(event.source == DamageSource.outOfWorld
+				|| (event.source != null && "mnga.arsenic_brew".equals(event.source.damageType))) return;
 		EntityPlayer player = (EntityPlayer) event.entityLiving;
 		if(tryConsumeBedrockSave(player)) {
 			event.setCanceled(true);

@@ -1,0 +1,959 @@
+package com.makentmgreatagain.europa;
+
+import java.lang.reflect.Array;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.util.Map;
+import java.util.WeakHashMap;
+
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Label;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+
+import com.hbm.handler.ThreeInts;
+import com.hbm.inventory.FluidStack;
+import com.hbm.inventory.fluid.FluidType;
+import com.hbm.inventory.fluid.Fluids;
+import com.hbm.util.Tuple;
+import com.makentmgreatagain.MakeNTMGreatAgain;
+import com.makentmgreatagain.init.ModBlocks;
+import com.makentmgreatagain.init.ModFluids;
+
+import cpw.mods.fml.common.FMLCommonHandler;
+import net.minecraft.block.Block;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.init.Blocks;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.util.ChunkCoordinates;
+import net.minecraft.util.MathHelper;
+import net.minecraft.world.Teleporter;
+import net.minecraft.world.World;
+import net.minecraft.world.WorldProvider;
+import net.minecraft.world.WorldSavedData;
+import net.minecraft.world.WorldServer;
+import net.minecraft.world.biome.BiomeGenBase;
+import net.minecraft.world.biome.WorldChunkManagerHell;
+import net.minecraft.world.chunk.IChunkProvider;
+import net.minecraftforge.common.DimensionManager;
+import net.minecraftforge.common.util.EnumHelper;
+
+/**
+ * 航天版 (NTM: Space) 零硬依赖完整适配层：
+ * <ul>
+ *   <li><b>普通 HBM 原版环境</b>：检测不到 {@code com.hbm.dim.SolarSystem}，本类自动休眠，
+ *       欧罗巴失联保持单世界（主世界 dim=0）净化通关模式；</li>
+ *   <li><b>航天版 (NTM: Space) 环境</b>：在 {@code preInit} 阶段动态激活 Sarnus 的卫星 <b>Eeloo</b>：
+ *     <ol>
+ *       <li>通过 {@link EnumHelper#addEnum} 向 {@code SolarSystem.Body} 注入 {@code EELOO("eeloo")}；</li>
+ *       <li>将 {@code CelestialBody("eeloo")} 绑定至独立维度 {@value #EELOO_DIMENSION_ID}，开启可着陆与火箭导航，
+ *           配置 1.0 bar 基础气压（驱动火箭阻力、液态海洋与土星环天空散射）与酸腐核海水属性，
+ *           而实际大气毒害/雾霾/PLSS 机制仍完全遵循本附属欧罗巴大气规则；</li>
+ *       <li>通过 Forge 内置 ASM 动态生成 {@code WorldProviderEuropaEeloo extends WorldProviderCelestial}，
+ *           原生继承航天版 {@code SkyProviderCelestial}（抬头直视巨大的 Sarnus 与行星环）、重力、日照与宇宙航行；</li>
+ *       <li>支持正压空气洗涤机与航天版 {@code ChunkAtmosphereManager} / {@code IAtmosphereProvider} 双向互通。</li>
+ *     </ol>
+ *   </li>
+ * </ul>
+ */
+public final class EuropaSpaceCompat {
+
+	/** 航天版模式下 Sarnus 卫星 Eeloo 的独立维度 ID（紧接 SpaceConfig.thatmoDimension = 413025）。 */
+	public static final int EELOO_DIMENSION_ID = 413026;
+	private static final String EELOO_BASE_DATA_NAME = "mnga_europa_eeloo_base";
+
+	private static boolean probed = false;
+	private static boolean spaceModLoaded = false;
+	private static boolean spaceInitAttempted = false;
+	private static boolean eelooModeActive = false;
+	private static int eelooBodyOrdinal = 0;
+
+	private static Constructor<?> ctorCbtAtmo = null;
+	private static Method mCbtAtmoAnd = null;
+
+	private static boolean atmoReflInit = false;
+	private static Object chunkAtmoProxy = null;
+	private static Method mCanBreatheLiving = null;
+	private static Method mCanBreatheAtmo = null;
+	private static Method mGetAtmoCoords = null;
+	private static Method mRegisterAtmosphere = null;
+	private static Method mUnregisterAtmosphere = null;
+	private static Class<?> cIAtmosphereProvider = null;
+	private static FluidType cachedSpaceEarthAir = null;
+
+	/** 正压空气洗涤机 -> 动态 IAtmosphereProvider 代理实例（防重复注册与内存泄漏）。 */
+	private static final Map<TileEntityPositiveAirScrubber, Object> SCRUBBER_PROXIES =
+			new WeakHashMap<TileEntityPositiveAirScrubber, Object>();
+	/** 无洗涤机但仍严格密闭的残留洁净室：dimId -> (zoneKey -> IAtmosphereProvider 代理实例)。 */
+	private static final Map<Integer, Map<Long, Object>> RESIDUAL_PROXIES =
+			new java.util.HashMap<Integer, Map<Long, Object>>();
+
+	private EuropaSpaceCompat() {}
+
+	/** 运行时检测当前环境是否加载了 HBM 航天版 (NTM: Space)。 */
+	public static boolean isSpaceModLoaded() {
+		if(!probed) {
+			probed = true;
+			try {
+				Class.forName("com.hbm.dim.SolarSystem", false, EuropaSpaceCompat.class.getClassLoader());
+				spaceModLoaded = true;
+			} catch(Throwable ignored) {
+				spaceModLoaded = false;
+			}
+		}
+		return spaceModLoaded;
+	}
+
+	/** 航天版 Eeloo 独立维度模式是否已成功激活（false 时无缝回退至普通 HBM 单世界模式）。 */
+	public static boolean isEelooModeActive() {
+		return isSpaceModLoaded() && eelooModeActive;
+	}
+
+	/** 返回航天版模式下 Eeloo 卫星所使用的维度 ID。 */
+	public static int getEelooDimensionId() {
+		return EELOO_DIMENSION_ID;
+	}
+
+	/** 返回航天版 {@code SolarSystem.Body.EELOO} 的枚举序数（供 BlockOre 贴图背景自动匹配 Eeloo岩石）。 */
+	public static int getEelooBodyOrdinal() {
+		return eelooBodyOrdinal;
+	}
+
+	/**
+	 * 在 preInit（HBM {@code SolarSystem.init()}、本附属 {@code ModBlocks} 与 {@code ModFluids} 注册完毕之后，
+	 * 客户端贴图拼接之前）激活航天版 Sarnus 卫星 Eeloo 维度与星图/火箭接入。
+	 */
+	public static void initSpaceIntegration() {
+		if(spaceInitAttempted) return;
+		spaceInitAttempted = true;
+		if(!isSpaceModLoaded()) return;
+
+		try {
+			Object bodyEeloo = injectEelooBodyEnum();
+			if(bodyEeloo == null) {
+				MakeNTMGreatAgain.LOG.warn("[EuropaSpaceCompat] Failed to inject SolarSystem.Body.EELOO; staying in Overworld fallback.");
+				return;
+			}
+
+			if(!configureEelooCelestialBody(bodyEeloo)) {
+				MakeNTMGreatAgain.LOG.warn("[EuropaSpaceCompat] Failed to configure CelestialBody 'eeloo'; staying in Overworld fallback.");
+				return;
+			}
+
+			if(!registerEelooWorldProvider()) {
+				MakeNTMGreatAgain.LOG.warn("[EuropaSpaceCompat] Failed to register WorldProviderEuropaEeloo; staying in Overworld fallback.");
+				return;
+			}
+
+			installIndoorAtmosphereProxy();
+
+			eelooModeActive = true;
+			MakeNTMGreatAgain.LOG.info("[EuropaSpaceCompat] NTM: Space detected! Activated Sarnus moon Eeloo (dim="
+					+ EELOO_DIMENSION_ID + ") with full spaceflight & atmosphere integration.");
+		} catch(Throwable t) {
+			eelooModeActive = false;
+			MakeNTMGreatAgain.LOG.error("[EuropaSpaceCompat] Space integration failed; falling back to base HBM single-world mode.", t);
+		}
+	}
+
+	@SuppressWarnings({ "unchecked", "rawtypes" })
+	private static Object injectEelooBodyEnum() throws Exception {
+		Class bodyClass = Class.forName("com.hbm.dim.SolarSystem$Body");
+		Object[] constants = bodyClass.getEnumConstants();
+		if(constants != null) {
+			for(Object c : constants) {
+				if("EELOO".equals(((Enum<?>) c).name())) {
+					return c;
+				}
+			}
+		}
+		return EnumHelper.addEnum(bodyClass, "EELOO", new Class<?>[] { String.class }, new Object[] { "eeloo" });
+	}
+
+	@SuppressWarnings({ "unchecked", "rawtypes" })
+	private static boolean configureEelooCelestialBody(Object bodyEeloo) throws Exception {
+		Class<?> cCelestial = Class.forName("com.hbm.dim.CelestialBody");
+		Method mGetOrNull = cCelestial.getMethod("getBodyOrNull", String.class);
+		Object eeloo = mGetOrNull.invoke(null, "eeloo");
+		if(eeloo == null) return false;
+
+		// 1) 激活为可着陆卫星并绑定维度 ID 与 SolarSystem.Body.EELOO
+		eelooBodyOrdinal = ((Enum<?>) bodyEeloo).ordinal();
+		cCelestial.getField("dimensionId").setInt(eeloo, EELOO_DIMENSION_ID);
+		cCelestial.getField("canLand").setBoolean(eeloo, true);
+		cCelestial.getField("type").set(eeloo, bodyEeloo);
+		cCelestial.getField("hasIce").setBoolean(eeloo, true);
+		cCelestial.getField("color").set(eeloo, new float[] { 0.56F, 0.64F, 0.38F });
+
+		// 2) 绑定 Eeloo岩石 与 酸蚀淤泥 贴图，保证 BlockOre 贴图拼接与轨道俯视预览自然融入 Eeloo 岩层
+		Method mBlockTex = cCelestial.getMethod("withBlockTextures", String.class, String.class);
+		mBlockTex.invoke(eeloo,
+				"makentmgreatagain:textures/blocks/eeloo_rock.png",
+				"makentmgreatagain:textures/blocks/acid_silt.png");
+
+		// 3) 配置 1.00 atm 专属「Eeloo大气」+「酸腐核海水」：
+		//    - 大气勘探仪直接显示「Eeloo大气: 1.0000atm」，大气压缩机抽取 Eeloo大气 供低温蒸馏塔分馏；
+		//    - 室外不可呼吸、植物无法存活；室内正压空气洗涤机通过 IAtmosphereProvider 注入 1.0 atm 地球空气保压。
+		try {
+			Class<?> cTrait = Class.forName("com.hbm.dim.trait.CelestialBodyTrait");
+			Class<?> cAtmo = Class.forName("com.hbm.dim.trait.CBT_Atmosphere");
+			Class<?> cWater = Class.forName("com.hbm.dim.trait.CBT_Water");
+			Class<?> cTemp = Class.forName("com.hbm.dim.trait.CBT_Temperature");
+
+			FluidType eelooAir = (ModFluids.EELOO_AIR != null && ModFluids.EELOO_AIR.type != null)
+					? ModFluids.EELOO_AIR.type : Fluids.CARBONDIOXIDE;
+			FluidType acidSea = (ModFluids.ACID_NUCLEAR_SEAWATER != null && ModFluids.ACID_NUCLEAR_SEAWATER.type != null)
+					? ModFluids.ACID_NUCLEAR_SEAWATER.type : Fluids.WATER;
+
+			Constructor<?> ctorAtmo = cAtmo.getConstructor(FluidType.class, double.class);
+			Object atmoTrait = ctorAtmo.newInstance(eelooAir, Double.valueOf(1.0D));
+
+			Constructor<?> ctorWater = cWater.getConstructor(FluidType.class);
+			Object waterTrait = ctorWater.newInstance(acidSea);
+
+			Constructor<?> ctorTemp = cTemp.getConstructor(float.class);
+			Object tempTrait = ctorTemp.newInstance(Float.valueOf(-25.0F));
+
+			Object traitArray = Array.newInstance(cTrait, 3);
+			Array.set(traitArray, 0, atmoTrait);
+			Array.set(traitArray, 1, waterTrait);
+			Array.set(traitArray, 2, tempTrait);
+			Method mWithTraits = cCelestial.getMethod("withTraits", traitArray.getClass());
+			mWithTraits.invoke(eeloo, traitArray);
+		} catch(Throwable t) {
+			MakeNTMGreatAgain.LOG.warn("[EuropaSpaceCompat] Optional Eeloo trait setup skipped: " + t.getMessage());
+		}
+
+		// 4) 注册到 CelestialBody.dimToBodyMap，确保 CelestialBody.getBody(world) / 火箭 / 轨道站全部识别 Eeloo
+		Field fDimMap = cCelestial.getDeclaredField("dimToBodyMap");
+		fDimMap.setAccessible(true);
+		Map dimMap = (Map) fDimMap.get(null);
+		if(dimMap != null) {
+			dimMap.put(Integer.valueOf(EELOO_DIMENSION_ID), eeloo);
+		}
+
+		// 5) 预热 Body.EELOO.body 缓存字段
+		try {
+			Field fBody = bodyEeloo.getClass().getDeclaredField("body");
+			fBody.setAccessible(true);
+			fBody.set(bodyEeloo, eeloo);
+		} catch(Throwable ignored) {}
+
+		// 6) 为 Body.EELOO 绑定 CelestialBedrockOre 映射（复用 Laythe 海洋卫星基岩矿表，不改动 oreTypes 长度）
+		//    防止航天版 NEI 的 OreSlopperHandler 与 ItemBedrockOreBase 调用 CelestialBedrockOre.get(EELOO).types 时空指针崩溃，
+		//    同时不新增 oreTypes 条目以免超出 ItemBedrockOreNew.icons[] 预分配数组长度。
+		try {
+			Class<?> cBedrock = Class.forName("com.hbm.items.special.ItemBedrockOreNew$CelestialBedrockOre", true,
+					EuropaSpaceCompat.class.getClassLoader());
+			Field fOreMap = cBedrock.getDeclaredField("oreMap");
+			fOreMap.setAccessible(true);
+			Map oreMap = (Map) fOreMap.get(null);
+			if(oreMap != null && !oreMap.containsKey(bodyEeloo)) {
+				Object template = null;
+				try {
+					Object laytheEnum = Enum.valueOf((Class) bodyEeloo.getClass(), "LAYTHE");
+					template = oreMap.get(laytheEnum);
+				} catch(Throwable ignored) {}
+				if(template == null && !oreMap.isEmpty()) {
+					template = oreMap.values().iterator().next();
+				}
+				if(template != null) {
+					oreMap.put(bodyEeloo, template);
+				}
+			}
+		} catch(Throwable t) {
+			MakeNTMGreatAgain.LOG.warn("[EuropaSpaceCompat] Optional Eeloo bedrock ore map binding skipped: " + t.getMessage());
+		}
+
+		// 7) 将 Eeloo 上实际生成的 HBM 矿石标记为可在 Eeloo 生成（已剔除石棉矿与钍矿）
+		try {
+			Class<?> cBlockOre = Class.forName("com.hbm.blocks.generic.BlockOre");
+			Method mAddValidBody = cBlockOre.getMethod("addValidBody", Block.class, bodyEeloo.getClass());
+			Block[] eelooHbmOres = new Block[] {
+				com.hbm.blocks.ModBlocks.ore_copper,
+				com.hbm.blocks.ModBlocks.ore_aluminium,
+				com.hbm.blocks.ModBlocks.ore_lead,
+				com.hbm.blocks.ModBlocks.ore_sulfur,
+				com.hbm.blocks.ModBlocks.ore_titanium,
+				com.hbm.blocks.ModBlocks.ore_tungsten,
+				com.hbm.blocks.ModBlocks.ore_uranium,
+				com.hbm.blocks.ModBlocks.ore_beryllium,
+				com.hbm.blocks.ModBlocks.ore_rare,
+				com.hbm.blocks.ModBlocks.ore_cinnebar,
+				com.hbm.blocks.ModBlocks.ore_cobalt,
+				com.hbm.blocks.ModBlocks.cluster_iron,
+				com.hbm.blocks.ModBlocks.cluster_titanium,
+				com.hbm.blocks.ModBlocks.cluster_aluminium,
+				com.hbm.blocks.ModBlocks.cluster_copper
+			};
+			for(Block b : eelooHbmOres) {
+				if(b != null) mAddValidBody.invoke(null, b, bodyEeloo);
+			}
+		} catch(Throwable ignored) {}
+
+		return true;
+	}
+
+	@SuppressWarnings("unchecked")
+	private static boolean registerEelooWorldProvider() throws Exception {
+		String className = "com.makentmgreatagain.europa.WorldProviderEuropaEeloo";
+		Class<? extends WorldProvider> providerClass;
+		try {
+			providerClass = (Class<? extends WorldProvider>) Class.forName(className, false, EuropaSpaceCompat.class.getClassLoader());
+		} catch(ClassNotFoundException e) {
+			byte[] bytecode = generateEelooProviderBytecode();
+			Method mDefine = ClassLoader.class.getDeclaredMethod("defineClass", String.class, byte[].class, int.class, int.class);
+			mDefine.setAccessible(true);
+			providerClass = (Class<? extends WorldProvider>) mDefine.invoke(
+					EuropaSpaceCompat.class.getClassLoader(), className, bytecode, Integer.valueOf(0), Integer.valueOf(bytecode.length));
+		}
+
+		if(!DimensionManager.isDimensionRegistered(EELOO_DIMENSION_ID)) {
+			DimensionManager.registerProviderType(EELOO_DIMENSION_ID, providerClass, false);
+			DimensionManager.registerDimension(EELOO_DIMENSION_ID, EELOO_DIMENSION_ID);
+		}
+		return true;
+	}
+
+	/**
+	 * 替换航天版 {@code ChunkAtmosphereManager.proxy} 为轻量子类：
+	 * 在欧罗巴/Eeloo 洁净室内返回纯粹的 {@code 0.75 二氧化碳 + 0.25 液氧}（彻底不含富氧空气 EARTHAIR 与 Eeloo大气），
+	 * 室外及其他维度完全委托给航天版原逻辑。
+	 */
+	private static void installIndoorAtmosphereProxy() {
+		try {
+			Class<?> cAtmo = Class.forName("com.hbm.dim.trait.CBT_Atmosphere");
+			ctorCbtAtmo = cAtmo.getConstructor(FluidType.class, double.class);
+			mCbtAtmoAnd = cAtmo.getMethod("and", FluidType.class, double.class);
+
+			String proxyName = "com.makentmgreatagain.europa.EuropaChunkAtmosphereProxy";
+			Class<?> proxyCls;
+			try {
+				proxyCls = Class.forName(proxyName, false, EuropaSpaceCompat.class.getClassLoader());
+			} catch(ClassNotFoundException e) {
+				byte[] bytes = generateAtmosphereProxyBytecode();
+				Method mDefine = ClassLoader.class.getDeclaredMethod("defineClass", String.class, byte[].class, int.class, int.class);
+				mDefine.setAccessible(true);
+				proxyCls = (Class<?>) mDefine.invoke(
+						EuropaSpaceCompat.class.getClassLoader(), proxyName, bytes, Integer.valueOf(0), Integer.valueOf(bytes.length));
+			}
+			Object instance = proxyCls.newInstance();
+			Class<?> cMgr = Class.forName("com.hbm.handler.atmosphere.ChunkAtmosphereManager");
+			Field fProxy = cMgr.getField("proxy");
+			fProxy.set(null, instance);
+			chunkAtmoProxy = instance;
+			atmoReflInit = false; // 强制重新绑定反射缓存至新 proxy
+		} catch(Throwable t) {
+			MakeNTMGreatAgain.LOG.warn("[EuropaSpaceCompat] Could not install indoor 0.75 CO2 + 0.25 LOX proxy: " + t.getMessage());
+		}
+	}
+
+	private static byte[] generateAtmosphereProxyBytecode() {
+		String self = "com/makentmgreatagain/europa/EuropaChunkAtmosphereProxy";
+		String superName = "com/hbm/handler/atmosphere/ChunkAtmosphereHandler";
+		String helper = "com/makentmgreatagain/europa/EuropaSpaceCompat";
+		String desc = "(Lnet/minecraft/world/World;IIILcom/hbm/handler/atmosphere/AtmosphereBlob;)Lcom/hbm/dim/trait/CBT_Atmosphere;";
+
+		ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+		cw.visit(Opcodes.V1_6, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, self, null, superName, null);
+
+		MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+		mv.visitCode();
+		mv.visitVarInsn(Opcodes.ALOAD, 0);
+		mv.visitMethodInsn(Opcodes.INVOKESPECIAL, superName, "<init>", "()V", false);
+		mv.visitInsn(Opcodes.RETURN);
+		mv.visitMaxs(0, 0);
+		mv.visitEnd();
+
+		mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "getAtmosphere", desc, null, null);
+		mv.visitCode();
+		mv.visitVarInsn(Opcodes.ALOAD, 1);
+		mv.visitVarInsn(Opcodes.ILOAD, 2);
+		mv.visitVarInsn(Opcodes.ILOAD, 3);
+		mv.visitVarInsn(Opcodes.ILOAD, 4);
+		mv.visitMethodInsn(Opcodes.INVOKESTATIC, helper, "getEuropaIndoorAtmosphereOverride",
+				"(Lnet/minecraft/world/World;III)Ljava/lang/Object;", false);
+		mv.visitVarInsn(Opcodes.ASTORE, 6);
+		Label fallback = new Label();
+		mv.visitVarInsn(Opcodes.ALOAD, 6);
+		mv.visitJumpInsn(Opcodes.IFNULL, fallback);
+		mv.visitVarInsn(Opcodes.ALOAD, 6);
+		mv.visitTypeInsn(Opcodes.CHECKCAST, "com/hbm/dim/trait/CBT_Atmosphere");
+		mv.visitInsn(Opcodes.ARETURN);
+		mv.visitLabel(fallback);
+		mv.visitVarInsn(Opcodes.ALOAD, 0);
+		mv.visitVarInsn(Opcodes.ALOAD, 1);
+		mv.visitVarInsn(Opcodes.ILOAD, 2);
+		mv.visitVarInsn(Opcodes.ILOAD, 3);
+		mv.visitVarInsn(Opcodes.ILOAD, 4);
+		mv.visitVarInsn(Opcodes.ALOAD, 5);
+		mv.visitMethodInsn(Opcodes.INVOKESPECIAL, superName, "getAtmosphere", desc, false);
+		mv.visitInsn(Opcodes.ARETURN);
+		mv.visitMaxs(0, 0);
+		mv.visitEnd();
+
+		cw.visitEnd();
+		return cw.toByteArray();
+	}
+
+	/** 欧罗巴/Eeloo 洁净室内气体覆写：纯 0.75 二氧化碳 + 0.25 液氧（不含富氧空气与 Eeloo大气）。 */
+	public static Object getEuropaIndoorAtmosphereOverride(World world, int x, int y, int z) {
+		if(world == null || !EuropaLostMode.isEuropaWorld(world)) return null;
+		if(EuropaCleanRoomManager.getAtmosphereHaze(world, x, y, z) >= 0.35F) return null;
+		if(ctorCbtAtmo == null || mCbtAtmoAnd == null) return null;
+		try {
+			FluidType co2 = Fluids.CARBONDIOXIDE != null ? Fluids.CARBONDIOXIDE : Fluids.AIR;
+			FluidType o2 = Fluids.OXYGEN != null ? Fluids.OXYGEN : Fluids.AIR;
+			Object atmo = ctorCbtAtmo.newInstance(co2, Double.valueOf(0.75D));
+			mCbtAtmoAnd.invoke(atmo, o2, Double.valueOf(0.25D));
+			return atmo;
+		} catch(Throwable ignored) {}
+		return null;
+	}
+
+	/** 自动探测当前运行环境（MCP 开发环境 vs SRG 混淆生产环境）的方法名，确保 ASM 子类双环境通吃。 */
+	private static String resolveMethodName(Class<?> owner, String mcpName, String srgName, Class<?>... params) {
+		try {
+			owner.getDeclaredMethod(mcpName, params);
+			return mcpName;
+		} catch(NoSuchMethodException e) {
+			return srgName;
+		}
+	}
+
+	/**
+	 * 动态生成 {@code com.makentmgreatagain.europa.WorldProviderEuropaEeloo extends com.hbm.dim.WorldProviderCelestial}。
+	 * 全部 8 个方法均为直线无分支委派调用，使用 {@link ClassWriter#COMPUTE_MAXS}，零跨类加载器解析风险。
+	 */
+	private static byte[] generateEelooProviderBytecode() {
+		String self = "com/makentmgreatagain/europa/WorldProviderEuropaEeloo";
+		String superName = "com/hbm/dim/WorldProviderCelestial";
+		String helper = "com/makentmgreatagain/europa/EuropaSpaceCompat";
+
+		String mRegisterWcm = resolveMethodName(WorldProvider.class, "registerWorldChunkManager", "func_76572_b");
+		String mCreateChunkGen = resolveMethodName(WorldProvider.class, "createChunkGenerator", "func_76555_c");
+		String mGetDimName = resolveMethodName(WorldProvider.class, "getDimensionName", "func_80007_l");
+
+		ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+		cw.visit(Opcodes.V1_7, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, self, null, superName, null);
+
+		// 1) public WorldProviderEuropaEeloo() { super(); }
+		MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+		mv.visitCode();
+		mv.visitVarInsn(Opcodes.ALOAD, 0);
+		mv.visitMethodInsn(Opcodes.INVOKESPECIAL, superName, "<init>", "()V", false);
+		mv.visitInsn(Opcodes.RETURN);
+		mv.visitMaxs(0, 0);
+		mv.visitEnd();
+
+		// 2) public void registerWorldChunkManager()
+		mv = cw.visitMethod(Opcodes.ACC_PUBLIC, mRegisterWcm, "()V", null, null);
+		mv.visitCode();
+		mv.visitVarInsn(Opcodes.ALOAD, 0);
+		mv.visitMethodInsn(Opcodes.INVOKESTATIC, helper, "initEelooChunkManager", "(Lnet/minecraft/world/WorldProvider;)V", false);
+		mv.visitInsn(Opcodes.RETURN);
+		mv.visitMaxs(0, 0);
+		mv.visitEnd();
+
+		// 3) public IChunkProvider createChunkGenerator()
+		mv = cw.visitMethod(Opcodes.ACC_PUBLIC, mCreateChunkGen, "()Lnet/minecraft/world/chunk/IChunkProvider;", null, null);
+		mv.visitCode();
+		mv.visitVarInsn(Opcodes.ALOAD, 0);
+		mv.visitMethodInsn(Opcodes.INVOKESTATIC, helper, "createEelooChunkGenerator", "(Lnet/minecraft/world/WorldProvider;)Lnet/minecraft/world/chunk/IChunkProvider;", false);
+		mv.visitInsn(Opcodes.ARETURN);
+		mv.visitMaxs(0, 0);
+		mv.visitEnd();
+
+		// 4) public String getDimensionName()
+		mv = cw.visitMethod(Opcodes.ACC_PUBLIC, mGetDimName, "()Ljava/lang/String;", null, null);
+		mv.visitCode();
+		mv.visitLdcInsn("Eeloo");
+		mv.visitInsn(Opcodes.ARETURN);
+		mv.visitMaxs(0, 0);
+		mv.visitEnd();
+
+		// 5) public Block getStone()
+		mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "getStone", "()Lnet/minecraft/block/Block;", null, null);
+		mv.visitCode();
+		mv.visitMethodInsn(Opcodes.INVOKESTATIC, helper, "getEelooStoneBlock", "()Lnet/minecraft/block/Block;", false);
+		mv.visitInsn(Opcodes.ARETURN);
+		mv.visitMaxs(0, 0);
+		mv.visitEnd();
+
+		// 6) public boolean hasIce() { return true; }
+		mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "hasIce", "()Z", null, null);
+		mv.visitCode();
+		mv.visitInsn(Opcodes.ICONST_1);
+		mv.visitInsn(Opcodes.IRETURN);
+		mv.visitMaxs(0, 0);
+		mv.visitEnd();
+
+		// 7) public float getSunBrightness(float f) { return super.getSunBrightness(f) * 0.72F; }
+		mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "getSunBrightness", "(F)F", null, null);
+		mv.visitCode();
+		mv.visitVarInsn(Opcodes.ALOAD, 0);
+		mv.visitVarInsn(Opcodes.FLOAD, 1);
+		mv.visitMethodInsn(Opcodes.INVOKESPECIAL, superName, "getSunBrightness", "(F)F", false);
+		mv.visitLdcInsn(Float.valueOf(0.72F));
+		mv.visitInsn(Opcodes.FMUL);
+		mv.visitInsn(Opcodes.FRETURN);
+		mv.visitMaxs(0, 0);
+		mv.visitEnd();
+
+		// 8) public int getRespawnDimension(EntityPlayerMP player)
+		mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "getRespawnDimension", "(Lnet/minecraft/entity/player/EntityPlayerMP;)I", null, null);
+		mv.visitCode();
+		mv.visitVarInsn(Opcodes.ALOAD, 0);
+		mv.visitVarInsn(Opcodes.ALOAD, 1);
+		mv.visitMethodInsn(Opcodes.INVOKESTATIC, helper, "getEelooRespawnDimension", "(Lnet/minecraft/world/WorldProvider;Lnet/minecraft/entity/player/EntityPlayerMP;)I", false);
+		mv.visitInsn(Opcodes.IRETURN);
+		mv.visitMaxs(0, 0);
+		mv.visitEnd();
+
+		// 9) public IRenderHandler getSkyRenderer() — 水下屏蔽未受雾效遮挡的星空与土星环，修复海底透视穿帮
+		mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "getSkyRenderer", "()Lnet/minecraftforge/client/IRenderHandler;", null, null);
+		mv.visitCode();
+		mv.visitVarInsn(Opcodes.ALOAD, 0);
+		mv.visitMethodInsn(Opcodes.INVOKESTATIC, helper, "getEelooSkyRenderer", "(Lnet/minecraft/world/WorldProvider;)Lnet/minecraftforge/client/IRenderHandler;", false);
+		mv.visitInsn(Opcodes.ARETURN);
+		mv.visitMaxs(0, 0);
+		mv.visitEnd();
+
+		// 10) public ChunkCoordinates getSpawnPoint() — 绕过 DerivedWorldInfo 返回主世界随机出生点的问题，直接锚定孤台二楼起居室
+		mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "getSpawnPoint", "()Lnet/minecraft/util/ChunkCoordinates;", null, null);
+		mv.visitCode();
+		mv.visitVarInsn(Opcodes.ALOAD, 0);
+		mv.visitMethodInsn(Opcodes.INVOKESTATIC, helper, "getEelooSpawnPoint", "(Lnet/minecraft/world/WorldProvider;)Lnet/minecraft/util/ChunkCoordinates;", false);
+		mv.visitInsn(Opcodes.ARETURN);
+		mv.visitMaxs(0, 0);
+		mv.visitEnd();
+
+		// 11) public ChunkCoordinates getRandomizedSpawnPoint() — 重生时直接落入起居室室内坐标，避免随机偏移/屋顶偏移导致区块未下发而卡死
+		mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "getRandomizedSpawnPoint", "()Lnet/minecraft/util/ChunkCoordinates;", null, null);
+		mv.visitCode();
+		mv.visitVarInsn(Opcodes.ALOAD, 0);
+		mv.visitMethodInsn(Opcodes.INVOKESTATIC, helper, "getEelooRandomizedSpawnPoint", "(Lnet/minecraft/world/WorldProvider;)Lnet/minecraft/util/ChunkCoordinates;", false);
+		mv.visitInsn(Opcodes.ARETURN);
+		mv.visitMaxs(0, 0);
+		mv.visitEnd();
+
+		cw.visitEnd();
+		return cw.toByteArray();
+	}
+
+	// ---- ASM 生成的 WorldProviderEuropaEeloo 静态委派目标 ----
+
+	public static net.minecraftforge.client.IRenderHandler getEelooSkyRenderer(WorldProvider provider) {
+		if(!FMLCommonHandler.instance().getEffectiveSide().isClient()) return null;
+		try {
+			Class<?> cls = Class.forName("com.makentmgreatagain.europa.EuropaClientHandler");
+			Method m = cls.getMethod("getEelooSkyRenderer");
+			Object res = m.invoke(null);
+			if(res instanceof net.minecraftforge.client.IRenderHandler) {
+				return (net.minecraftforge.client.IRenderHandler) res;
+			}
+		} catch(Throwable ignored) {}
+		return null;
+	}
+
+	public static void initEelooChunkManager(WorldProvider provider) {
+		if(provider != null) {
+			provider.worldChunkMgr = new WorldChunkManagerHell(BiomeGenBase.deepOcean, 0.0F);
+		}
+	}
+
+	public static IChunkProvider createEelooChunkGenerator(WorldProvider provider) {
+		return new ChunkProviderEuropaLost(provider.worldObj, provider.getSeed());
+	}
+
+	public static Block getEelooStoneBlock() {
+		if(ModBlocks.eeloo_rock != null) return ModBlocks.eeloo_rock;
+		return ModBlocks.corroded_seabed_rock != null ? ModBlocks.corroded_seabed_rock : Blocks.stone;
+	}
+
+	public static ChunkCoordinates getEelooSpawnPoint(WorldProvider provider) {
+		if(provider != null && provider.worldObj != null && EuropaLostMode.isEuropaSave(provider.worldObj)) {
+			return new ChunkCoordinates(
+					EuropaStarterBaseBuilder.SPAWN_X,
+					EuropaStarterBaseBuilder.SPAWN_Y,
+					EuropaStarterBaseBuilder.SPAWN_Z);
+		}
+		return new ChunkCoordinates(0, EuropaLostMode.SEA_LEVEL + 2, 0);
+	}
+
+	public static ChunkCoordinates getEelooRandomizedSpawnPoint(WorldProvider provider) {
+		if(provider != null && provider.worldObj != null && EuropaLostMode.isEuropaSave(provider.worldObj)) {
+			if(!provider.worldObj.isRemote) {
+				ensureEelooStarterBase();
+			}
+			return new ChunkCoordinates(
+					EuropaStarterBaseBuilder.SPAWN_X,
+					EuropaStarterBaseBuilder.SPAWN_Y,
+					EuropaStarterBaseBuilder.SPAWN_Z);
+		}
+		ChunkCoordinates cc = getEelooSpawnPoint(provider);
+		if(provider != null && provider.worldObj != null) {
+			cc.posY = provider.worldObj.getTopSolidOrLiquidBlock(cc.posX, cc.posZ);
+		}
+		return cc;
+	}
+
+	public static int getEelooRespawnDimension(WorldProvider provider, EntityPlayerMP player) {
+		if(provider != null && provider.worldObj != null && EuropaLostMode.isEuropaSave(provider.worldObj)) {
+			// 若玩家乘火箭重返 Kerbin 后在主世界睡过床且 Eeloo 无床位，尊重主世界床位；否则默认始终在 Eeloo 重生
+			if(player != null && player.getBedLocation(EELOO_DIMENSION_ID) == null && player.getBedLocation(0) != null) {
+				return 0;
+			}
+			return EELOO_DIMENSION_ID;
+		}
+		if(player != null && player.getBedLocation(EELOO_DIMENSION_ID) != null) {
+			return EELOO_DIMENSION_ID;
+		}
+		return 0;
+	}
+
+	// ---- 航天版开局/重生直传 Eeloo 孤台二楼起居室（保留 Kerbin 主世界供火箭返航） ----
+
+	/** 持久化标记：记录 Eeloo 维度是否已建好初始孤台，避免多人加入或重启重复覆盖玩家改造。 */
+	public static final class EelooBaseSavedData extends WorldSavedData {
+		public boolean baseBuilt = false;
+
+		public EelooBaseSavedData(String name) {
+			super(name);
+		}
+
+		@Override
+		public void readFromNBT(NBTTagCompound nbt) {
+			this.baseBuilt = nbt.getBoolean("baseBuilt");
+		}
+
+		@Override
+		public void writeToNBT(NBTTagCompound nbt) {
+			nbt.setBoolean("baseBuilt", this.baseBuilt);
+		}
+	}
+
+	/** 精确坐标传送器：直接把玩家落入目标维度室内准确坐标，绝不搜索屋顶。 */
+	private static final class ExactCoordTeleporter extends Teleporter {
+		private final double tx, ty, tz;
+		private final float yaw;
+
+		ExactCoordTeleporter(WorldServer targetWorld, double tx, double ty, double tz, float yaw) {
+			super(targetWorld);
+			this.tx = tx;
+			this.ty = ty;
+			this.tz = tz;
+			this.yaw = yaw;
+		}
+
+		@Override
+		public void placeInPortal(Entity entity, double ox, double oy, double oz, float rotationYaw) {
+			entity.fallDistance = 0.0F;
+			entity.motionX = 0.0D;
+			entity.motionY = 0.0D;
+			entity.motionZ = 0.0D;
+			entity.setLocationAndAngles(this.tx, this.ty, this.tz, this.yaw, 0.0F);
+		}
+
+		@Override
+		public boolean placeInExistingPortal(Entity entity, double x, double y, double z, float yaw) {
+			placeInPortal(entity, x, y, z, yaw);
+			return true;
+		}
+
+		@Override
+		public boolean makePortal(Entity entity) {
+			return true;
+		}
+	}
+
+	/** 确保 Eeloo 维度已生成一次初始孤台-01（幂等）。 */
+	public static WorldServer ensureEelooStarterBase() {
+		MinecraftServer server = MinecraftServer.getServer();
+		if(server == null) return null;
+		WorldServer eeloo = server.worldServerForDimension(EELOO_DIMENSION_ID);
+		if(eeloo == null) return null;
+
+		EelooBaseSavedData data = (EelooBaseSavedData) eeloo.perWorldStorage.loadData(EelooBaseSavedData.class, EELOO_BASE_DATA_NAME);
+		if(data == null) {
+			data = new EelooBaseSavedData(EELOO_BASE_DATA_NAME);
+			eeloo.perWorldStorage.setData(EELOO_BASE_DATA_NAME, data);
+		}
+		if(!data.baseBuilt) {
+			eeloo.getWorldInfo().setSpawnPosition(
+					EuropaStarterBaseBuilder.SPAWN_X,
+					EuropaStarterBaseBuilder.SPAWN_Y,
+					EuropaStarterBaseBuilder.SPAWN_Z);
+			EuropaStarterBaseBuilder.build(eeloo);
+			data.baseBuilt = true;
+			data.markDirty();
+		}
+		return eeloo;
+	}
+
+	/** 航天版模式下，将玩家精准送入 Eeloo (dim=413026) 孤台二楼生活起居室。 */
+	public static boolean transferPlayerToEelooCrewQuarters(EntityPlayerMP player) {
+		if(player == null || !isEelooModeActive()) return false;
+		MinecraftServer server = MinecraftServer.getServer();
+		if(server == null) return false;
+		WorldServer eeloo = ensureEelooStarterBase();
+		if(eeloo == null) return false;
+
+		double tx = EuropaStarterBaseBuilder.SPAWN_X + 0.5D;
+		double ty = EuropaStarterBaseBuilder.SPAWN_Y + 0.1D;
+		double tz = EuropaStarterBaseBuilder.SPAWN_Z + 0.5D;
+
+		// 关键修复：PlayerRespawnEvent 在 NetHandlerPlayServer.processClientStatus 覆写 playerEntity 之前触发；
+		// 必须先将 playerNetServerHandler.playerEntity 绑定到当前新玩家实体，否则 setPlayerLocation 只会移动已死亡旧实体，
+		// 导致服务端新实体坐标停留在远处、目标区块永不下发、客户端永远卡在空虚天空 (-1, 73, 3)！
+		if(player.playerNetServerHandler != null && player.playerNetServerHandler.playerEntity != player) {
+			player.playerNetServerHandler.playerEntity = player;
+		}
+
+		if(player.dimension != EELOO_DIMENSION_ID) {
+			server.getConfigurationManager().transferPlayerToDimension(
+					player, EELOO_DIMENSION_ID, new ExactCoordTeleporter(eeloo, tx, ty, tz, 180.0F));
+		}
+		player.fallDistance = 0.0F;
+		player.motionX = 0.0D;
+		player.motionY = 0.0D;
+		player.motionZ = 0.0D;
+		player.setLocationAndAngles(tx, ty, tz, 180.0F, 0.0F);
+		eeloo.theChunkProviderServer.loadChunk(MathHelper.floor_double(tx) >> 4, MathHelper.floor_double(tz) >> 4);
+		eeloo.getPlayerManager().updatePlayerPertinentChunks(player);
+		if(player.playerNetServerHandler != null) {
+			player.playerNetServerHandler.setPlayerLocation(tx, ty, tz, 180.0F, 0.0F);
+		} else {
+			player.setPositionAndUpdate(tx, ty, tz);
+		}
+		return true;
+	}
+
+	// ---- 航天版大气/空气泵双向互通 ----
+
+	public static FluidType getSpaceEarthAirFluid() {
+		if(cachedSpaceEarthAir != null) return cachedSpaceEarthAir;
+		if(isSpaceModLoaded()) {
+			try {
+				Field f = Fluids.class.getField("EARTHAIR");
+				Object val = f.get(null);
+				if(val instanceof FluidType) {
+					cachedSpaceEarthAir = (FluidType) val;
+					return cachedSpaceEarthAir;
+				}
+			} catch(Throwable ignored) {}
+		}
+		cachedSpaceEarthAir = Fluids.AIR;
+		return cachedSpaceEarthAir;
+	}
+
+	private static void ensureAtmosphereReflection() {
+		if(atmoReflInit) return;
+		atmoReflInit = true;
+		if(!isSpaceModLoaded()) return;
+		try {
+			Class<?> mgr = Class.forName("com.hbm.handler.atmosphere.ChunkAtmosphereManager");
+			cIAtmosphereProvider = Class.forName("com.hbm.handler.atmosphere.IAtmosphereProvider");
+			Field fProxy = mgr.getField("proxy");
+			chunkAtmoProxy = fProxy.get(null);
+			if(chunkAtmoProxy != null) {
+				Class<?> cAtmo = Class.forName("com.hbm.dim.trait.CBT_Atmosphere");
+				mCanBreatheLiving = chunkAtmoProxy.getClass().getMethod("canBreathe", EntityLivingBase.class);
+				mCanBreatheAtmo = chunkAtmoProxy.getClass().getMethod("canBreathe", cAtmo);
+				mGetAtmoCoords = chunkAtmoProxy.getClass().getMethod("getAtmosphere", World.class, int.class, int.class, int.class);
+				mRegisterAtmosphere = chunkAtmoProxy.getClass().getMethod("registerAtmosphere", cIAtmosphereProvider);
+				mUnregisterAtmosphere = chunkAtmoProxy.getClass().getMethod("unregisterAtmosphere", cIAtmosphereProvider);
+			}
+		} catch(Throwable ignored) {
+			chunkAtmoProxy = null;
+			mCanBreatheLiving = null;
+			mCanBreatheAtmo = null;
+			mGetAtmoCoords = null;
+			mRegisterAtmosphere = null;
+			mUnregisterAtmosphere = null;
+			cIAtmosphereProvider = null;
+		}
+	}
+
+	/**
+	 * 航天版大气/空气泵互通检查：
+	 * 玩家处于航天版 {@code TileEntityAirPump} 维持的可呼吸室内时返回 true，免受欧罗巴大气中毒。
+	 */
+	public static boolean isBreathableBySpaceMod(EntityPlayer player) {
+		if(player == null || !isSpaceModLoaded()) return false;
+		ensureAtmosphereReflection();
+		if(chunkAtmoProxy != null && mCanBreatheLiving != null) {
+			try {
+				Object res = mCanBreatheLiving.invoke(chunkAtmoProxy, player);
+				if(res instanceof Boolean && ((Boolean) res).booleanValue()) {
+					return true;
+				}
+			} catch(Throwable ignored) {}
+		}
+		return false;
+	}
+
+	/** 航天版指定坐标空气可呼吸检查（用于判定植物是否在航天版原生空气泵洁净室内）。 */
+	public static boolean isBreathableBySpaceModAt(World world, int x, int y, int z) {
+		if(world == null || !isSpaceModLoaded()) return false;
+		ensureAtmosphereReflection();
+		if(chunkAtmoProxy != null && mGetAtmoCoords != null && mCanBreatheAtmo != null) {
+			try {
+				Object atmo = mGetAtmoCoords.invoke(chunkAtmoProxy, world, Integer.valueOf(x), Integer.valueOf(y), Integer.valueOf(z));
+				if(atmo != null) {
+					Object res = mCanBreatheAtmo.invoke(chunkAtmoProxy, atmo);
+					if(res instanceof Boolean && ((Boolean) res).booleanValue()) {
+						return true;
+					}
+				}
+			} catch(Throwable ignored) {}
+		}
+		return false;
+	}
+
+	/** 航天版下，将正常运转的正压空气洗涤机同步注册为航天版 {@code IAtmosphereProvider}（全星球通用）。 */
+	public static void registerScrubberAtmosphere(final TileEntityPositiveAirScrubber scrubber) {
+		if(scrubber == null || scrubber.getWorldObj() == null || scrubber.getWorldObj().isRemote) return;
+		if(!isSpaceModLoaded()) return;
+		ensureAtmosphereReflection();
+		if(chunkAtmoProxy == null || mRegisterAtmosphere == null || cIAtmosphereProvider == null) return;
+		if(SCRUBBER_PROXIES.containsKey(scrubber)) return;
+
+		try {
+			final FluidType indoorOxy = Fluids.OXYGEN != null ? Fluids.OXYGEN : Fluids.AIR;
+			Object proxy = Proxy.newProxyInstance(
+					cIAtmosphereProvider.getClassLoader(),
+					new Class<?>[] { cIAtmosphereProvider },
+					new InvocationHandler() {
+						@Override
+						public Object invoke(Object p, Method method, Object[] args) {
+							String name = method.getName();
+							if("getWorld".equals(name)) return scrubber.getWorldObj();
+							if("getMaxBlobRadius".equals(name)) return Integer.valueOf(32);
+							if("getRootPosition".equals(name)) return new ThreeInts(scrubber.xCoord, scrubber.yCoord + 3, scrubber.zCoord);
+							if("getFluidType".equals(name)) return indoorOxy;
+							if("getFluidPressure".equals(name)) return Double.valueOf(0.25D);
+							if("equals".equals(name)) return Boolean.valueOf(p == (args != null && args.length > 0 ? args[0] : null));
+							if("hashCode".equals(name)) return Integer.valueOf(System.identityHashCode(p));
+							if("toString".equals(name)) return "EuropaScrubberAtmoProxy@" + scrubber.xCoord + "," + scrubber.yCoord + "," + scrubber.zCoord;
+							return null;
+						}
+					});
+			mRegisterAtmosphere.invoke(chunkAtmoProxy, proxy);
+			SCRUBBER_PROXIES.put(scrubber, proxy);
+		} catch(Throwable ignored) {}
+	}
+
+	/**
+	 * 航天版低温蒸馏塔 ({@code CryoRecipes}) 配方注册（支持配方重载自动重注）：
+	 * 1000 mB Eeloo大气 → 450 mB 四氟化硅 + 250 mB 氯气 + 200 mB 二氧化硫 + 100 mB 液氧
+	 * （CryoRecipes 内部以 100 mB 为基准单位，NEI 自动 ×10 显示为 1000 mB）。
+	 */
+	@SuppressWarnings({ "unchecked", "rawtypes" })
+	public static void registerEelooCryoRecipe() {
+		if(!isSpaceModLoaded()) return;
+		FluidType eelooAir = (ModFluids.EELOO_AIR != null) ? ModFluids.EELOO_AIR.type : null;
+		FluidType sif4 = (ModFluids.SILICON_TETRAFLUORIDE != null) ? ModFluids.SILICON_TETRAFLUORIDE.type : null;
+		FluidType so2 = (ModFluids.SULFUR_DIOXIDE != null) ? ModFluids.SULFUR_DIOXIDE.type : null;
+		if(eelooAir == null || eelooAir == Fluids.NONE || sif4 == null || sif4 == Fluids.NONE
+				|| so2 == null || so2 == Fluids.NONE || Fluids.CHLORINE == null || Fluids.OXYGEN == null) {
+			return;
+		}
+		try {
+			Class<?> cCryo = Class.forName("com.hbm.inventory.recipes.CryoRecipes");
+			Field fRecipes = cCryo.getDeclaredField("recipes");
+			fRecipes.setAccessible(true);
+			Map map = (Map) fRecipes.get(null);
+			if(map != null) {
+				map.put(eelooAir, new Tuple.Quartet<FluidStack, FluidStack, FluidStack, FluidStack>(
+						new FluidStack(sif4, 45),
+						new FluidStack(Fluids.CHLORINE, 25),
+						new FluidStack(so2, 20),
+						new FluidStack(Fluids.OXYGEN, 10)));
+			}
+		} catch(Throwable t) {
+			MakeNTMGreatAgain.LOG.warn("[EuropaSpaceCompat] Failed to register Eeloo CryoRecipes entry: " + t.getMessage());
+		}
+	}
+
+	/** 洗涤机停机、漏气或卸载时同步从航天版 {@code ChunkAtmosphereManager} 注销。 */
+	public static void unregisterScrubberAtmosphere(TileEntityPositiveAirScrubber scrubber) {
+		if(scrubber == null || !isSpaceModLoaded()) return;
+		Object proxy = SCRUBBER_PROXIES.remove(scrubber);
+		if(proxy == null || chunkAtmoProxy == null || mUnregisterAtmosphere == null) return;
+		try {
+			mUnregisterAtmosphere.invoke(chunkAtmoProxy, proxy);
+		} catch(Throwable ignored) {}
+	}
+
+	/** 航天版下，为「已拆洗涤机但仍保持严密气密的洁净室」维持 IAtmosphereProvider，防止密闭室内变成 Eeloo大气。 */
+	public static void registerResidualAtmosphere(final World world, long zoneKey, final int rootX, final int rootY, final int rootZ) {
+		if(world == null || world.isRemote || world.provider == null || !isSpaceModLoaded()) return;
+		ensureAtmosphereReflection();
+		if(chunkAtmoProxy == null || mRegisterAtmosphere == null || cIAtmosphereProvider == null) return;
+
+		int dim = world.provider.dimensionId;
+		synchronized(RESIDUAL_PROXIES) {
+			Map<Long, Object> dimMap = RESIDUAL_PROXIES.get(Integer.valueOf(dim));
+			if(dimMap != null && dimMap.containsKey(Long.valueOf(zoneKey))) return;
+			try {
+				final FluidType indoorOxy = Fluids.OXYGEN != null ? Fluids.OXYGEN : Fluids.AIR;
+				Object proxy = Proxy.newProxyInstance(
+						cIAtmosphereProvider.getClassLoader(),
+						new Class<?>[] { cIAtmosphereProvider },
+						new InvocationHandler() {
+							@Override
+							public Object invoke(Object p, Method method, Object[] args) {
+								String name = method.getName();
+								if("getWorld".equals(name)) return world;
+								if("getMaxBlobRadius".equals(name)) return Integer.valueOf(32);
+								if("getRootPosition".equals(name)) return new ThreeInts(rootX, rootY, rootZ);
+								if("getFluidType".equals(name)) return indoorOxy;
+								if("getFluidPressure".equals(name)) return Double.valueOf(0.25D);
+								if("equals".equals(name)) return Boolean.valueOf(p == (args != null && args.length > 0 ? args[0] : null));
+								if("hashCode".equals(name)) return Integer.valueOf(System.identityHashCode(p));
+								if("toString".equals(name)) return "EuropaResidualAtmoProxy@" + rootX + "," + rootY + "," + rootZ;
+								return null;
+							}
+						});
+				mRegisterAtmosphere.invoke(chunkAtmoProxy, proxy);
+				if(dimMap == null) {
+					dimMap = new java.util.HashMap<Long, Object>();
+					RESIDUAL_PROXIES.put(Integer.valueOf(dim), dimMap);
+				}
+				dimMap.put(Long.valueOf(zoneKey), proxy);
+			} catch(Throwable ignored) {}
+		}
+	}
+
+	/** 当无洗涤机密闭室发生漏气或被新洗涤机接管时，注销其残留大气代理。 */
+	public static void unregisterResidualAtmosphere(World world, long zoneKey) {
+		if(world == null || world.provider == null || !isSpaceModLoaded()) return;
+		Object proxy = null;
+		synchronized(RESIDUAL_PROXIES) {
+			Map<Long, Object> dimMap = RESIDUAL_PROXIES.get(Integer.valueOf(world.provider.dimensionId));
+			if(dimMap != null) {
+				proxy = dimMap.remove(Long.valueOf(zoneKey));
+			}
+		}
+		if(proxy != null && chunkAtmoProxy != null && mUnregisterAtmosphere != null) {
+			try {
+				mUnregisterAtmosphere.invoke(chunkAtmoProxy, proxy);
+			} catch(Throwable ignored) {}
+		}
+	}
+
+	/** 维度卸载时清空残留大气代理映射。 */
+	public static void clearResidualAtmospheres(int dim) {
+		synchronized(RESIDUAL_PROXIES) {
+			RESIDUAL_PROXIES.remove(Integer.valueOf(dim));
+		}
+	}
+}

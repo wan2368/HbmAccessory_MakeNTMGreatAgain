@@ -49,6 +49,30 @@ public class CommonProxy {
         cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
                 com.makentmgreatagain.entity.EntityThrownBottle.class,
                 "mnga_thrown_bottle", 1, MakeNTMGreatAgain.instance, 64, 5, true);
+        cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
+                com.makentmgreatagain.europa.EntityAcidHoverboat.class,
+                "mnga_acid_hoverboat", 2, MakeNTMGreatAgain.instance, 80, 2, true);
+        cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
+                com.makentmgreatagain.europa.entity.EntityFluorofin.class,
+                "mnga_fluorofin", 3, MakeNTMGreatAgain.instance, 64, 3, true);
+        cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
+                com.makentmgreatagain.europa.entity.EntitySulfurRay.class,
+                "mnga_sulfur_ray", 4, MakeNTMGreatAgain.instance, 80, 3, true);
+        cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
+                com.makentmgreatagain.europa.entity.EntityNitrosylEel.class,
+                "mnga_nitrosyl_eel", 5, MakeNTMGreatAgain.instance, 80, 2, true);
+        cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
+                com.makentmgreatagain.europa.entity.EntityVentChimera.class,
+                "mnga_vent_chimera", 6, MakeNTMGreatAgain.instance, 80, 3, true);
+        cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
+                com.makentmgreatagain.europa.entity.EntityAcidPetrel.class,
+                "mnga_acid_petrel", 7, MakeNTMGreatAgain.instance, 80, 3, true);
+        cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
+                com.makentmgreatagain.europa.entity.EntityCorroShrike.class,
+                "mnga_corro_shrike", 8, MakeNTMGreatAgain.instance, 128, 2, true);
+        cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
+                com.makentmgreatagain.europa.entity.EntitySeabedCentipede.class,
+                "mnga_seabed_centipede", 9, MakeNTMGreatAgain.instance, 96, 2, true);
     }
 
     /** 主初始化：注册本模组自己的合成配方（原版工作台配方，不依赖 HBM）。 */
@@ -71,6 +95,8 @@ public class CommonProxy {
         cpw.mods.fml.common.FMLCommonHandler.instance().bus().register(new CigaretteKillHandler());
         // 高级合金刀片磨满自动变损坏刀片（ServerTickEvent 走 FML 总线）
         cpw.mods.fml.common.FMLCommonHandler.instance().bus().register(new ShredderBladeHandler());
+        // 白砷粉尘暴露计时与药水结算（PlayerTickEvent 走 FML 总线）
+        cpw.mods.fml.common.FMLCommonHandler.instance().bus().register(com.makentmgreatagain.hazard.HazardTypeArsenic.INSTANCE);
         // Hover jetpack: drive flight logic when worn standalone in the chest slot
         // PlayerTickEvent 是 FML 事件总线，注册到 Forge 总线会永远收不到（导致单穿不工作）
         cpw.mods.fml.common.FMLCommonHandler.instance().bus().register(new com.makentmgreatagain.hook.HoverJetpackStandaloneHandler());
@@ -82,6 +108,8 @@ public class CommonProxy {
 
         // 全套移动速度（加速/减速）：必须走 PlayerTick，才能做到脱甲/死亡后自动摘掉修饰符
         cpw.mods.fml.common.FMLCommonHandler.instance().bus().register(new com.makentmgreatagain.hook.ArmorSpeedHandler());
+        // 欧罗巴失联原生海洋鱼类生态生成器（仅欧罗巴维度生效）
+        cpw.mods.fml.common.FMLCommonHandler.instance().bus().register(new com.makentmgreatagain.europa.entity.EuropaFishSpawner());
 
         // 耐摔合金全套：免伤（摔落除外）、摔死 manout 音效、空手攻击震撼走 Forge 总线；
         // 防火是 PlayerTickEvent，属 FML 总线 —— 同一个实例要挂两处，缺一条对应规则就永远收不到
@@ -93,6 +121,9 @@ public class CommonProxy {
         com.makentmgreatagain.brew.BrewDrunkHandler drunkHandler = new com.makentmgreatagain.brew.BrewDrunkHandler();
         MinecraftForge.EVENT_BUS.register(drunkHandler);
         cpw.mods.fml.common.FMLCommonHandler.instance().bus().register(drunkHandler);
+
+        // 「欧罗巴失联」第 1 期事件（铁桶舀酸腐核海水销毁惩罚、世界出生点与临时落脚台）
+        com.makentmgreatagain.europa.EuropaLostMode.registerEvents();
 
         // 发射器支持直接掷出成品酒瓶
         if(com.makentmgreatagain.init.ModItems.industrial_bottle != null) {
@@ -143,6 +174,11 @@ public class CommonProxy {
      */
     public boolean isLocalPlayerChargingBottle(net.minecraft.item.ItemStack stack) {
         return false;
+    }
+
+    /** 按当前运行端语言本地化键名（客户端随玩家语言切换，专用服回退服务端翻译）。 */
+    public String localize(String key) {
+        return net.minecraft.util.StatCollector.translateToLocal(key);
     }
 
     public void postInit(FMLPostInitializationEvent event) {
@@ -242,6 +278,7 @@ public class CommonProxy {
 
     /** 服务端启动时执行，注册命令用。 */
     public void serverStarting(FMLServerStartingEvent event) {
+        event.registerServerCommand(new com.makentmgreatagain.europa.CommandEuropaStorm());
     }
 
     /**
@@ -313,9 +350,29 @@ public class CommonProxy {
      * 对处于 5×5 余热管道内部或出气口前的本地客户端玩家施加按排气质量流量定标的三维气动力（支持向上托举与终端速度封顶）。
      * {@code reach > 0} 时按距喷口 {@code (ox, oy, oz)} 的轴向距离平滑衰减；{@code reach <= 0} 表示管内均匀流。
      */
-    public void applyHotGasDuctPushToLocalPlayer(World world,
-            double minX, double minY, double minZ, double maxX, double maxY, double maxZ,
-            double ux, double uy, double uz, double flowKgS,
-            double ox, double oy, double oz, double reach) {
-    }
+	public void applyHotGasDuctPushToLocalPlayer(World world,
+			double minX, double minY, double minZ, double maxX, double maxY, double maxZ,
+			double ux, double uy, double uz, double flowKgS,
+			double ox, double oy, double oz, double reach) {
+	}
+
+	/** 欧罗巴热液喷口喷前预兆粒子：仅客户端生效，专用服务端空实现。 */
+	public void tickHydrothermalVentWarning(World world, int x, int y, int z, boolean playHiss) {
+	}
+
+	/** 欧罗巴热液喷口高温射流粒子：仅客户端生效，专用服务端空实现。 */
+	public void tickHydrothermalVentJet(World world, int x, int y, int z, int cycleTick, int jetHeight) {
+	}
+
+	/** 欧罗巴火山大喷发蓄压前震视觉/震屏：仅客户端生效，专用服务端空实现。 */
+	public void startVolcanoPreEruption(int cx, int cy, int cz) {
+	}
+
+	/** 欧罗巴火山大喷发主爆发冲天喷柱/冲击波/弹道：仅客户端生效，专用服务端空实现。 */
+	public void startVolcanoMainEruption(int cx, int cy, int cz, int[] arcs) {
+	}
+
+	/** 欧罗巴强风酸雾暴状态同步至客户端：仅客户端生效，专用服务端空实现。 */
+	public void syncEuropaStormClient(int state, float windAngle, float intensity, float pressureKpa, int remainingTicks) {
+	}
 }

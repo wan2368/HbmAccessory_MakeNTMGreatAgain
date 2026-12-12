@@ -78,6 +78,30 @@ public class ModNetwork {
 				com.makentmgreatagain.packet.CellarBuffSyncPacket.class,
 				10,
 				Side.CLIENT);
+		// 欧罗巴失联：玩家所在位置大气雾霾浓度同步（S→C，驱动淡酸绿雾霾层与室内净化过渡）
+		NETWORK.registerMessage(
+				com.makentmgreatagain.packet.EuropaAtmosphereSyncPacket.Handler.class,
+				com.makentmgreatagain.packet.EuropaAtmosphereSyncPacket.class,
+				11,
+				Side.CLIENT);
+		// 欧罗巴失联：当前存档模式标记同步（S→C，按存档精准挂载/卸载欧罗巴专属配方）
+		NETWORK.registerMessage(
+				com.makentmgreatagain.packet.EuropaModeSyncPacket.Handler.class,
+				com.makentmgreatagain.packet.EuropaModeSyncPacket.class,
+				12,
+				Side.CLIENT);
+		// 欧罗巴火山口满凝大喷发：蓄压地震、重型爆炸音效、火山喷柱与凝晶矿抛射弹道同步（S→C）
+		NETWORK.registerMessage(
+				com.makentmgreatagain.packet.VolcanoEruptionPacket.Handler.class,
+				com.makentmgreatagain.packet.VolcanoEruptionPacket.class,
+				13,
+				Side.CLIENT);
+		// 欧罗巴周期性强风酸雾暴：阶段/风向/强度/气压/剩余时间同步（S→C）
+		NETWORK.registerMessage(
+				com.makentmgreatagain.packet.EuropaStormSyncPacket.Handler.class,
+				com.makentmgreatagain.packet.EuropaStormSyncPacket.class,
+				14,
+				Side.CLIENT);
 		// 成就走 Minecraft 原生的 S37PacketStatistics，不再需要自定义包
 	}
 }

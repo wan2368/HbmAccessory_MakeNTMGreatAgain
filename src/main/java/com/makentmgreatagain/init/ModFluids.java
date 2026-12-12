@@ -1179,6 +1179,158 @@ public final class ModFluids {
             .canister(0x8C6CFF)
             .tankTexture("tank_XEN_ESSENCE");
 
+    /** 高能混合燃气：天然气与丙烷经蒸汽/加氢重整混合的高热值清洁气体燃料，面向工业燃气轮机。 */
+    public static final FluidDef HIGH_ENERGY_GAS = def("HIGH_ENERGY_GAS", 2097, 0x4BE8D8, "high_energy_gas")
+            .gaseous()
+            .temp(20)
+            .hazard(0, 4, 1, EnumSymbol.NONE)
+            .polluting(new FT_Polluting().burn(PollutionType.SOOT, Fluids.SOOT_GAS * 0.5F))
+            .fuel(1_500_000L, FuelGrade.GAS, 3.0D)
+            .gasTank(0x4BE8D8, 0xFFE97F)
+            .tankTexture("tank_HIGH_ENERGY_GAS");
+
+    /** 液化高能混合燃气：高能混合燃气经加压液化浓缩的高密度液体燃料，对标原版石油气与 LPG 关系。 */
+    public static final FluidDef LIQUEFIED_HIGH_ENERGY_GAS = def("LIQUEFIED_HIGH_ENERGY_GAS", 2098, 0x1FA8FF, "liquefied_high_energy_gas")
+            .liquid()
+            .temp(-40)
+            .hazard(0, 3, 1, EnumSymbol.NONE)
+            .polluting(new FT_Polluting().burn(PollutionType.SOOT, Fluids.SOOT_GAS))
+            .fuel(3_000_000L, FuelGrade.HIGH, 3.2D)
+            .canister(0x1FA8FF)
+            .tankTexture("tank_LIQUEFIED_HIGH_ENERGY_GAS");
+
+    /** 丙烷：由液化石油气分馏或石油气加氢裂解得到的中热值 C3 烃气体，可调配高能混合燃气或环氧化制环氧丙烷。 */
+    public static final FluidDef PROPANE = def("PROPANE", 2099, 0xF2A65A, "propane")
+            .gaseous()
+            .temp(20)
+            .hazard(0, 4, 1, EnumSymbol.NONE)
+            .polluting(new FT_Polluting().burn(PollutionType.SOOT, Fluids.SOOT_GAS))
+            .fuel(900_000L, FuelGrade.GAS, 2.0D)
+            .gasTank(0xF2A65A, 0xFFE97F)
+            .tankTexture("tank_PROPANE");
+
+    // =====================================================================================
+    //  「欧罗巴失联」(Europa Lost) 海洋重工流体线 · id 2100+
+    // =====================================================================================
+
+    /**
+     * 酸腐核海水：欧罗巴失联全图海洋的强酸含辐原生海水。
+     *
+     * <p>强腐蚀 (rating=80 > 50) + {@code leadContainer()}：禁止铁桶、铁罐、普通钢桶与普通储罐盛装，
+     * 仅允许 HBM 危险品铅罐与前期耐酸铅陶罐搬运。</p>
+     */
+    public static final FluidDef ACID_NUCLEAR_SEAWATER = def("ACID_NUCLEAR_SEAWATER", 2100, 0x7A822E, "acid_nuclear_seawater")
+            .liquid()
+            .temp(-35)
+            .hazard(4, 0, 2, EnumSymbol.ACID)
+            .corrosive(80)
+            .ventRadiation(0.05F)
+            .trait(new FT_Poison(true, 3))
+            .polluting(new FT_Polluting()
+                    .release(PollutionType.POISON, 0.0005F)
+                    .release(PollutionType.HEAVYMETAL,
+                            com.hbm.handler.pollution.PollutionHandler.HEAVY_METAL_PER_SECOND * 0.05F))
+            .leadContainer();
+
+    /**
+     * Eeloo 大气：欧罗巴/Eeloo 卫星专属强酸有毒大气（1.00 atm），
+     * 低温分馏 1000 mB 可产出 450 mB 四氟化硅 + 250 mB 氯气 + 200 mB 二氧化硫 + 100 mB 液氧。
+     */
+    public static final FluidDef EELOO_AIR = def("EELOO_AIR", 2101, 0x8FA858, "eeloo_air")
+            .gaseous()
+            .temp(-25)
+            .hazard(4, 0, 0, EnumSymbol.OXIDIZER)
+            .trait(new FT_Poison(true, 1))
+            .gasTank(0x8FA858, 0x3D4C22)
+            .tankTexture("tank_EELOO_AIR");
+
+    /**
+     * 四氟化硅 (SiF4)：由 Eeloo 大气低温分馏得到，遇硫酸可酸解制氢氟酸与硅晶。
+     */
+    public static final FluidDef SILICON_TETRAFLUORIDE = def("SILICON_TETRAFLUORIDE", 2102, 0xB8D8D8, "silicon_tetrafluoride")
+            .gaseous()
+            .temp(20)
+            .hazard(3, 0, 2, EnumSymbol.ACID)
+            .corrosive(45)
+            .trait(new FT_Poison(true, 2))
+            .gasTank(0xB8D8D8, 0x4E6E74)
+            .tankTexture("tank_SILICON_TETRAFLUORIDE");
+
+    /**
+     * 硫酰氯 (SO2Cl2)：酸腐核海水 35% 主馏分，无水强腐蚀发烟液体（熔点 -54°C、沸点 69°C），
+     * 可直接电解制二氧化硫与氯气。
+     */
+    public static final FluidDef SULFURYL_CHLORIDE = def("SULFURYL_CHLORIDE", 2103, 0xD6CE7A, "sulfuryl_chloride")
+            .liquid()
+            .temp(20)
+            .hazard(4, 0, 2, EnumSymbol.ACID)
+            .corrosive(65)
+            .trait(new FT_Poison(true, 2))
+            .polluting(new FT_Polluting().release(PollutionType.POISON, 0.0004F))
+            .leadContainer()
+            .tankTexture("tank_SULFURYL_CHLORIDE");
+
+    /**
+     * 氟磺酸 (HSO3F)：酸腐核海水 30% 馏分，无水超强酸液体（熔点 -89°C、沸点 162°C），
+     * 可经电解或化工厂直接拆解为氢氟酸与硫酸。
+     */
+    public static final FluidDef FLUOROSULFURIC_ACID = def("FLUOROSULFURIC_ACID", 2104, 0x78E0B4, "fluorosulfuric_acid")
+            .liquid()
+            .temp(20)
+            .hazard(4, 0, 3, EnumSymbol.ACID)
+            .corrosive(85)
+            .trait(new FT_Poison(true, 3))
+            .polluting(new FT_Polluting().release(PollutionType.POISON, 0.0006F))
+            .leadContainer()
+            .tankTexture("tank_FLUOROSULFURIC_ACID");
+
+    /**
+     * 亚硝酰氯 (NOCl)：酸腐核海水 20% 含氮馏分，常温呈琥珀橙色强氧化毒气（熔点 -59°C、沸点 -5.5°C），
+     * 经精馏塔可分馏出硝酸、四氧化二氮与氯气。
+     */
+    public static final FluidDef NITROSYL_CHLORIDE = def("NITROSYL_CHLORIDE", 2105, 0xE59B38, "nitrosyl_chloride")
+            .gaseous()
+            .temp(20)
+            .hazard(4, 0, 2, EnumSymbol.OXIDIZER)
+            .corrosive(55)
+            .trait(new FT_Poison(true, 3))
+            .polluting(new FT_Polluting().release(PollutionType.POISON, 0.0005F))
+            .gasTank(0xE59B38, 0x8C4212)
+            .tankTexture("tank_NITROSYL_CHLORIDE");
+
+    /**
+     * 六氯乙硅烷 (Si2Cl6)：酸腐核海水 15% 重质硅氯馏分，半导体级高纯硅前体液体（熔点 -1°C、沸点 145°C），
+     * 化工厂氢还原可高产硅晶与氯气。
+     */
+    public static final FluidDef HEXACHLORODISILANE = def("HEXACHLORODISILANE", 2106, 0x8FA6BE, "hexachlorodisilane")
+            .liquid()
+            .temp(20)
+            .hazard(3, 1, 2, EnumSymbol.ACID)
+            .corrosive(40)
+            .trait(new FT_Poison(true, 1))
+            .canister(0x8FA6BE)
+            .tankTexture("tank_HEXACHLORODISILANE");
+
+    /**
+     * 液氮 (N2)：低温窒息流体（-90°C，颜色 0xB3C6D2），与航天版 Fluids.NITROGEN 的内部名、颜色、温度与特性一致。
+     * 若已加载航天版则自动复用其原生定义；否则由本附属注册并挂载与航天版一致的贴图及前期电解/合成氨链。
+     */
+    public static final FluidDef NITROGEN = def("NITROGEN", 2107, 0xB3C6D2, "nitrogen")
+            .liquid()
+            .evap()
+            .temp(-90)
+            .hazard(1, 0, 0, EnumSymbol.CROYGENIC)
+            .gasTank(0xB3C6D2, 0xFFFFFF)
+            .tankTexture("tank_NITROGEN");
+
+    /** 火山酸浸母液：火山凝晶矿粉硫酸浸出所得，经氟化/碱洗沉淀提取萤钽共沉泥。 */
+    public static final FluidDef VOLCANIC_LEACH_LIQUOR = def("VOLCANIC_LEACH_LIQUOR", 2108, 0xD97828, "volcanic_leach_liquor")
+            .liquid()
+            .temp(55)
+            .hazard(2, 0, 1, EnumSymbol.ACID)
+            .corrosive(35)
+            .canister(0xD97828);
+
     /**
      * 最简示例（复制这一行改参数即可）：
      * 一种可燃烧的燃料，每桶 120,000 热量，燃烧值 300,000，MEDIUM 级。
@@ -1318,8 +1470,34 @@ public final class ModFluids {
         linkFluids();
         addConduitRecipes();
         addLeadContainerRecipes();
+        addAcidCarboyContainers();
         addStrangeContainer();
         addPositronContainer();
+    }
+
+    /** 耐酸铅陶罐容器防重集合 */
+    private static final Set<Integer> CARBOY_CON_DONE = new HashSet<Integer>();
+
+    /** 注册「耐酸铅陶罐」与酸腐核海水 / 洁净淡水的 1000 mB 容器映射，供所有 HBM 储罐与机器槽位直接识别。 */
+    private static void addAcidCarboyContainers() {
+        net.minecraft.item.Item carboy = com.makentmgreatagain.init.ModItems.acid_carboy;
+        if (carboy == null) return;
+        FluidType acid = ACID_NUCLEAR_SEAWATER.type;
+        if (acid != null && acid != Fluids.NONE && acid.getID() > 0 && CARBOY_CON_DONE.add(acid.getID())) {
+            com.hbm.inventory.FluidContainerRegistry.registerContainer(
+                    new com.hbm.inventory.FluidContainer(
+                            new ItemStack(carboy, 1, com.makentmgreatagain.europa.ItemAcidCarboy.META_ACID_SEA),
+                            new ItemStack(carboy, 1, com.makentmgreatagain.europa.ItemAcidCarboy.META_EMPTY),
+                            acid, 1000));
+        }
+        FluidType water = Fluids.WATER;
+        if (water != null && water != Fluids.NONE && water.getID() > 0 && CARBOY_CON_DONE.add(water.getID())) {
+            com.hbm.inventory.FluidContainerRegistry.registerContainer(
+                    new com.hbm.inventory.FluidContainer(
+                            new ItemStack(carboy, 1, com.makentmgreatagain.europa.ItemAcidCarboy.META_WATER),
+                            new ItemStack(carboy, 1, com.makentmgreatagain.europa.ItemAcidCarboy.META_EMPTY),
+                            water, 1000));
+        }
     }
 
     /** 正电子粒子容器防重集合 */
@@ -1539,6 +1717,12 @@ public final class ModFluids {
 
         /** 液体（必须加，否则不算液体，很多机器不收） */
         public FluidDef liquid() { traits.add(Fluids.LIQUID); return this; }
+        /** 低温易挥发（EVAP / FT_Gaseous_ART，用于液氧、液氮等低温蒸发流体） */
+        public FluidDef evap() {
+            FluidTrait evap = traitByName("EVAP");
+            if(evap != null) traits.add(evap);
+            return this;
+        }
         /** 气体 */
         public FluidDef gaseous() {
             // Fluids.GASEOUS 的类型在 HBM 各版本间换过类（旧版是独立的 FT_Gaseous），

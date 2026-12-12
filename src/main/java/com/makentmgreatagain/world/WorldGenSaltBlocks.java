@@ -75,6 +75,7 @@ public class WorldGenSaltBlocks implements IWorldGenerator {
 
         if(!ModConfig.saltWorldgenEnabled) return;
         if(world.provider.dimensionId != 0) return;              // 只主世界
+        if(com.makentmgreatagain.europa.EuropaLostMode.isEuropaWorld(world)) return; // 欧罗巴酸海不生成含盐沙砾
 
         int x0 = chunkX << 4;
         int z0 = chunkZ << 4;

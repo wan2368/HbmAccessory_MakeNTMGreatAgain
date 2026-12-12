@@ -29,7 +29,7 @@ public class AddonModels {
 	/** 首次调用时读取 obj 并建 VBO，之后复用 */
 	public static IModelCustom bat9000Model() {
 		if(bat9000 == null) {
-			bat9000 = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/bat9000_reborn.obj")).asVBO();
+			bat9000 = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/bat9000_reborn.obj"));
 		}
 		return bat9000;
 	}
@@ -39,7 +39,7 @@ public class AddonModels {
 
 	public static IModelCustom pumpModel() {
 		if(pump == null) {
-			pump = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/pump.obj")).asVBO();
+			pump = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/pump.obj"));
 		}
 		return pump;
 	}
@@ -59,7 +59,7 @@ public class AddonModels {
 
 	public static IModelCustom heatexModel() {
 		if(heatex == null) {
-			heatex = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/heatex_5x3.obj")).asVBO();
+			heatex = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/heatex_5x3.obj"));
 		}
 		return heatex;
 	}
@@ -72,7 +72,7 @@ public class AddonModels {
 
 	public static IModelCustom electrolyzerModel() {
 		if(electrolyzer == null) {
-			electrolyzer = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/electrolyzer_2x3.obj")).asVBO();
+			electrolyzer = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/electrolyzer_2x3.obj"));
 		}
 		return electrolyzer;
 	}
@@ -91,21 +91,21 @@ public class AddonModels {
 
 	public static IModelCustom arcHeaterBodyModel() {
 		if(arcHeaterBody == null) {
-			arcHeaterBody = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/archeater_body.obj")).asVBO();
+			arcHeaterBody = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/archeater_body.obj"));
 		}
 		return arcHeaterBody;
 	}
 
 	public static IModelCustom arcHeaterTopModel() {
 		if(arcHeaterTop == null) {
-			arcHeaterTop = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/archeater_top.obj")).asVBO();
+			arcHeaterTop = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/archeater_top.obj"));
 		}
 		return arcHeaterTop;
 	}
 
 	public static IModelCustom arcHeaterCoilModel() {
 		if(arcHeaterCoil == null) {
-			arcHeaterCoil = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/archeater_coil.obj")).asVBO();
+			arcHeaterCoil = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/archeater_coil.obj"));
 		}
 		return arcHeaterCoil;
 	}
@@ -126,7 +126,7 @@ public class AddonModels {
 
 	public static IModelCustom centrifugeModel() {
 		if(centrifuge == null) {
-			centrifuge = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/large_centrifuge.obj")).asVBO();
+			centrifuge = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/large_centrifuge.obj"));
 		}
 		return centrifuge;
 	}
@@ -139,7 +139,7 @@ public class AddonModels {
 
 	public static IModelCustom riserRigModel() {
 		if(riserRig == null) {
-			riserRig = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/riser_rig.obj")).asVBO();
+			riserRig = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/riser_rig.obj"));
 		}
 		return riserRig;
 	}
@@ -152,7 +152,7 @@ public class AddonModels {
 
 	public static IModelCustom riserPipeModel() {
 		if(riserPipe == null) {
-			riserPipe = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/riser_pipe.obj")).asVBO();
+			riserPipe = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/riser_pipe.obj"));
 		}
 		return riserPipe;
 	}
@@ -216,7 +216,7 @@ public class AddonModels {
 
 	public static IModelCustom hybridCatalyticFractionTowerModel() {
 		if(hybridCatalyticFractionTower == null) {
-			hybridCatalyticFractionTower = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/hybrid_catalytic_fraction_tower.obj")).asVBO();
+			hybridCatalyticFractionTower = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/hybrid_catalytic_fraction_tower.obj"));
 		}
 		return hybridCatalyticFractionTower;
 	}
@@ -283,8 +283,8 @@ public class AddonModels {
 
 	public static IModelCustom negModel() {
 		if(negModel == null) {
-			negModel = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID,
-					"models/machines/nuclear_explosion_generator.obj")).asVBO();
+			negModel = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID,
+					"models/machines/nuclear_explosion_generator.obj"));
 		}
 		return negModel;
 	}
@@ -299,14 +299,14 @@ public class AddonModels {
 
 	public static IModelCustom coreLavaExtractorModel() {
 		if(coreLavaExtractor == null) {
-			coreLavaExtractor = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/core_lava_extractor.obj")).asVBO();
+			coreLavaExtractor = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/core_lava_extractor.obj"));
 		}
 		return coreLavaExtractor;
 	}
 
 	public static IModelCustom coreLavaExtractorDestroyedModel() {
 		if(coreLavaExtractorDestroyed == null) {
-			coreLavaExtractorDestroyed = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/core_lava_extractor_destroyed.obj")).asVBO();
+			coreLavaExtractorDestroyed = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/core_lava_extractor_destroyed.obj"));
 		}
 		return coreLavaExtractorDestroyed;
 	}
@@ -320,7 +320,7 @@ public class AddonModels {
 
 	public static IModelCustom fluidCoolerModel() {
 		if(fluidCooler == null) {
-			fluidCooler = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/fluid_cooler.obj")).asVBO();
+			fluidCooler = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/fluid_cooler.obj"));
 		}
 		return fluidCooler;
 	}
@@ -345,7 +345,7 @@ public class AddonModels {
 
 	public static IModelCustom drainModel() {
 		if(drain == null) {
-			drain = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/drain.obj")).asVBO();
+			drain = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/drain.obj"));
 		}
 		return drain;
 	}
@@ -358,7 +358,7 @@ public class AddonModels {
 
 	public static IModelCustom largeCatalyticChemicalFactoryModel() {
 		if(largeCatalyticChemicalFactory == null) {
-			largeCatalyticChemicalFactory = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/large_catalytic_chemical_factory.obj")).asVBO();
+			largeCatalyticChemicalFactory = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/large_catalytic_chemical_factory.obj"));
 		}
 		return largeCatalyticChemicalFactory;
 	}
@@ -385,7 +385,7 @@ public class AddonModels {
 
 	public static IModelCustom industrialGasTurbineModel() {
 		if(industrialGasTurbine == null) {
-			industrialGasTurbine = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/industrial_gas_turbine.obj")).asVBO();
+			industrialGasTurbine = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/industrial_gas_turbine.obj"));
 		}
 		return industrialGasTurbine;
 	}
@@ -407,9 +407,22 @@ public class AddonModels {
 
 	public static IModelCustom heatRecoverySteamGeneratorModel() {
 		if(heatRecoverySteamGenerator == null) {
-			heatRecoverySteamGenerator = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/hot_gas_boiler.obj")).asVBO();
+			heatRecoverySteamGenerator = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/hot_gas_boiler.obj"));
 		}
 		return heatRecoverySteamGenerator;
+	}
+
+	/** 尾气处理装置（11×12×12 无 GUI 多方块，模型 exhaust_so2.obj + 贴图 exhaust_so2.png） */
+	public static final ResourceLocation exhaust_treatment_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/exhaust_so2.png");
+
+	private static IModelCustom exhaustTreatment = null;
+
+	public static IModelCustom exhaustTreatmentModel() {
+		if(exhaustTreatment == null) {
+			exhaustTreatment = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/exhaust_so2.obj"));
+		}
+		return exhaustTreatment;
 	}
 
 	/** 5×5×5 全连接余热管道（models/machines/hot_gas_ducts/hot_gas_duct_*.obj，共用 hot_gas_ducts.png） */
@@ -421,8 +434,8 @@ public class AddonModels {
 	public static IModelCustom hotGasDuctModel(String variant) {
 		IModelCustom model = hotGasDuctModels.get(variant);
 		if(model == null) {
-			model = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID,
-					"models/machines/hot_gas_ducts/hot_gas_duct_" + variant + ".obj")).asVBO();
+			model = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID,
+					"models/machines/hot_gas_ducts/hot_gas_duct_" + variant + ".obj"));
 			hotGasDuctModels.put(variant, model);
 		}
 		return model;
@@ -436,7 +449,7 @@ public class AddonModels {
 
 	public static IModelCustom largeThermalPowerStationModel() {
 		if(largeThermalPowerStation == null) {
-			largeThermalPowerStation = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/large_thermal_power_station.obj")).asVBO();
+			largeThermalPowerStation = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/large_thermal_power_station.obj"));
 		}
 		return largeThermalPowerStation;
 	}
@@ -449,7 +462,7 @@ public class AddonModels {
 
 	public static IModelCustom stellaratorModel() {
 		if(stellarator == null) {
-			stellarator = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/stellarator.obj")).asVBO();
+			stellarator = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/stellarator.obj"));
 		}
 		return stellarator;
 	}
@@ -462,7 +475,7 @@ public class AddonModels {
 
 	public static IModelCustom electricBlastFurnaceModel() {
 		if(electricBlastFurnace == null) {
-			electricBlastFurnace = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/electric_blast_furnace.obj")).asVBO();
+			electricBlastFurnace = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/electric_blast_furnace.obj"));
 		}
 		return electricBlastFurnace;
 	}
@@ -475,7 +488,7 @@ public class AddonModels {
 
 	public static IModelCustom plasmaHeaterModel() {
 		if(plasmaHeater == null) {
-			plasmaHeater = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/plasma_heater.obj")).asVBO();
+			plasmaHeater = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/plasma_heater.obj"));
 		}
 		return plasmaHeater;
 	}
@@ -488,7 +501,7 @@ public class AddonModels {
 
 	public static IModelCustom supercriticalMhdModel() {
 		if(supercriticalMhd == null) {
-			supercriticalMhd = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/supercritical_mhd_generator.obj")).asVBO();
+			supercriticalMhd = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/supercritical_mhd_generator.obj"));
 		}
 		return supercriticalMhd;
 	}
@@ -501,7 +514,7 @@ public class AddonModels {
 
 	public static IModelCustom industrialCultivationModel() {
 		if(industrialCultivation == null) {
-			industrialCultivation = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/industrial_cultivation_station.obj")).asVBO();
+			industrialCultivation = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/industrial_cultivation_station.obj"));
 		}
 		return industrialCultivation;
 	}
@@ -520,7 +533,7 @@ public class AddonModels {
 
 	public static IModelCustom xenTransceiverModel() {
 		if(xenTransceiver == null) {
-			xenTransceiver = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/xen_transceiver.obj")).asVBO();
+			xenTransceiver = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/xen_transceiver.obj"));
 		}
 		return xenTransceiver;
 	}
@@ -533,7 +546,7 @@ public class AddonModels {
 
 	public static IModelCustom atomicProbeModel() {
 		if(atomicProbe == null) {
-			atomicProbe = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/atomic_probe.obj")).asVBO();
+			atomicProbe = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/atomic_probe.obj"));
 		}
 		return atomicProbe;
 	}
@@ -549,7 +562,7 @@ public class AddonModels {
 
 	public static IModelCustom deliveryRelayModel() {
 		if(deliveryRelay == null) {
-			deliveryRelay = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/delivery_relay.obj")).asVBO();
+			deliveryRelay = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/delivery_relay.obj"));
 		}
 		return deliveryRelay;
 	}
@@ -562,7 +575,7 @@ public class AddonModels {
 
 	public static IModelCustom tachyonTransitionSystemModel() {
 		if(tachyonTransitionSystem == null) {
-			tachyonTransitionSystem = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/tachyon_transition_system.obj")).asVBO();
+			tachyonTransitionSystem = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/tachyon_transition_system.obj"));
 		}
 		return tachyonTransitionSystem;
 	}
@@ -575,7 +588,7 @@ public class AddonModels {
 
 	public static IModelCustom industrialFermenterModel() {
 		if(industrialFermenter == null) {
-			industrialFermenter = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/industrial_fermenter.obj")).asVBO();
+			industrialFermenter = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/industrial_fermenter.obj"));
 		}
 		return industrialFermenter;
 	}
@@ -588,7 +601,7 @@ public class AddonModels {
 
 	public static IModelCustom industrialBrewerModel() {
 		if(industrialBrewer == null) {
-			industrialBrewer = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/industrial_brewer.obj")).asVBO();
+			industrialBrewer = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/industrial_brewer.obj"));
 		}
 		return industrialBrewer;
 	}
@@ -650,120 +663,170 @@ public class AddonModels {
 
 	public static IModelCustom bottleWineModel() {
 		if(bottleWine == null) {
-			bottleWine = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/wine_classic.obj")).asVBO();
+			bottleWine = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/wine_classic.obj"));
 		}
 		return bottleWine;
 	}
 
 	public static IModelCustom bottleWhiskyModel() {
 		if(bottleWhisky == null) {
-			bottleWhisky = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/whisky_square.obj")).asVBO();
+			bottleWhisky = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/whisky_square.obj"));
 		}
 		return bottleWhisky;
 	}
 
 	public static IModelCustom bottleBaijiuModel() {
 		if(bottleBaijiu == null) {
-			bottleBaijiu = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/baijiu_porcelain.obj")).asVBO();
+			bottleBaijiu = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/baijiu_porcelain.obj"));
 		}
 		return bottleBaijiu;
 	}
 
 	public static IModelCustom bottleClayModel() {
 		if(bottleClay == null) {
-			bottleClay = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/clay_jar.obj")).asVBO();
+			bottleClay = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/clay_jar.obj"));
 		}
 		return bottleClay;
 	}
 
 	public static IModelCustom bottleBeerModel() {
 		if(bottleBeer == null) {
-			bottleBeer = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/beer_crown.obj")).asVBO();
+			bottleBeer = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/beer_crown.obj"));
 		}
 		return bottleBeer;
 	}
 
 	public static IModelCustom bottleNuclearModel() {
 		if(bottleNuclear == null) {
-			bottleNuclear = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/nuclear_containment.obj")).asVBO();
+			bottleNuclear = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/nuclear_containment.obj"));
 		}
 		return bottleNuclear;
 	}
 
 	public static IModelCustom bottleBlindModel() {
 		if(bottleBlind == null) {
-			bottleBlind = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/blind_wrap.obj")).asVBO();
+			bottleBlind = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/blind_wrap.obj"));
 		}
 		return bottleBlind;
 	}
 
 	public static IModelCustom bottleWuliangyeModel() {
 		if(bottleWuliangye == null) {
-			bottleWuliangye = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/wuliangye_lotus.obj")).asVBO();
+			bottleWuliangye = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/wuliangye_lotus.obj"));
 		}
 		return bottleWuliangye;
 	}
 
 	public static IModelCustom bottleFenjiuModel() {
 		if(bottleFenjiu == null) {
-			bottleFenjiu = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/fenjiu_vase.obj")).asVBO();
+			bottleFenjiu = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/fenjiu_vase.obj"));
 		}
 		return bottleFenjiu;
 	}
 
 	public static IModelCustom bottleSakeModel() {
 		if(bottleSake == null) {
-			bottleSake = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/sake_tokkuri.obj")).asVBO();
+			bottleSake = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/sake_tokkuri.obj"));
 		}
 		return bottleSake;
 	}
 
 	public static IModelCustom bottleTequilaModel() {
 		if(bottleTequila == null) {
-			bottleTequila = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/tequila_agave.obj")).asVBO();
+			bottleTequila = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/tequila_agave.obj"));
 		}
 		return bottleTequila;
 	}
 
 	public static IModelCustom bottleAbsintheModel() {
 		if(bottleAbsinthe == null) {
-			bottleAbsinthe = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/absinthe_apothecary.obj")).asVBO();
+			bottleAbsinthe = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/absinthe_apothecary.obj"));
 		}
 		return bottleAbsinthe;
 	}
 
 	public static IModelCustom bottleChampagneModel() {
 		if(bottleChampagne == null) {
-			bottleChampagne = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/champagne_flute.obj")).asVBO();
+			bottleChampagne = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/champagne_flute.obj"));
 		}
 		return bottleChampagne;
 	}
 
 	public static IModelCustom bottleBigSmokeModel() {
 		if(bottleBigSmoke == null) {
-			bottleBigSmoke = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/big_smoke_mega.obj")).asVBO();
+			bottleBigSmoke = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/big_smoke_mega.obj"));
 		}
 		return bottleBigSmoke;
 	}
 
 	public static IModelCustom bottleYuzusoftModel() {
 		if(bottleYuzusoft == null) {
-			bottleYuzusoft = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/yuzusoft_rect.obj")).asVBO();
+			bottleYuzusoft = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/yuzusoft_rect.obj"));
 		}
 		return bottleYuzusoft;
 	}
 
 	public static IModelCustom bottleReagentModel() {
 		if(bottleReagent == null) {
-			bottleReagent = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/reagent_bottle.obj")).asVBO();
+			bottleReagent = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/reagent_bottle.obj"));
 		}
 		return bottleReagent;
 	}
 
 	public static IModelCustom bottleBeerMugModel() {
 		if(bottleBeerMug == null) {
-			bottleBeerMug = new HFRWavefrontObject(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/zhapi_purple.obj")).asVBO();
+			bottleBeerMug = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/zhapi_purple.obj"));
 		}
 		return bottleBeerMug;
+	}
+
+	/** 「欧罗巴失联」正压空气洗涤机（2×3×2，参考航天版大气排放器机箱 + 旋转风叶） */
+	public static final ResourceLocation air_scrubber_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/air_scrubber.png");
+	private static IModelCustom airScrubber = null;
+
+	public static IModelCustom airScrubberModel() {
+		if(airScrubber == null) {
+			airScrubber = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/air_scrubber.obj"));
+		}
+		return airScrubber;
+	}
+
+	/** 后台线程异步预解析重型机器 OBJ 的 CPU 网格数据，消除首次打开机器创造栏时的卡顿。 */
+	public static void preparseHeavyModelsCpu() {
+		FastObjModel.preparseAsync(
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/bat9000_reborn.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/pump.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/heatex_5x3.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/electrolyzer_2x3.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/archeater_body.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/archeater_top.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/archeater_coil.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/large_centrifuge.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/riser_rig.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/riser_pipe.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/hybrid_catalytic_fraction_tower.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/nuclear_explosion_generator.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/core_lava_extractor.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/fluid_cooler.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/drain.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/large_catalytic_chemical_factory.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/industrial_gas_turbine.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/hot_gas_boiler.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/hot_gas_ducts/hot_gas_duct_item.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/large_thermal_power_station.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/stellarator.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/electric_blast_furnace.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/plasma_heater.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/supercritical_mhd_generator.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/industrial_cultivation_station.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/xen_transceiver.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/atomic_probe.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/delivery_relay.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/tachyon_transition_system.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/industrial_fermenter.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/industrial_brewer.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/air_scrubber.obj")
+		);
 	}
 }

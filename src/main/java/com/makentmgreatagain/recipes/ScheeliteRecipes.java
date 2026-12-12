@@ -42,9 +42,12 @@ public final class ScheeliteRecipes {
     /** 白钨矿粉 */
     public static void addShredderRecipes() {
         ShredderRecipes.setRecipe(ModBlocks.ore_scheelite, new ItemStack(ModItems.powder_scheelite, 2));
-        // Duna 变体：同一份产物，精确方块匹配要单独登记
+        // Duna / Eeloo 变体：同一份产物，精确方块匹配要单独登记
         if(ModBlocks.ore_scheelite_duna != null) {
             ShredderRecipes.setRecipe(ModBlocks.ore_scheelite_duna, new ItemStack(ModItems.powder_scheelite, 2));
+        }
+        if(ModBlocks.ore_scheelite_eeloo != null) {
+            ShredderRecipes.setRecipe(ModBlocks.ore_scheelite_eeloo, new ItemStack(ModItems.powder_scheelite, 2));
         }
         MakeNTMGreatAgain.LOG.info("[白钨矿] 粉碎机：1 白钨矿 → 2 白钨矿粉（含 Duna 变体）");
     }
@@ -180,6 +183,10 @@ public final class ScheeliteRecipes {
                     new ItemStack(com.hbm.items.ModItems.nothing, 1), 0.0F);
             if(ModBlocks.ore_scheelite_duna != null) {
                 GameRegistry.addSmelting(ModBlocks.ore_scheelite_duna,
+                        new ItemStack(com.hbm.items.ModItems.nothing, 1), 0.0F);
+            }
+            if(ModBlocks.ore_scheelite_eeloo != null) {
+                GameRegistry.addSmelting(ModBlocks.ore_scheelite_eeloo,
                         new ItemStack(com.hbm.items.ModItems.nothing, 1), 0.0F);
             }
         }

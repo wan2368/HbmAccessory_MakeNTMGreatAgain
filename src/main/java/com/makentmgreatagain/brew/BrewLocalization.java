@@ -263,6 +263,7 @@ public final class BrewLocalization {
 		reg("牢大", "Mamba");
 		reg("曼巴", "Mamba");
 		reg("海盐", "Sea Salt");
+		reg("白砷", "White Arsenic");
 		reg("炼乳", "Condensed Milk");
 		reg("方糖", "Sugar Cube");
 		reg("阿廖卡", "Alyonka");
@@ -540,6 +541,7 @@ public final class BrewLocalization {
 		reg("全能激发", "All-Round Surge");
 		reg("虹光涌动", "Prismatic Surge");
 		reg("强力催吐", "Violent Emetic");
+		reg("剧毒砒霜", "Lethal Arsenic");
 		reg("浓焙提神", "Strong Espresso");
 		reg("夜光咖啡因", "Radium Caffeine");
 		reg("醇苦巧克力", "Dark Chocolate");

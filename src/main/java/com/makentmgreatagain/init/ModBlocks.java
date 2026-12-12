@@ -15,6 +15,7 @@ import com.makentmgreatagain.blocks.BlockMachineDrain;
 import com.makentmgreatagain.blocks.BlockAlloyShredder;
 import com.makentmgreatagain.blocks.BlockCoreFissure;
 import com.makentmgreatagain.blocks.BlockCoreLavaExtractor;
+import com.makentmgreatagain.blocks.BlockExhaustTreatmentUnit;
 import com.makentmgreatagain.blocks.BlockHeatRecoverySteamGenerator;
 import com.makentmgreatagain.blocks.BlockHotGasDuct;
 import com.makentmgreatagain.blocks.BlockIndustrialGasTurbine;
@@ -58,6 +59,7 @@ import com.makentmgreatagain.tileentity.TileEntityMachineDrain;
 import com.makentmgreatagain.tileentity.TileEntityArcHeater;
 import com.makentmgreatagain.tileentity.TileEntityWirelessStation;
 import com.makentmgreatagain.tileentity.TileEntityCoreLavaExtractor;
+import com.makentmgreatagain.tileentity.TileEntityExhaustTreatmentUnit;
 import com.makentmgreatagain.tileentity.TileEntityHeatRecoverySteamGenerator;
 import com.makentmgreatagain.tileentity.TileEntityHotGasDuct;
 import com.makentmgreatagain.tileentity.TileEntityIndustrialGasTurbine;
@@ -176,6 +178,8 @@ public class ModBlocks {
 	public static Block industrial_gas_turbine;
 	public static Block heat_recovery_steam_generator;
 	public static Block hot_gas_duct;
+	/** 尾气处理装置（11×12×12 无 GUI 多方块，对接余热管道/余热锅炉） */
+	public static Block exhaust_treatment_unit;
 	/** 大型火力发电站（6×4×5 外观多方块，暂无交互） */
 	public static Block large_thermal_power_station;
 	/** 仿星器（31×29×9 外观多方块，上下各 5 个接口，暂无功能逻辑） */
@@ -209,6 +213,26 @@ public class ModBlocks {
 	public static Block ore_refractory_gold_duna;
 	/** 白钨矿（Duna 变体） */
 	public static Block ore_scheelite_duna;
+	/** 铅锌矿（Eeloo 变体，嵌入 Eeloo岩石） */
+	public static Block ore_leadzinc_eeloo;
+	/** 含砷金矿（Eeloo 变体） */
+	public static Block ore_refractory_gold_eeloo;
+	/** 白钨矿（Eeloo 变体） */
+	public static Block ore_scheelite_eeloo;
+	/** 欧罗巴失联：以 Eeloo岩石 为底的 HBM 常规矿石、金属矿簇与亚历山大石矿 */
+	public static Block eeloo_hbm_ore;
+	public static Block eeloo_hbm_cluster;
+	public static Block eeloo_ore_alexandrite;
+	/** 蓝石棉矿（仅欧罗巴生成：石棉粉 + 青金石粉） */
+	public static Block ore_blue_asbestos;
+	/** 烧绿石（仅欧罗巴生成：萤石粉 + 纯钽铁矿） */
+	public static Block ore_pyrochlore;
+	/** 火山凝晶矿（不在地下生成，由欧罗巴火山口中心岩浆持续凝固形成，走类白钨矿多段湿法链产石棉/萤石/钽铌） */
+	public static Block ore_volcanic_sinter;
+	/** 火山岩浆喉口（火山口中心熔岩湖底通道，驱动岩浆持续涌出并凝固为火山凝晶矿） */
+	public static Block volcano_magma_vent;
+	/** 硅酸盐钟乳柱（欧罗巴酸蚀巨拱石林拱底倒挂矿物柱，可提取石英/锂/硼/硼砂/氟石） */
+	public static Block silicate_stalactite;
 	/** 深海结核混合物 */
 	public static Block deep_sea_nodule;
 	/** 空深海结核混合物（采空后留下） */
@@ -282,6 +306,21 @@ public class ModBlocks {
 	/** 6 种原版木板藏酒柜（单格放 2 瓶，左右上下四面无缝拼接，不自然陈酿） */
 	public static Block wine_cabinet_oak, wine_cabinet_spruce, wine_cabinet_birch,
 			wine_cabinet_jungle, wine_cabinet_acacia, wine_cabinet_dark_oak;
+	/** 「欧罗巴失联」强酸核海水世界流体方块、深海热液喷口、专属海底沉积岩层、Eeloo岩石家族与正压空气洗涤机 */
+	public static Block acid_nuclear_seawater;
+	public static Block hydrothermal_vent;
+	public static Block acid_silt;
+	public static Block corroded_seabed_rock;
+	public static Block eeloo_rock;
+	public static Block eeloo_cobblestone;
+	public static Block eeloo_stone_bricks;
+	public static Block eeloo_chiseled_stone_bricks;
+	public static Block eeloo_rock_slab, eeloo_rock_double_slab;
+	public static Block eeloo_cobblestone_slab, eeloo_cobblestone_double_slab;
+	public static Block eeloo_stone_bricks_slab, eeloo_stone_bricks_double_slab;
+	public static Block eeloo_rock_stairs, eeloo_cobblestone_stairs, eeloo_stone_bricks_stairs;
+	public static Block eeloo_cobblestone_wall;
+	public static Block positive_air_scrubber;
 
 	public static void init() {
 		block_advanced_alloy = new BlockAdvancedAlloy()
@@ -447,6 +486,98 @@ public class ModBlocks {
 		GameRegistry.registerBlock(ore_scheelite_duna, "ore_scheelite_duna");
 		net.minecraftforge.oredict.OreDictionary.registerOre("oreScheelite", ore_scheelite_duna);
 
+		// ---------------- Eeloo（欧罗巴）变体 ----------------
+		// 宿主岩背景换为 Eeloo岩石 (eeloo_rock.png)，与欧罗巴地形完全融合
+		ore_leadzinc_eeloo = new BlockOreLeadZinc()
+			.setBlockName("ore_leadzinc_eeloo")
+			.setBlockTextureName("makentmgreatagain:ore_leadzinc_eeloo")
+			.setCreativeTab(ModCreativeTabs.TAB_BLOCKS);
+		ore_leadzinc_eeloo.setHarvestLevel("pickaxe", 2);
+		GameRegistry.registerBlock(ore_leadzinc_eeloo, "ore_leadzinc_eeloo");
+		net.minecraftforge.oredict.OreDictionary.registerOre("oreLeadzinc", ore_leadzinc_eeloo);
+
+		ore_refractory_gold_eeloo = new BlockOreRefractoryGold()
+			.setBlockName("ore_refractory_gold_eeloo")
+			.setBlockTextureName("makentmgreatagain:ore_refractory_gold_eeloo")
+			.setCreativeTab(ModCreativeTabs.TAB_BLOCKS);
+		ore_refractory_gold_eeloo.setHarvestLevel("pickaxe", 2);
+		GameRegistry.registerBlock(ore_refractory_gold_eeloo, "ore_refractory_gold_eeloo");
+		net.minecraftforge.oredict.OreDictionary.registerOre("oreRefractoryGold", ore_refractory_gold_eeloo);
+
+		ore_scheelite_eeloo = new BlockOreScheelite()
+			.setBlockName("ore_scheelite_eeloo")
+			.setBlockTextureName("makentmgreatagain:ore_scheelite_eeloo")
+			.setCreativeTab(ModCreativeTabs.TAB_BLOCKS);
+		ore_scheelite_eeloo.setHarvestLevel("pickaxe", 2);
+		GameRegistry.registerBlock(ore_scheelite_eeloo, "ore_scheelite_eeloo");
+		net.minecraftforge.oredict.OreDictionary.registerOre("oreScheelite", ore_scheelite_eeloo);
+
+		// 欧罗巴独占矿物：蓝石棉矿（石棉粉 + 青金石粉）与烧绿石（萤石粉 + 纯钽铁矿）
+		ore_blue_asbestos = new BlockOreScheelite()
+			.setBlockName("ore_blue_asbestos")
+			.setBlockTextureName("makentmgreatagain:ore_blue_asbestos")
+			.setCreativeTab(ModCreativeTabs.TAB_BLOCKS);
+		ore_blue_asbestos.setHarvestLevel("pickaxe", 2);
+		GameRegistry.registerBlock(ore_blue_asbestos, "ore_blue_asbestos");
+		net.minecraftforge.oredict.OreDictionary.registerOre("oreBlueAsbestos", ore_blue_asbestos);
+
+		ore_pyrochlore = new BlockOreScheelite()
+			.setBlockName("ore_pyrochlore")
+			.setBlockTextureName("makentmgreatagain:ore_pyrochlore")
+			.setLightLevel(0.25F)
+			.setCreativeTab(ModCreativeTabs.TAB_BLOCKS);
+		ore_pyrochlore.setHarvestLevel("pickaxe", 2);
+		GameRegistry.registerBlock(ore_pyrochlore, "ore_pyrochlore");
+		net.minecraftforge.oredict.OreDictionary.registerOre("orePyrochlore", ore_pyrochlore);
+
+		// 火山凝晶矿（仅由火山中心岩浆持续凝固生成，不在地下生成；类白钨矿湿法闭环）
+		ore_volcanic_sinter = new BlockOreScheelite()
+			.setBlockName("ore_volcanic_sinter")
+			.setBlockTextureName("makentmgreatagain:ore_volcanic_sinter")
+			.setLightLevel(0.20F)
+			.setCreativeTab(ModCreativeTabs.TAB_BLOCKS);
+		ore_volcanic_sinter.setHarvestLevel("pickaxe", 2);
+		GameRegistry.registerBlock(ore_volcanic_sinter, "ore_volcanic_sinter");
+		net.minecraftforge.oredict.OreDictionary.registerOre("oreVolcanicSinter", ore_volcanic_sinter);
+
+		// 火山岩浆喉口 + TileEntityVolcanoHeart（驱动火山中心持续补涌岩浆并凝固出火山凝晶矿）
+		volcano_magma_vent = new com.makentmgreatagain.europa.BlockVolcanoMagmaHeart();
+		GameRegistry.registerBlock(volcano_magma_vent, "volcano_magma_vent");
+		GameRegistry.registerTileEntity(com.makentmgreatagain.europa.TileEntityVolcanoHeart.class,
+				"makentmgreatagain.volcano_magma_heart");
+
+		// 硅酸盐钟乳柱（酸蚀巨拱石林拱底倒挂矿物柱，三段式 ISBRH 阶梯倒锥模型）
+		silicate_stalactite = new com.makentmgreatagain.europa.BlockSilicateStalactite();
+		GameRegistry.registerBlock(silicate_stalactite, "silicate_stalactite");
+
+		// 欧罗巴失联：HBM 矿石/矿簇 Eeloo岩石底色变体（原版 HBM 使用；航天版复用本体 BlockOre/BlockCluster:11）
+		eeloo_hbm_ore = new com.makentmgreatagain.europa.BlockEelooHbmOres.BlockEelooHbmOre();
+		GameRegistry.registerBlock(eeloo_hbm_ore,
+				com.makentmgreatagain.europa.BlockEelooHbmOres.ItemEelooHbmOre.class, "eeloo_hbm_ore");
+		net.minecraftforge.oredict.OreDictionary.registerOre("oreCopper",     new net.minecraft.item.ItemStack(eeloo_hbm_ore, 1, com.makentmgreatagain.europa.BlockEelooHbmOres.META_COPPER));
+		net.minecraftforge.oredict.OreDictionary.registerOre("oreAluminum",   new net.minecraft.item.ItemStack(eeloo_hbm_ore, 1, com.makentmgreatagain.europa.BlockEelooHbmOres.META_ALUMINIUM));
+		net.minecraftforge.oredict.OreDictionary.registerOre("oreAluminium",  new net.minecraft.item.ItemStack(eeloo_hbm_ore, 1, com.makentmgreatagain.europa.BlockEelooHbmOres.META_ALUMINIUM));
+		net.minecraftforge.oredict.OreDictionary.registerOre("oreLead",       new net.minecraft.item.ItemStack(eeloo_hbm_ore, 1, com.makentmgreatagain.europa.BlockEelooHbmOres.META_LEAD));
+		net.minecraftforge.oredict.OreDictionary.registerOre("oreSulfur",     new net.minecraft.item.ItemStack(eeloo_hbm_ore, 1, com.makentmgreatagain.europa.BlockEelooHbmOres.META_SULFUR));
+		net.minecraftforge.oredict.OreDictionary.registerOre("oreTitanium",   new net.minecraft.item.ItemStack(eeloo_hbm_ore, 1, com.makentmgreatagain.europa.BlockEelooHbmOres.META_TITANIUM));
+		net.minecraftforge.oredict.OreDictionary.registerOre("oreTungsten",   new net.minecraft.item.ItemStack(eeloo_hbm_ore, 1, com.makentmgreatagain.europa.BlockEelooHbmOres.META_TUNGSTEN));
+		net.minecraftforge.oredict.OreDictionary.registerOre("oreUranium",    new net.minecraft.item.ItemStack(eeloo_hbm_ore, 1, com.makentmgreatagain.europa.BlockEelooHbmOres.META_URANIUM));
+		net.minecraftforge.oredict.OreDictionary.registerOre("oreThorium",    new net.minecraft.item.ItemStack(eeloo_hbm_ore, 1, com.makentmgreatagain.europa.BlockEelooHbmOres.META_THORIUM));
+		net.minecraftforge.oredict.OreDictionary.registerOre("oreThorium232", new net.minecraft.item.ItemStack(eeloo_hbm_ore, 1, com.makentmgreatagain.europa.BlockEelooHbmOres.META_THORIUM));
+		net.minecraftforge.oredict.OreDictionary.registerOre("oreTh232",      new net.minecraft.item.ItemStack(eeloo_hbm_ore, 1, com.makentmgreatagain.europa.BlockEelooHbmOres.META_THORIUM));
+		net.minecraftforge.oredict.OreDictionary.registerOre("oreBeryllium",  new net.minecraft.item.ItemStack(eeloo_hbm_ore, 1, com.makentmgreatagain.europa.BlockEelooHbmOres.META_BERYLLIUM));
+		net.minecraftforge.oredict.OreDictionary.registerOre("oreRareEarth",  new net.minecraft.item.ItemStack(eeloo_hbm_ore, 1, com.makentmgreatagain.europa.BlockEelooHbmOres.META_RARE));
+		net.minecraftforge.oredict.OreDictionary.registerOre("oreAsbestos",   new net.minecraft.item.ItemStack(eeloo_hbm_ore, 1, com.makentmgreatagain.europa.BlockEelooHbmOres.META_ASBESTOS));
+		net.minecraftforge.oredict.OreDictionary.registerOre("oreCinnabar",   new net.minecraft.item.ItemStack(eeloo_hbm_ore, 1, com.makentmgreatagain.europa.BlockEelooHbmOres.META_CINNEBAR));
+		net.minecraftforge.oredict.OreDictionary.registerOre("oreCobalt",     new net.minecraft.item.ItemStack(eeloo_hbm_ore, 1, com.makentmgreatagain.europa.BlockEelooHbmOres.META_COBALT));
+
+		eeloo_hbm_cluster = new com.makentmgreatagain.europa.BlockEelooHbmOres.BlockEelooHbmCluster();
+		GameRegistry.registerBlock(eeloo_hbm_cluster,
+				com.makentmgreatagain.europa.BlockEelooHbmOres.ItemEelooHbmCluster.class, "eeloo_hbm_cluster");
+
+		eeloo_ore_alexandrite = new com.makentmgreatagain.europa.BlockEelooHbmOres.BlockEelooAlexandrite();
+		GameRegistry.registerBlock(eeloo_ore_alexandrite, ItemBlockBase.class, "eeloo_ore_alexandrite");
+
 		// 深海结核混合物：只在深海海床表层生成，后续由海底采集机处理
 		deep_sea_nodule = new BlockDeepSeaNodule()
 			.setBlockName("deep_sea_nodule")
@@ -538,22 +669,22 @@ public class ModBlocks {
 		GameRegistry.registerBlock(wireless_station, "wireless_station");
 		GameRegistry.registerTileEntity(TileEntityWirelessStation.class, "makentmgreatagain.wireless_station");
 
-		// 配方：铜包钢外壳 + 电路板，中心一颗亚历山大变石当谐振核（无线输电的钥匙）
-		GameRegistry.addRecipe(new ItemStack(wireless_station),
+		// 配方：铜包钢外壳 + 电路板，中心一颗亚历山大变石当谐振核（无线输电的钥匙，铜锭走矿辞兼容多模组）
+		GameRegistry.addRecipe(new net.minecraftforge.oredict.ShapedOreRecipe(new ItemStack(wireless_station),
 			"CPC",
 			"PAP",
 			"CBC",
 			'P', com.hbm.items.ModItems.plate_steel,
-			'C', com.hbm.items.ModItems.ingot_copper,
+			'C', "ingotCopper",
 			'B', com.hbm.items.ModItems.circuit,
-			'A', com.hbm.items.ModItems.gem_alexandrite);
+			'A', com.hbm.items.ModItems.gem_alexandrite));
 
-		// 连接器：铜 + 电路板 + 红石 + 亚历山大变石，无序合成
-		GameRegistry.addShapelessRecipe(new ItemStack(ModItems.wireless_connector),
-			com.hbm.items.ModItems.ingot_copper,
+		// 连接器：铜 + 电路板 + 红石 + 亚历山大变石，无序合成（铜锭走矿辞兼容多模组）
+		GameRegistry.addRecipe(new net.minecraftforge.oredict.ShapelessOreRecipe(new ItemStack(ModItems.wireless_connector),
+			"ingotCopper",
 			com.hbm.items.ModItems.circuit,
 			com.hbm.items.ModItems.gem_alexandrite,
-			net.minecraft.init.Items.redstone);
+			net.minecraft.init.Items.redstone));
 
 		// 稳定X晶体簇：一格六向晶簇，破坏掉 crystal_xen（不是掉自己）
 		xen_crystal_cluster = new BlockXenCrystal();
@@ -789,6 +920,18 @@ public class ModBlocks {
 
 		GameRegistry.registerBlock(hot_gas_duct, com.makentmgreatagain.items.ItemBlockHotGasDuct.class, "hot_gas_duct");
 		GameRegistry.registerTileEntity(TileEntityHotGasDuct.class, "makentmgreatagain.hot_gas_duct");
+
+		// 尾气处理装置（11×12×12 无 GUI 多方块，5×5 烟道对接余热锅炉/余热管道，东侧 4 处全通用流体接口）
+		exhaust_treatment_unit = ((Block) new BlockExhaustTreatmentUnit())
+			.setBlockName("exhaust_treatment_unit")
+			.setBlockTextureName("minecraft:iron_block")
+			.setHardness(5.0F)
+			.setResistance(20.0F)
+			.setCreativeTab(ModCreativeTabs.TAB_MACHINES);
+		exhaust_treatment_unit.setHarvestLevel("pickaxe", 2);
+
+		GameRegistry.registerBlock(exhaust_treatment_unit, com.hbm.items.block.ItemBlockBase.class, "exhaust_treatment_unit");
+		GameRegistry.registerTileEntity(TileEntityExhaustTreatmentUnit.class, "makentmgreatagain.exhaust_treatment_unit");
 
 		// 大型火力发电站（6×4×5 外观多方块，燃料热值发电+压缩空气/液氧助推+细烟灰产出）
 		large_thermal_power_station = ((Block) new BlockLargeThermalPowerStation())
@@ -1064,6 +1207,88 @@ public class ModBlocks {
 			.setCreativeTab(ModCreativeTabs.TAB_MACHINES);
 		delivery_relay_adv.setHarvestLevel("pickaxe", 1);
 		GameRegistry.registerBlock(delivery_relay_adv, ItemBlockBase.class, "delivery_relay_adv");
+
+		// 「欧罗巴失联」第 1 期：先注册 Forge 流体与自定义世界类型，再注册酸腐核海水方块与热液喷口
+		com.makentmgreatagain.europa.EuropaLostMode.preInit();
+		acid_nuclear_seawater = new com.makentmgreatagain.europa.BlockAcidNuclearSeawater(
+				com.makentmgreatagain.europa.EuropaLostMode.FLUID_ACID_NUCLEAR_SEAWATER);
+		GameRegistry.registerBlock(acid_nuclear_seawater, "acid_nuclear_seawater");
+
+		hydrothermal_vent = new com.makentmgreatagain.europa.BlockHydrothermalVent();
+		GameRegistry.registerBlock(hydrothermal_vent, "hydrothermal_vent");
+		GameRegistry.registerTileEntity(com.makentmgreatagain.europa.TileEntityHydrothermalVent.class,
+				"makentmgreatagain.hydrothermal_vent");
+
+		acid_silt = new com.makentmgreatagain.europa.BlockEuropaSeabed(
+				"acid_silt", Material.ground, Block.soundTypeGravel,
+				0.8F, 2.5F, "shovel", 0, null);
+		GameRegistry.registerBlock(acid_silt, ItemBlockBase.class, "acid_silt");
+
+		corroded_seabed_rock = new com.makentmgreatagain.europa.BlockEuropaSeabed(
+				"corroded_seabed_rock", Material.rock, Block.soundTypeStone,
+				1.8F, 8.0F, "pickaxe", 1, null);
+		GameRegistry.registerBlock(corroded_seabed_rock, ItemBlockBase.class, "corroded_seabed_rock");
+
+		eeloo_rock = new com.makentmgreatagain.europa.BlockEelooRock();
+		GameRegistry.registerBlock(eeloo_rock, "eeloo_rock");
+		net.minecraftforge.oredict.OreDictionary.registerOre("stone", eeloo_rock);
+
+		eeloo_cobblestone = new com.makentmgreatagain.europa.BlockEelooDecor.BlockEelooStoneSolid(
+				"eeloo_cobblestone", "eeloo_cobblestone", 2.0F);
+		GameRegistry.registerBlock(eeloo_cobblestone, "eeloo_cobblestone");
+		net.minecraftforge.oredict.OreDictionary.registerOre("cobblestone", eeloo_cobblestone);
+
+		eeloo_stone_bricks = new com.makentmgreatagain.europa.BlockEelooDecor.BlockEelooStoneSolid(
+				"eeloo_stone_bricks", "eeloo_stone_bricks", 1.5F);
+		GameRegistry.registerBlock(eeloo_stone_bricks, "eeloo_stone_bricks");
+		net.minecraftforge.oredict.OreDictionary.registerOre("stoneBricks", eeloo_stone_bricks);
+
+		eeloo_chiseled_stone_bricks = new com.makentmgreatagain.europa.BlockEelooDecor.BlockEelooStoneSolid(
+				"eeloo_chiseled_stone_bricks", "eeloo_chiseled_stone_bricks", 1.5F);
+		GameRegistry.registerBlock(eeloo_chiseled_stone_bricks, "eeloo_chiseled_stone_bricks");
+
+		eeloo_rock_slab = new com.makentmgreatagain.europa.BlockEelooDecor.BlockEelooSlab(
+				false, 0, "eeloo_rock_slab", "eeloo_rock", 1.5F);
+		eeloo_rock_double_slab = new com.makentmgreatagain.europa.BlockEelooDecor.BlockEelooSlab(
+				true, 0, "eeloo_rock_double_slab", "eeloo_rock", 1.5F);
+		GameRegistry.registerBlock(eeloo_rock_slab, com.makentmgreatagain.europa.BlockEelooDecor.ItemEelooRockSlab.class, "eeloo_rock_slab");
+		GameRegistry.registerBlock(eeloo_rock_double_slab, com.makentmgreatagain.europa.BlockEelooDecor.ItemEelooRockSlab.class, "eeloo_rock_double_slab");
+
+		eeloo_cobblestone_slab = new com.makentmgreatagain.europa.BlockEelooDecor.BlockEelooSlab(
+				false, 1, "eeloo_cobblestone_slab", "eeloo_cobblestone", 2.0F);
+		eeloo_cobblestone_double_slab = new com.makentmgreatagain.europa.BlockEelooDecor.BlockEelooSlab(
+				true, 1, "eeloo_cobblestone_double_slab", "eeloo_cobblestone", 2.0F);
+		GameRegistry.registerBlock(eeloo_cobblestone_slab, com.makentmgreatagain.europa.BlockEelooDecor.ItemEelooCobbleSlab.class, "eeloo_cobblestone_slab");
+		GameRegistry.registerBlock(eeloo_cobblestone_double_slab, com.makentmgreatagain.europa.BlockEelooDecor.ItemEelooCobbleSlab.class, "eeloo_cobblestone_double_slab");
+
+		eeloo_stone_bricks_slab = new com.makentmgreatagain.europa.BlockEelooDecor.BlockEelooSlab(
+				false, 2, "eeloo_stone_bricks_slab", "eeloo_stone_bricks", 1.5F);
+		eeloo_stone_bricks_double_slab = new com.makentmgreatagain.europa.BlockEelooDecor.BlockEelooSlab(
+				true, 2, "eeloo_stone_bricks_double_slab", "eeloo_stone_bricks", 1.5F);
+		GameRegistry.registerBlock(eeloo_stone_bricks_slab, com.makentmgreatagain.europa.BlockEelooDecor.ItemEelooBrickSlab.class, "eeloo_stone_bricks_slab");
+		GameRegistry.registerBlock(eeloo_stone_bricks_double_slab, com.makentmgreatagain.europa.BlockEelooDecor.ItemEelooBrickSlab.class, "eeloo_stone_bricks_double_slab");
+
+		eeloo_rock_stairs = new com.makentmgreatagain.europa.BlockEelooDecor.BlockEelooStairs(
+				eeloo_rock, "eeloo_rock_stairs", 1.5F);
+		GameRegistry.registerBlock(eeloo_rock_stairs, "eeloo_rock_stairs");
+
+		eeloo_cobblestone_stairs = new com.makentmgreatagain.europa.BlockEelooDecor.BlockEelooStairs(
+				eeloo_cobblestone, "eeloo_cobblestone_stairs", 2.0F);
+		GameRegistry.registerBlock(eeloo_cobblestone_stairs, "eeloo_cobblestone_stairs");
+
+		eeloo_stone_bricks_stairs = new com.makentmgreatagain.europa.BlockEelooDecor.BlockEelooStairs(
+				eeloo_stone_bricks, "eeloo_stone_bricks_stairs", 1.5F);
+		GameRegistry.registerBlock(eeloo_stone_bricks_stairs, "eeloo_stone_bricks_stairs");
+
+		eeloo_cobblestone_wall = new com.makentmgreatagain.europa.BlockEelooDecor.BlockEelooWall(
+				eeloo_cobblestone, "eeloo_cobblestone_wall");
+		GameRegistry.registerBlock(eeloo_cobblestone_wall, "eeloo_cobblestone_wall");
+
+		positive_air_scrubber = new com.makentmgreatagain.europa.BlockPositiveAirScrubber();
+		GameRegistry.registerBlock(positive_air_scrubber, ItemBlockBase.class, "positive_air_scrubber");
+		GameRegistry.registerTileEntity(
+				com.makentmgreatagain.europa.TileEntityPositiveAirScrubber.class,
+				"makentmgreatagain.positive_air_scrubber");
 
 	}
 

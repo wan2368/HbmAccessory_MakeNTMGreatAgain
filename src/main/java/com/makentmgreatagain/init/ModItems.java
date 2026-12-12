@@ -173,6 +173,18 @@ public class ModItems {
 
 	/** 白钨矿粉 */
 	public static Item powder_scheelite;
+	/** 蓝石棉矿粉（欧罗巴蓝石棉矿粉碎产物） */
+	public static Item powder_blue_asbestos;
+	/** 烧绿石粉（欧罗巴烧绿石粉碎产物） */
+	public static Item powder_pyrochlore;
+	/** 火山凝晶矿粉（火山凝晶矿粉碎产物） */
+	public static Item powder_volcanic_sinter;
+	/** 硅镁纤维滤饼（火山凝晶矿酸浸残渣，碱洗/蒸汽解纤产石棉与青金石） */
+	public static Item volcanic_fiber_cake;
+	/** 萤钽共沉泥（火山酸浸母液沉淀产物，离心/氢还原产萤石、纯钽铁矿与铌粉） */
+	public static Item volcanic_glow_precipitate;
+	/** 稀土镉富集泥（火山凝晶矿氟磺酸深度溶蚀产物，离心提取镉与钕镧铈稀土，不含钍） */
+	public static Item volcanic_rare_sludge;
 	/** 白钨精矿（当前走全粉碱浸，先留作待用） */
 	public static Item scheelite_concentrate;
 	/** 白钨浸出渣 */
@@ -313,6 +325,20 @@ public class ModItems {
 
 	/** 高强度碳化钨镐 */
 	public static Item cobalt_tungsten_pickaxe;
+	/** 耐酸铅陶罐（欧罗巴失联前期耐酸容器：空 / 酸腐核海水 / 洁净淡水） */
+	public static Item acid_carboy;
+	/** 个人生命支持系统 PLSS（胸甲供氧改装件：16000 mB 氧气，海底潜水强制消耗、大气中免戴防毒面具） */
+	public static Item europa_plss;
+	/** 耐酸防腐覆层插件（胸甲覆甲槽改装件：穿戴全套护甲并安装本插件方可下潜酸海，单枚支持累计浸泡 1 小时） */
+	public static Item acid_proof_coating;
+	/** 耐酸钛铅气垫船（免疫酸腐核海水，可在海面高速跨海巡航并低速登岸滑行） */
+	public static Item acid_hoverboat;
+	/** 气象探测预警仪（HBM 勘探仪风格，右键检测气压与强风酸雾暴预计来袭时间，误差 <= 25%） */
+	public static Item storm_barometer;
+	/** 欧罗巴原生鱼类刷怪蛋（放入原版杂项创造标签栏） */
+	public static Item europa_spawn_egg;
+	/** 欧罗巴失联：氧气转轮（基础 HBM 兼容版；航天版已内置 hbm:item.oxy_pinwheel 时自动隐藏不重复）。 */
+	public static Item oxy_pinwheel;
 	/** 高强度碳化钨锹 */
 	public static Item cobalt_tungsten_shovel;
 	/** 高强度碳化钨斧 */
@@ -787,6 +813,47 @@ public class ModItems {
 		powder_scheelite.setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
 		GameRegistry.registerItem(powder_scheelite, "powder_scheelite");
 		net.minecraftforge.oredict.OreDictionary.registerOre("dustScheelite", powder_scheelite);
+
+		// 欧罗巴独占矿物混粉
+		powder_blue_asbestos = new ItemWithDesc();
+		powder_blue_asbestos.setUnlocalizedName("powder_blue_asbestos");
+		powder_blue_asbestos.setTextureName("makentmgreatagain:powder_blue_asbestos");
+		powder_blue_asbestos.setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
+		GameRegistry.registerItem(powder_blue_asbestos, "powder_blue_asbestos");
+		net.minecraftforge.oredict.OreDictionary.registerOre("dustBlueAsbestos", powder_blue_asbestos);
+
+		powder_pyrochlore = new ItemWithDesc();
+		powder_pyrochlore.setUnlocalizedName("powder_pyrochlore");
+		powder_pyrochlore.setTextureName("makentmgreatagain:powder_pyrochlore");
+		powder_pyrochlore.setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
+		GameRegistry.registerItem(powder_pyrochlore, "powder_pyrochlore");
+		net.minecraftforge.oredict.OreDictionary.registerOre("dustPyrochlore", powder_pyrochlore);
+
+		// 火山凝晶矿湿法链中间体（类白钨矿）
+		powder_volcanic_sinter = new ItemWithDesc();
+		powder_volcanic_sinter.setUnlocalizedName("powder_volcanic_sinter");
+		powder_volcanic_sinter.setTextureName("makentmgreatagain:powder_volcanic_sinter");
+		powder_volcanic_sinter.setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
+		GameRegistry.registerItem(powder_volcanic_sinter, "powder_volcanic_sinter");
+		net.minecraftforge.oredict.OreDictionary.registerOre("dustVolcanicSinter", powder_volcanic_sinter);
+
+		volcanic_fiber_cake = new ItemWithDesc();
+		volcanic_fiber_cake.setUnlocalizedName("volcanic_fiber_cake");
+		volcanic_fiber_cake.setTextureName("makentmgreatagain:volcanic_fiber_cake");
+		volcanic_fiber_cake.setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
+		GameRegistry.registerItem(volcanic_fiber_cake, "volcanic_fiber_cake");
+
+		volcanic_glow_precipitate = new ItemWithDesc();
+		volcanic_glow_precipitate.setUnlocalizedName("volcanic_glow_precipitate");
+		volcanic_glow_precipitate.setTextureName("makentmgreatagain:volcanic_glow_precipitate");
+		volcanic_glow_precipitate.setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
+		GameRegistry.registerItem(volcanic_glow_precipitate, "volcanic_glow_precipitate");
+
+		volcanic_rare_sludge = new ItemWithDesc();
+		volcanic_rare_sludge.setUnlocalizedName("volcanic_rare_sludge");
+		volcanic_rare_sludge.setTextureName("makentmgreatagain:volcanic_rare_sludge");
+		volcanic_rare_sludge.setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
+		GameRegistry.registerItem(volcanic_rare_sludge, "volcanic_rare_sludge");
 
 		// 白钨精矿（当前走全粉碱浸，先留着）
 		scheelite_concentrate = new ItemWithDesc();
@@ -1443,6 +1510,43 @@ public class ModItems {
         industrial_bottle = new com.makentmgreatagain.items.ItemIndustrialBottle();
         GameRegistry.registerItem(industrial_bottle, "industrial_bottle");
 
+        // 欧罗巴失联：前期耐酸铅陶罐（1000 mB）
+        acid_carboy = new com.makentmgreatagain.europa.ItemAcidCarboy();
+        GameRegistry.registerItem(acid_carboy, "acid_carboy");
+
+        // 欧罗巴失联：PLSS 个人生命支持系统（胸甲插槽，16000 mB 氧气）
+        europa_plss = new com.makentmgreatagain.europa.ItemEuropaPLSS();
+        GameRegistry.registerItem(europa_plss, "europa_plss");
+
+        // 欧罗巴失联：耐酸防腐覆层插件（胸甲覆甲槽，累计抗酸浸泡 1 小时）
+        acid_proof_coating = new com.makentmgreatagain.europa.ItemAcidProofMod();
+        GameRegistry.registerItem(acid_proof_coating, "acid_proof_coating");
+
+        acid_hoverboat = new com.makentmgreatagain.europa.ItemAcidHoverboat();
+        GameRegistry.registerItem(acid_hoverboat, "acid_hoverboat");
+
+        storm_barometer = new com.makentmgreatagain.europa.ItemStormBarometer();
+        GameRegistry.registerItem(storm_barometer, "storm_barometer");
+
+        europa_spawn_egg = new com.makentmgreatagain.europa.entity.ItemEuropaSpawnEgg();
+        GameRegistry.registerItem(europa_spawn_egg, "europa_spawn_egg");
+
+        // 欧罗巴失联：氧气转轮（基础 HBM 兼容版，每 tick 向储罐注入 1 mB 液氧；航天版环境自动隐藏避免重复）
+        oxy_pinwheel = new ItemInfiniteFluid(Fluids.OXYGEN, 1) {
+            @Override
+            @cpw.mods.fml.relauncher.SideOnly(cpw.mods.fml.relauncher.Side.CLIENT)
+            @SuppressWarnings("rawtypes")
+            public void getSubItems(Item item, net.minecraft.creativetab.CreativeTabs tab, java.util.List list) {
+                if(GameRegistry.findItem("hbm", "item.oxy_pinwheel") != null) return;
+                super.getSubItems(item, tab, list);
+            }
+        };
+        oxy_pinwheel.setUnlocalizedName("oxy_pinwheel");
+        oxy_pinwheel.setCreativeTab(ModCreativeTabs.TAB_GEAR);
+        oxy_pinwheel.setTextureName("makentmgreatagain:oxy_pinwheel");
+        com.hbm.inventory.fluid.tank.FluidTank.noDualUnload.add(oxy_pinwheel);
+        GameRegistry.registerItem(oxy_pinwheel, "oxy_pinwheel");
+
         System.out.println("[MakeNTMGreatAgain] Alloy Reborn gear registered (22 items).");
     }
 
@@ -1586,6 +1690,12 @@ public class ModItems {
 	 * 须在 postInit 阶段调用，以便直接从 HBM 已注册的原物品继承真实危险系数。
 	 */
 	public static void registerRTGHazards() {
+		// 白砷粉尘危害：未防尘时在背包 5s 持续中毒 III，直接手持 5s 持续凋零 III + 中毒 III
+		if(arsenic_trioxide != null) {
+			com.hbm.hazard.HazardSystem.register(arsenic_trioxide, new com.hbm.hazard.HazardData()
+					.addEntry(com.makentmgreatagain.hazard.HazardTypeArsenic.INSTANCE, 1.0F));
+		}
+
 		// Tc-388 系列：终局高放 + 高温自燃 + 致盲
 		if(powder_tc388 != null) {
 			com.hbm.hazard.HazardSystem.register(powder_tc388, new com.hbm.hazard.HazardData()

@@ -13,6 +13,7 @@ import com.hbm.blocks.BlockDummyable;
 import com.makentmgreatagain.api.IExhaustGasSource;
 import com.makentmgreatagain.blocks.BlockHotGasDuct;
 import com.makentmgreatagain.config.GlobalConfig;
+import com.makentmgreatagain.tileentity.TileEntityExhaustTreatmentUnit;
 import com.makentmgreatagain.tileentity.TileEntityHeatRecoverySteamGenerator;
 import com.makentmgreatagain.tileentity.TileEntityHotGasDuct;
 
@@ -253,10 +254,12 @@ public final class HotGasNetworkSolver {
 		double inFlowSum;
 		double outFlowSum;
 
-		// 回写宿主引用（三选一）
+		// 回写宿主引用（四选一）
 		TileEntityHotGasDuct duct;
 		TileEntityHeatRecoverySteamGenerator hrsg;
 		boolean hrsgIsOutlet;
+		TileEntityExhaustTreatmentUnit scrubber;
+		boolean scrubberIsOutlet;
 
 		void initFrom(double massKg, double energyJ, double wallC) {
 			this.m = (massKg > MIN_MASS_KG && !Double.isNaN(massKg)) ? massKg : AMBIENT_MASS;
@@ -280,6 +283,7 @@ public final class HotGasNetworkSolver {
 	private static final int EDGE_PIPE = 0;
 	private static final int EDGE_HX = 1;
 	private static final int EDGE_ATM = 2;
+	private static final int EDGE_SCRUB = 3;
 
 	private static final class GasEdge {
 		final int type;
@@ -297,6 +301,7 @@ public final class HotGasNetworkSolver {
 		TileEntityHotGasDuct ductB;
 		int dirIdxB = -1;
 		TileEntityHeatRecoverySteamGenerator hrsgRef;
+		TileEntityExhaustTreatmentUnit scrubRef;
 
 		GasEdge(int type, GasNode a, GasNode b, double kLoss, double length, double initFlow, double openFrac) {
 			this.type = type;
@@ -321,12 +326,13 @@ public final class HotGasNetworkSolver {
 		final TileEntityHotGasDuct targetDuct;
 		final int targetDuctDirIdx;
 		final TileEntityHeatRecoverySteamGenerator targetHrsg;
+		final TileEntityExhaustTreatmentUnit targetScrub;
 		double flowAvgSum;
 		double gaugePaSum;
 
 		SourceLink(IExhaustGasSource source, int px, int py, int pz, ForgeDirection outDir,
 				GasNode target, TileEntityHotGasDuct targetDuct, int targetDuctDirIdx,
-				TileEntityHeatRecoverySteamGenerator targetHrsg) {
+				TileEntityHeatRecoverySteamGenerator targetHrsg, TileEntityExhaustTreatmentUnit targetScrub) {
 			this.source = source;
 			this.portX = px;
 			this.portY = py;
@@ -342,6 +348,22 @@ public final class HotGasNetworkSolver {
 			this.targetDuct = targetDuct;
 			this.targetDuctDirIdx = targetDuctDirIdx;
 			this.targetHrsg = targetHrsg;
+			this.targetScrub = targetScrub;
+		}
+	}
+
+	private static final class ScrubSimState {
+		final TileEntityExhaustTreatmentUnit te;
+		final GasNode inletNode;
+		final GasNode outletNode;
+		final boolean activeScrub;
+		boolean hasOutletDuct;
+
+		ScrubSimState(TileEntityExhaustTreatmentUnit te, GasNode in, GasNode out) {
+			this.te = te;
+			this.inletNode = in;
+			this.outletNode = out;
+			this.activeScrub = te.canScrubActively();
 		}
 	}
 
@@ -377,7 +399,7 @@ public final class HotGasNetworkSolver {
 		if(world == null || !world.blockExists(bx, by, bz)) return null;
 		TileEntity te = world.getTileEntity(bx, by, bz);
 		if(te instanceof TileEntityHotGasDuct || te instanceof TileEntityHeatRecoverySteamGenerator
-				|| te instanceof IExhaustGasSource) {
+				|| te instanceof TileEntityExhaustTreatmentUnit || te instanceof IExhaustGasSource) {
 			return te;
 		}
 		Block blk = world.getBlock(bx, by, bz);
@@ -399,13 +421,16 @@ public final class HotGasNetworkSolver {
 			if(((TileEntityHotGasDuct) seed).lastGasSimTick == now) return;
 		} else if(seed instanceof TileEntityHeatRecoverySteamGenerator) {
 			if(((TileEntityHeatRecoverySteamGenerator) seed).lastGasSimTick == now) return;
+		} else if(seed instanceof TileEntityExhaustTreatmentUnit) {
+			if(((TileEntityExhaustTreatmentUnit) seed).lastGasSimTick == now) return;
 		} else {
 			return;
 		}
 
-		// 1. BFS 发现整个连通热气网络（全部管道 + 全部串并联余热锅炉）
+		// 1. BFS 发现整个连通热气网络（全部管道 + 全部串并联余热锅炉 + 全部尾气处理装置）
 		List<TileEntityHotGasDuct> ducts = new ArrayList<TileEntityHotGasDuct>();
 		List<TileEntityHeatRecoverySteamGenerator> hrsgs = new ArrayList<TileEntityHeatRecoverySteamGenerator>();
+		List<TileEntityExhaustTreatmentUnit> scrubbers = new ArrayList<TileEntityExhaustTreatmentUnit>();
 		Set<TileEntity> visited = new HashSet<TileEntity>();
 		Queue<TileEntity> queue = new ArrayDeque<TileEntity>();
 
@@ -436,6 +461,12 @@ public final class HotGasNetworkSolver {
 								|| h.isExhaustGasOutletAt(adjX, adjY, adjZ, dir.getOpposite())) {
 							if(visited.add(h)) queue.add(h);
 						}
+					} else if(adj instanceof TileEntityExhaustTreatmentUnit && !adj.isInvalid()) {
+						TileEntityExhaustTreatmentUnit s = (TileEntityExhaustTreatmentUnit) adj;
+						if(s.isExhaustGasInletAt(adjX, adjY, adjZ, dir)
+								|| s.isExhaustGasOutletAt(adjX, adjY, adjZ, dir.getOpposite())) {
+							if(visited.add(s)) queue.add(s);
+						}
 					}
 				}
 			} else if(cur instanceof TileEntityHeatRecoverySteamGenerator) {
@@ -445,13 +476,33 @@ public final class HotGasNetworkSolver {
 				if(fdir != ForgeDirection.UNKNOWN) {
 					// 热端外侧一格（z=-10）
 					TileEntity hotAdj = resolveCoreTile(world, h.xCoord - fdir.offsetX * 10, h.yCoord + 2, h.zCoord - fdir.offsetZ * 10);
-					if((hotAdj instanceof TileEntityHotGasDuct || hotAdj instanceof TileEntityHeatRecoverySteamGenerator) && !hotAdj.isInvalid()) {
+					if((hotAdj instanceof TileEntityHotGasDuct || hotAdj instanceof TileEntityHeatRecoverySteamGenerator
+							|| hotAdj instanceof TileEntityExhaustTreatmentUnit) && !hotAdj.isInvalid()) {
 						if(visited.add(hotAdj)) queue.add(hotAdj);
 					}
 					// 冷端外侧一格（z=+11）
 					TileEntity coldAdj = resolveCoreTile(world, h.xCoord + fdir.offsetX * 11, h.yCoord + 2, h.zCoord + fdir.offsetZ * 11);
-					if((coldAdj instanceof TileEntityHotGasDuct || coldAdj instanceof TileEntityHeatRecoverySteamGenerator) && !coldAdj.isInvalid()) {
+					if((coldAdj instanceof TileEntityHotGasDuct || coldAdj instanceof TileEntityHeatRecoverySteamGenerator
+							|| coldAdj instanceof TileEntityExhaustTreatmentUnit) && !coldAdj.isInvalid()) {
 						if(visited.add(coldAdj)) queue.add(coldAdj);
+					}
+				}
+			} else if(cur instanceof TileEntityExhaustTreatmentUnit) {
+				TileEntityExhaustTreatmentUnit s = (TileEntityExhaustTreatmentUnit) cur;
+				scrubbers.add(s);
+				ForgeDirection fdir = s.getFlowDirection();
+				if(fdir != ForgeDirection.UNKNOWN) {
+					// 入口外侧一格（z=-6）
+					TileEntity inAdj = resolveCoreTile(world, s.xCoord - fdir.offsetX * 6, s.yCoord + 2, s.zCoord - fdir.offsetZ * 6);
+					if((inAdj instanceof TileEntityHotGasDuct || inAdj instanceof TileEntityHeatRecoverySteamGenerator
+							|| inAdj instanceof TileEntityExhaustTreatmentUnit) && !inAdj.isInvalid()) {
+						if(visited.add(inAdj)) queue.add(inAdj);
+					}
+					// 净化排口外侧一格（z=+7）
+					TileEntity outAdj = resolveCoreTile(world, s.xCoord + fdir.offsetX * 7, s.yCoord + 2, s.zCoord + fdir.offsetZ * 7);
+					if((outAdj instanceof TileEntityHotGasDuct || outAdj instanceof TileEntityHeatRecoverySteamGenerator
+							|| outAdj instanceof TileEntityExhaustTreatmentUnit) && !outAdj.isInvalid()) {
+						if(visited.add(outAdj)) queue.add(outAdj);
 					}
 				}
 			}
@@ -460,15 +511,18 @@ public final class HotGasNetworkSolver {
 		// 标记本 tick 已求解，防止网络内其它 TE 重复迭代
 		for(TileEntityHotGasDuct d : ducts) d.lastGasSimTick = now;
 		for(TileEntityHeatRecoverySteamGenerator h : hrsgs) h.lastGasSimTick = now;
+		for(TileEntityExhaustTreatmentUnit s : scrubbers) s.lastGasSimTick = now;
 
 		// 2. 构建计算节点
 		double kappa = Math.max(0.25D, Math.min(4.00D, GlobalConfig.hotGasResistanceKappa));
 		double zetaHx = Math.max(0.10D, GlobalConfig.hotGasHrsgZetaHx);
 
-		List<GasNode> allNodes = new ArrayList<GasNode>(ducts.size() + hrsgs.size() * 2);
+		List<GasNode> allNodes = new ArrayList<GasNode>(ducts.size() + (hrsgs.size() + scrubbers.size()) * 2);
 		Map<TileEntityHotGasDuct, GasNode> ductNodes = new HashMap<TileEntityHotGasDuct, GasNode>(ducts.size() * 2);
 		Map<TileEntityHeatRecoverySteamGenerator, HrsgSimState> hrsgStates =
 				new HashMap<TileEntityHeatRecoverySteamGenerator, HrsgSimState>(hrsgs.size() * 2);
+		Map<TileEntityExhaustTreatmentUnit, ScrubSimState> scrubStates =
+				new HashMap<TileEntityExhaustTreatmentUnit, ScrubSimState>(scrubbers.size() * 2);
 
 		for(TileEntityHotGasDuct d : ducts) {
 			GasNode n = new GasNode();
@@ -492,12 +546,28 @@ public final class HotGasNetworkSolver {
 
 			hrsgStates.put(h, new HrsgSimState(h, inNode, outNode));
 		}
+		for(TileEntityExhaustTreatmentUnit s : scrubbers) {
+			GasNode inNode = new GasNode();
+			inNode.scrubber = s;
+			inNode.scrubberIsOutlet = false;
+			inNode.initFrom(s.inletMassKg, s.inletEnergyJ, T_AMB_C);
+			allNodes.add(inNode);
+
+			GasNode outNode = new GasNode();
+			outNode.scrubber = s;
+			outNode.scrubberIsOutlet = true;
+			outNode.initFrom(s.outletMassKg, s.outletEnergyJ, T_AMB_C);
+			allNodes.add(outNode);
+
+			scrubStates.put(s, new ScrubSimState(s, inNode, outNode));
+		}
 
 		// 3. 构建有向边与边界气源/大气排气边
 		List<GasEdge> edges = new ArrayList<GasEdge>(allNodes.size() * 2);
 		List<SourceLink> sources = new ArrayList<SourceLink>();
 		Set<String> addedDuctPairs = new HashSet<String>();
 		Set<TileEntityHeatRecoverySteamGenerator> hrsgHotConnected = new HashSet<TileEntityHeatRecoverySteamGenerator>();
+		Set<TileEntityExhaustTreatmentUnit> scrubInConnected = new HashSet<TileEntityExhaustTreatmentUnit>();
 		Set<IExhaustGasSource> uniqueExternalSources = new HashSet<IExhaustGasSource>();
 
 		// 3a) 遍历所有管道的 6 个方向
@@ -575,12 +645,39 @@ public final class HotGasNetworkSolver {
 					}
 				}
 
+				// 对接尾气处理装置（进气口或净化排口）
+				if(adj instanceof TileEntityExhaustTreatmentUnit && scrubStates.containsKey(adj)) {
+					TileEntityExhaustTreatmentUnit s = (TileEntityExhaustTreatmentUnit) adj;
+					ScrubSimState ss = scrubStates.get(s);
+					if(s.isExhaustGasInletAt(adjX, adjY, adjZ, dir)) {
+						double k = kappa * (DARCY_F * (CELL_LEN / CELL_DIAM) + 0.5D * zetaA);
+						GasEdge e = new GasEdge(EDGE_PIPE, nA, ss.inletNode, k, CELL_LEN, d.portFlowKgS[di], openA);
+						e.ductA = d;
+						e.dirIdxA = di;
+						e.scrubRef = s;
+						edges.add(e);
+						scrubInConnected.add(s);
+						continue;
+					}
+					if(s.isExhaustGasOutletAt(adjX, adjY, adjZ, dir.getOpposite())) {
+						double k = kappa * (DARCY_F * (CELL_LEN / CELL_DIAM) + 0.5D * zetaA);
+						GasEdge e = new GasEdge(EDGE_PIPE, ss.outletNode, nA, k, CELL_LEN, -d.portFlowKgS[di], openA);
+						e.ductB = d;
+						e.dirIdxB = di;
+						e.scrubRef = s;
+						edges.add(e);
+						ss.hasOutletDuct = true;
+						continue;
+					}
+				}
+
 				// 对接外部气源（如工业燃气轮机）
 				if(adj instanceof IExhaustGasSource && !(adj instanceof TileEntityHotGasDuct)
-						&& !(adj instanceof TileEntityHeatRecoverySteamGenerator)) {
+						&& !(adj instanceof TileEntityHeatRecoverySteamGenerator)
+						&& !(adj instanceof TileEntityExhaustTreatmentUnit)) {
 					IExhaustGasSource src = (IExhaustGasSource) adj;
 					if(src.isExhaustGasOutletAt(adjX, adjY, adjZ, dir.getOpposite())) {
-						sources.add(new SourceLink(src, adjX, adjY, adjZ, dir.getOpposite(), nA, d, di, null));
+						sources.add(new SourceLink(src, adjX, adjY, adjZ, dir.getOpposite(), nA, d, di, null, null));
 						uniqueExternalSources.add(src);
 						continue;
 					}
@@ -615,9 +712,10 @@ public final class HotGasNetworkSolver {
 				TileEntity adj = resolveCoreTile(world, srcX, srcY, srcZ);
 				if(adj instanceof IExhaustGasSource && !(adj instanceof TileEntityHotGasDuct)
 						&& !(adj instanceof TileEntityHeatRecoverySteamGenerator)
+						&& !(adj instanceof TileEntityExhaustTreatmentUnit)
 						&& ((IExhaustGasSource) adj).isExhaustGasOutletAt(srcX, srcY, srcZ, fdir)) {
 					IExhaustGasSource src = (IExhaustGasSource) adj;
-					sources.add(new SourceLink(src, srcX, srcY, srcZ, fdir, hs.inletNode, null, -1, h));
+					sources.add(new SourceLink(src, srcX, srcY, srcZ, fdir, hs.inletNode, null, -1, h, null));
 					uniqueExternalSources.add(src);
 					hrsgHotConnected.add(h);
 				} else if(adj instanceof TileEntityHeatRecoverySteamGenerator && hrsgStates.containsKey(adj)) {
@@ -631,14 +729,95 @@ public final class HotGasNetworkSolver {
 						prevHs.hasColdDuct = true;
 						hrsgHotConnected.add(h);
 					}
+				} else if(adj instanceof TileEntityExhaustTreatmentUnit && scrubStates.containsKey(adj)) {
+					TileEntityExhaustTreatmentUnit prevS = (TileEntityExhaustTreatmentUnit) adj;
+					if(prevS.isExhaustGasOutletAt(srcX, srcY, srcZ, fdir)) {
+						ScrubSimState prevSs = scrubStates.get(prevS);
+						double kDirect = kappa * 0.05D;
+						GasEdge e = new GasEdge(EDGE_PIPE, prevSs.outletNode, hs.inletNode, kDirect, CELL_LEN, h.inletFlowKgS, 1.0D);
+						e.hrsgRef = h;
+						edges.add(e);
+						prevSs.hasOutletDuct = true;
+						hrsgHotConnected.add(h);
+					}
 				} else {
 					// 热端敞开在空气中：自然与环境平衡
 					double kOpen = kappa * ZETA_OUTLET;
 					edges.add(new GasEdge(EDGE_ATM, hs.inletNode, null, kOpen, CELL_LEN, -h.inletFlowKgS, 1.0D));
 				}
 			}
+		}
 
-			// 若冷端未接冷端管道，则直接经排气口（ζ_out = 1.00，检测冷端外侧 3×3 是否被实体堵死）排向 0 kPa 大气
+		// 3c) 遍历所有尾气处理装置：串联喷淋吸收段、直连上游气源/余热锅炉/前级处理装置、净化排口直排大气
+		for(TileEntityExhaustTreatmentUnit s : scrubbers) {
+			ScrubSimState ss = scrubStates.get(s);
+			ForgeDirection fdir = s.getFlowDirection();
+
+			double kScrub = kappa * TileEntityExhaustTreatmentUnit.SCRUBBER_ZETA;
+			GasEdge scrubEdge = new GasEdge(EDGE_SCRUB, ss.inletNode, ss.outletNode, kScrub, CELL_LEN, s.scrubFlowKgS, 1.0D);
+			scrubEdge.scrubRef = s;
+			edges.add(scrubEdge);
+
+			if(!scrubInConnected.contains(s) && fdir != ForgeDirection.UNKNOWN) {
+				int srcX = s.xCoord - fdir.offsetX * 6;
+				int srcY = s.yCoord + 2;
+				int srcZ = s.zCoord - fdir.offsetZ * 6;
+				TileEntity adj = resolveCoreTile(world, srcX, srcY, srcZ);
+				if(adj instanceof IExhaustGasSource && !(adj instanceof TileEntityHotGasDuct)
+						&& !(adj instanceof TileEntityHeatRecoverySteamGenerator)
+						&& !(adj instanceof TileEntityExhaustTreatmentUnit)
+						&& ((IExhaustGasSource) adj).isExhaustGasOutletAt(srcX, srcY, srcZ, fdir)) {
+					IExhaustGasSource src = (IExhaustGasSource) adj;
+					sources.add(new SourceLink(src, srcX, srcY, srcZ, fdir, ss.inletNode, null, -1, null, s));
+					uniqueExternalSources.add(src);
+					scrubInConnected.add(s);
+				} else if(adj instanceof TileEntityHeatRecoverySteamGenerator && hrsgStates.containsKey(adj)) {
+					TileEntityHeatRecoverySteamGenerator prevH = (TileEntityHeatRecoverySteamGenerator) adj;
+					if(prevH.isExhaustGasOutletAt(srcX, srcY, srcZ, fdir)) {
+						HrsgSimState prevHs = hrsgStates.get(prevH);
+						double kDirect = kappa * 0.05D;
+						GasEdge e = new GasEdge(EDGE_PIPE, prevHs.outletNode, ss.inletNode, kDirect, CELL_LEN, s.inletFlowKgS, 1.0D);
+						e.hrsgRef = prevH;
+						e.scrubRef = s;
+						edges.add(e);
+						prevHs.hasColdDuct = true;
+						scrubInConnected.add(s);
+					}
+				} else if(adj instanceof TileEntityExhaustTreatmentUnit && scrubStates.containsKey(adj)) {
+					TileEntityExhaustTreatmentUnit prevS = (TileEntityExhaustTreatmentUnit) adj;
+					if(prevS.isExhaustGasOutletAt(srcX, srcY, srcZ, fdir)) {
+						ScrubSimState prevSs = scrubStates.get(prevS);
+						double kDirect = kappa * 0.05D;
+						GasEdge e = new GasEdge(EDGE_PIPE, prevSs.outletNode, ss.inletNode, kDirect, CELL_LEN, s.inletFlowKgS, 1.0D);
+						e.scrubRef = s;
+						edges.add(e);
+						prevSs.hasOutletDuct = true;
+						scrubInConnected.add(s);
+					}
+				} else {
+					double kOpen = kappa * ZETA_OUTLET;
+					edges.add(new GasEdge(EDGE_ATM, ss.inletNode, null, kOpen, CELL_LEN, -s.inletFlowKgS, 1.0D));
+				}
+			}
+
+			if(!ss.hasOutletDuct) {
+				double outOpen = (fdir != ForgeDirection.UNKNOWN)
+						? measureFaceOpenFraction(world, s.xCoord + fdir.offsetX * 7, s.yCoord + 2, s.zCoord + fdir.offsetZ * 7, fdir)
+						: 1.0D;
+				s.outletOpenFraction = (float) outOpen;
+				double kOutAtm = kappa * ZETA_OUTLET;
+				GasEdge outAtm = new GasEdge(EDGE_ATM, ss.outletNode, null, kOutAtm, CELL_LEN, s.exitFlowKgS, outOpen);
+				outAtm.scrubRef = s;
+				edges.add(outAtm);
+			} else {
+				s.outletOpenFraction = 1.0F;
+			}
+		}
+
+		// 3d) 统一在直连判定结束后，为未接冷端管道/尾气处理装置的余热锅炉挂大气排气边
+		for(TileEntityHeatRecoverySteamGenerator h : hrsgs) {
+			HrsgSimState hs = hrsgStates.get(h);
+			ForgeDirection fdir = h.getFlowDirection();
 			if(!hs.hasColdDuct) {
 				double coldOpen = (fdir != ForgeDirection.UNKNOWN)
 						? measureFaceOpenFraction(world, h.xCoord + fdir.offsetX * 11, h.yCoord + 2, h.zCoord + fdir.offsetZ * 11, fdir)
@@ -844,6 +1023,38 @@ public final class HotGasNetworkSolver {
 					continue;
 				}
 
+				if(e.type == EDGE_SCRUB && e.scrubRef != null) {
+					ScrubSimState ss = scrubStates.get(e.scrubRef);
+					if(fNew >= 0.0D) {
+						double tInK = e.a.tK;
+						double tInC = tInK - 273.15D;
+						double targetC = TileEntityExhaustTreatmentUnit.TARGET_OUTLET_TEMP_C;
+						double tOutC = tInC;
+						if(tInC > targetC) {
+							tOutC = (ss != null && ss.activeScrub)
+									? (targetC + (tInC - targetC) * 0.18D)
+									: (targetC + (tInC - targetC) * 0.88D);
+						}
+						double tOutK = Math.max(T_AMB_K, tOutC + 273.15D);
+						e.a.dm -= dm;
+						e.a.du -= dm * CP * tInK;
+						e.a.outFlowSum += fNew;
+						e.b.dm += dm;
+						e.b.du += dm * CP * tOutK;
+						e.b.inFlowSum += fNew;
+					} else {
+						double absDm = -dm;
+						double tRevK = e.b.tK;
+						e.b.dm -= absDm;
+						e.b.du -= absDm * CP * tRevK;
+						e.b.outFlowSum += -fNew;
+						e.a.dm += absDm;
+						e.a.du += absDm * CP * tRevK;
+						e.a.inFlowSum += -fNew;
+					}
+					continue;
+				}
+
 				// 普通管道边或大气排气边：按上游比焓 h = cp * T 守恒传递
 				if(fNew >= 0.0D) {
 					double hUp = CP * e.a.tK;
@@ -900,7 +1111,7 @@ public final class HotGasNetworkSolver {
 							n.du += dmEq * CV * Math.max(T_AMB_K, n.tK);
 						}
 					}
-				} else if(n.hrsg != null && idle) {
+				} else if((n.hrsg != null || n.scrubber != null) && idle) {
 					double cg = Math.max(1.0D, n.m * CV);
 					if(n.tK > T_AMB_K) {
 						n.du -= cg * (n.tK - T_AMB_K) * ductIdleCoolFrac;
@@ -929,7 +1140,7 @@ public final class HotGasNetworkSolver {
 		// 5. 回写端口流量、节点状态、气源背压与锅炉产汽结果
 		int ductCount = ducts.size();
 		int srcCount = uniqueExternalSources.size();
-		int hrsgCount = hrsgs.size();
+		int hrsgCount = hrsgs.size() + scrubbers.size();
 
 		for(int i = 0; i < edges.size(); i++) {
 			GasEdge e = edges.get(i);
@@ -951,6 +1162,16 @@ public final class HotGasNetworkSolver {
 					e.hrsgRef.inletFlowKgS = avgF;
 				}
 			}
+			if(e.scrubRef != null) {
+				if(e.type == EDGE_SCRUB) {
+					e.scrubRef.scrubFlowKgS = endF;
+					e.scrubRef.scrubFlowAvgKgS = avgF;
+				} else if(e.a.scrubber == e.scrubRef && e.a.scrubberIsOutlet) {
+					e.scrubRef.exitFlowKgS = endF;
+				} else if(e.b != null && e.b.scrubber == e.scrubRef && !e.b.scrubberIsOutlet) {
+					e.scrubRef.inletFlowKgS = avgF;
+				}
+			}
 		}
 
 		for(int i = 0; i < sources.size(); i++) {
@@ -963,6 +1184,9 @@ public final class HotGasNetworkSolver {
 			}
 			if(s.targetHrsg != null) {
 				s.targetHrsg.inletFlowKgS = avgF;
+			}
+			if(s.targetScrub != null) {
+				s.targetScrub.inletFlowKgS = avgF;
 			}
 		}
 
@@ -1033,6 +1257,34 @@ public final class HotGasNetworkSolver {
 			}
 
 			h.commitTickSteam(hs.waterUsedTickMb, hs.steamMadeTickMb);
+		}
+
+		for(TileEntityExhaustTreatmentUnit s : scrubbers) {
+			ScrubSimState ss = scrubStates.get(s);
+			s.inletMassKg = ss.inletNode.m;
+			s.inletEnergyJ = ss.inletNode.u;
+			s.outletMassKg = ss.outletNode.m;
+			s.outletEnergyJ = ss.outletNode.u;
+
+			s.exhaustConnected = scrubInConnected.contains(s);
+			s.outletDuctConnected = ss.hasOutletDuct;
+			s.inletTempC = ss.inletNode.tK - 273.15D;
+			s.inletGaugeKPa = (ss.inletNode.pPa - P_AMB) / 1000.0D;
+			s.outletTempC = ss.outletNode.tK - 273.15D;
+			s.outletGaugeKPa = (ss.outletNode.pPa - P_AMB) / 1000.0D;
+
+			if(networkIdle) {
+				if(Math.abs(s.inletGaugeKPa) < 0.004D && Math.abs(s.inletFlowKgS) < 0.15D) {
+					s.inletGaugeKPa = 0.0D;
+					s.inletFlowKgS = 0.0D;
+				}
+				if(Math.abs(s.outletGaugeKPa) < 0.004D && Math.abs(s.exitFlowKgS) < 0.15D) {
+					s.outletGaugeKPa = 0.0D;
+					s.exitFlowKgS = 0.0D;
+				}
+			}
+
+			s.commitTickScrub(s.scrubFlowAvgKgS);
 		}
 	}
 }

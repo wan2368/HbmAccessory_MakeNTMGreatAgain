@@ -69,10 +69,11 @@ public final class BrewData {
 	public static final int DROP_FLAG_GLITCH             = 1 << 15; // HBM 故障物品：饮用/掷碎触发天降货车箱/陨石/混沌彩蛋
 	public static final int DROP_FLAG_DRX_CIG            = 1 << 16; // 附属 DRX 香烟：饮用触发全屏精神污染演出与 4 档处决
 	public static final int DROP_FLAG_EUPHEMIUM          = 1 << 17; // HBM 粉金苹果：饮用/泼洒获得神佑级抗性与饱和
-	public static final int DROP_FLAG_COUNT              = 18;
+	public static final int DROP_FLAG_ARSENIC            = 1 << 18; // 白砷（砒霜）：酿入酒中饮用立即致死
+	public static final int DROP_FLAG_COUNT              = 19;
 	/** 仅真正的“脱手落地即触发危险”位才显示 [掉落物危险] 并在 Q 键丢出落地时引爆；其余仅在饮用/掷碎时生效 */
 	public static final int DROP_NON_GROUND_MASK         = DROP_FLAG_HELICOPTER | DROP_FLAG_CHOC_MILK
-			| DROP_FLAG_GLITCH | DROP_FLAG_DRX_CIG | DROP_FLAG_EUPHEMIUM;
+			| DROP_FLAG_GLITCH | DROP_FLAG_DRX_CIG | DROP_FLAG_EUPHEMIUM | DROP_FLAG_ARSENIC;
 	public static final int DROP_HAZARD_MASK             = ~DROP_NON_GROUND_MASK;
 	/** 单种特殊掉落/湮灭效果通过复酿或双倍投入最高可叠加至 8 级 */
 	public static final int MAX_DROP_STACK               = 8;

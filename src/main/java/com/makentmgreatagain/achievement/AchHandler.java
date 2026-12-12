@@ -45,8 +45,10 @@ public class AchHandler {
         if (event.world == null || event.world.isRemote) return;
         if (event.getPlayer() == null) return;
 
-        // Duna 变体同样计入：湿法炼钨的进度不该因为矿长在火星上就不算
-        if (event.block != ModBlocks.ore_scheelite && event.block != ModBlocks.ore_scheelite_duna) return;
+        // Duna / Eeloo 变体同样计入：湿法炼钨的进度不该因为矿长在异星就不算
+        if (event.block != ModBlocks.ore_scheelite
+                && event.block != ModBlocks.ore_scheelite_duna
+                && event.block != ModBlocks.ore_scheelite_eeloo) return;
 
         EntityPlayer player = event.getPlayer();
 

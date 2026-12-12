@@ -162,6 +162,20 @@ public final class HybridFractionContent {
 		// B9 焦化油加氢精制。4 路流体已占满出料罐。
 		rec(PLATINUM, f(Fluids.OIL_COKER, 1000), f(Fluids.HYDROGEN, 200), null,
 				f(Fluids.HEATINGOIL, 400), f(Fluids.DIESEL, 300), f(Fluids.NAPHTHA, 200), f(Fluids.SPENTSTEAM, 100));
+
+		// B10 天然气催化加氢重整：高效提质为高能混合燃气，并副产少量石油气。
+		if(com.makentmgreatagain.init.ModFluids.HIGH_ENERGY_GAS.type != null
+				&& com.makentmgreatagain.init.ModFluids.HIGH_ENERGY_GAS.type != Fluids.NONE) {
+			rec(PLATINUM, f(Fluids.GAS, 1000), f(Fluids.HYDROGEN, 250), null,
+					f(com.makentmgreatagain.init.ModFluids.HIGH_ENERGY_GAS.type, 1400), f(Fluids.PETROLEUM, 150));
+		}
+
+		// B11 丙烷脱氢（PDH）：单进料铂催化制不饱和烃并副产液氢。
+		if(com.makentmgreatagain.init.ModFluids.PROPANE.type != null
+				&& com.makentmgreatagain.init.ModFluids.PROPANE.type != Fluids.NONE) {
+			rec(PLATINUM, f(com.makentmgreatagain.init.ModFluids.PROPANE.type, 1000), null, null,
+					f(Fluids.UNSATURATEDS, 850), f(Fluids.HYDROGEN, 400));
+		}
 	}
 
 	/* ============================ 铂 · 奇特种（9 条） ============================ */

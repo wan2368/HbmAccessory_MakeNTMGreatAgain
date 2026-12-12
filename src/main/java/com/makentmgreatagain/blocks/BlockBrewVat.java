@@ -389,39 +389,24 @@ public class BlockBrewVat extends BlockContainer implements ILookOverlay, IToolt
 			}
 		}
 
-		boolean pureEthanolFerment = (te.state == TileEntityBrewVat.STATE_FLUID
-				&& !te.isMixedFluid() && !te.isMilkBase && te.mashFluid == Fluids.ETHANOL);
-		if(te.sealed) {
-			lines.add(EnumChatFormatting.GREEN + I18nUtil.resolveKey("mnga.vat.hud.sealed"));
-		} else if(te.state == TileEntityBrewVat.STATE_FERMENTING || pureEthanolFerment
-				|| te.state == TileEntityBrewVat.STATE_LIQUOR) {
+		if(!te.sealed && (te.state == TileEntityBrewVat.STATE_FERMENTING
+				|| te.state == TileEntityBrewVat.STATE_FLUID
+				|| te.state == TileEntityBrewVat.STATE_LIQUOR)) {
 			lines.add(EnumChatFormatting.YELLOW + I18nUtil.resolveKey("mnga.vat.hud.unsealed"));
 		}
 
 		if(te.state == TileEntityBrewVat.STATE_EMPTY) {
 			lines.add(EnumChatFormatting.GRAY + I18nUtil.resolveKey("mnga.vat.hud.empty"));
-		} else if(te.state == TileEntityBrewVat.STATE_FLUID) {
+		} else if(te.state == TileEntityBrewVat.STATE_FLUID || te.state == TileEntityBrewVat.STATE_FERMENTING) {
 			String fName = te.getFluidSummaryName();
-			if(pureEthanolFerment && te.sealed) {
-				int pct = Math.min(99, Math.max(0, te.fermentTicks * 100 / TileEntityBrewVat.TICKS_PER_GAME_DAY));
-				lines.add(EnumChatFormatting.GREEN + I18nUtil.resolveKey("mnga.vat.hud.fermenting", fName, 0, pct));
-			} else if(pureEthanolFerment && te.fermentTicks > 0) {
-				int pct = Math.min(99, Math.max(0, te.fermentTicks * 100 / TileEntityBrewVat.TICKS_PER_GAME_DAY));
-				lines.add(EnumChatFormatting.YELLOW + I18nUtil.resolveKey("mnga.vat.hud.unsealed_ready", fName, 0, pct));
-			} else {
-				EnumChatFormatting col = te.isMixedFluid() ? EnumChatFormatting.LIGHT_PURPLE : EnumChatFormatting.YELLOW;
-				lines.add(col + I18nUtil.resolveKey("mnga.vat.hud.fluid", fName));
-			}
-		} else if(te.state == TileEntityBrewVat.STATE_FERMENTING) {
-			int pct = Math.min(99, Math.max(0, te.fermentTicks * 100 / TileEntityBrewVat.TICKS_PER_GAME_DAY));
-			String fName = te.getFluidSummaryName();
-			int solidDispCount = countDisplaySolids(te);
 			if(te.sealed) {
+				int pct = Math.min(99, Math.max(0, te.fermentTicks * 100 / TileEntityBrewVat.TICKS_PER_GAME_DAY));
+				int solidDispCount = countDisplaySolids(te);
 				lines.add(EnumChatFormatting.GREEN + I18nUtil.resolveKey("mnga.vat.hud.fermenting",
 						fName, solidDispCount, pct));
-			} else {
-				lines.add(EnumChatFormatting.YELLOW + I18nUtil.resolveKey("mnga.vat.hud.unsealed_ready",
-						fName, solidDispCount, pct));
+			} else if(te.state == TileEntityBrewVat.STATE_FLUID) {
+				EnumChatFormatting col = te.isMixedFluid() ? EnumChatFormatting.LIGHT_PURPLE : EnumChatFormatting.YELLOW;
+				lines.add(col + I18nUtil.resolveKey("mnga.vat.hud.fluid", fName));
 			}
 		} else if(te.state == TileEntityBrewVat.STATE_LIQUOR && te.liquorData != null) {
 			BrewData d = te.liquorData;

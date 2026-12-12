@@ -77,7 +77,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 
     public static final String MODID = "makentmgreatagain";
     public static final String NAME = "Make NTM Great Again";
-    public static final String VERSION = "1.0.43_5894-5853H261";
+    public static final String VERSION = "1.0.44_5894-5853H261";
 
     /** 统一用这个 logger 打日志，输出会带上模组名，比 System.out.println 好排查。 */
     public static final Logger LOG = LogManager.getLogger(NAME);
@@ -351,8 +351,11 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 		// 注册方块
 		ModBlocks.init();
 
-		// 注册自定义 HBM 流体（盐水）。必须在 HBM 的 Fluids.init() 之后，preInit 正好安全
+		// 注册自定义 HBM 流体（盐水 / 酸腐核海水等）。必须在 HBM 的 Fluids.init() 之后，preInit 正好安全
 		ModFluids.init();
+
+		// 航天版 (NTM: Space) 自动探测与 Sarnus->Eeloo 卫星维度接入（必须在客户端贴图拼接前执行）
+		com.makentmgreatagain.europa.EuropaSpaceCompat.initSpaceIntegration();
 
 		// ===== [坩埚/铸造] ① 挂载点：矿物词典（preInit 末尾）=====
 		// 三材质的矿物词典（耐摔合金 / 铒 / 铂）。必须在物品与方块都注册完之后，
@@ -414,6 +417,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addSaltSeaWaterElectrolyserRecipe();// 浓缩海水 → 氯气 + 碱液
 					ModRecipes.addZincElectrolyserRecipe();// 硫酸锌液 → 硫酸 + 锌粉 x2（1.5 倍原料换 2 倍产出）
 					ModRecipes.addDeepSeaFluidElectrolyserRecipes();// 尾砂浆 / 重砂浆电解：水、氢气、阳极泥
+					ModRecipes.addEuropaSeawaterElectrolyserRecipes();// 欧罗巴核海馏分电解：硫酰氯 / 氟磺酸
 				}
 				if(recipeClassName.equals("CombinationRecipes")) {
 					ModRecipes.addSulfurCombinationRecipe();// 复式炼焦炉：硫粉 → 二氧化硫
@@ -425,9 +429,13 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addDeepSeaPyroRecipes();// 碱熔砂、稀土熟料、铂粉
 					ModRecipes.addPetroOrePyroRecipes();// 石油耦合孔雀石/赤铁矿双阶热解
 					ModRecipes.addTc388PyroRecipe();// 六氟化Tc-388 → Tc-388 粉
+					com.makentmgreatagain.recipes.VolcanicSinterRecipes.addPyroOvenRecipes();// 火山凝晶矿：蒸汽解纤 / 萤钽氢还原
 				}
 				if(recipeClassName.equals("FusionRecipes")) {
 					com.makentmgreatagain.recipes.HydrogenFusion.addRecipe();// 氢-氢聚变
+				}
+				if(recipeClassName.equals("CryoRecipes")) {
+					com.makentmgreatagain.europa.EuropaSpaceCompat.registerEelooCryoRecipe();// 航天版低温蒸馏：Eeloo大气四路分馏
 				}
 				if(recipeClassName.equals("ChemicalPlantRecipes")) {
 					ModRecipes.addBaltFireRecipe();
@@ -460,6 +468,8 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addRareEarthNeodymiumRecipe();
 					// 氦-4、二氧化碳
 					ModRecipes.addGasHeliumRecipe();
+					// 高能天然气（化工厂 & 大化工独占）
+					ModRecipes.addHighEnergyGasRecipes();
 					// 甘油、硝基苯、硝基甲烷、二硝基苯、航空汽油、硝酸甘油、四氧化二氮、甲醇、硝酸
 					ModRecipes.addPetrochemRecipes();
 					// 铅锌精矿、硫酸、镉粉、锌粉、白砷、砷化氢
@@ -473,13 +483,19 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addCokerGasDownstreamRecipes();// 焦化气下游（大化工独占+热解石墨）
 					ModRecipes.addRubberBranchRecipes();// 胶体→生胶→橡胶锭
 					ModRecipes.addCalciumBranchRecipes();// 钙溶液→石灰石/石膏
+					ModRecipes.addLimestoneChemicalRecipes();// 石灰石下游：硫酸制石膏与CO2 / 大化工高温电石乙炔线
 					ModRecipes.addPeekChemicalRecipes();// 氢氟酸、氟苯、PEEK 锭
 					ModRecipes.addPetroOreChemicalRecipes();// 石油耦合孔雀石/赤铁矿双阶化工
 					ModRecipes.addErbiumPolarizedLensRecipe();// 铒偏光镜片
 					ModRecipes.addErbiumTargetChemicalRecipes();// 铒中子靶双阶化工
 					ModRecipes.addTc388ChemicalRecipes();// 超重核废混液 → 六氟化Tc-388 多用途终局化工
+					ModRecipes.addEuropaSeawaterChemRecipes();// 欧罗巴核海馏分化工厂：氟磺酸拆解 / 六氯乙硅烷制硅晶
+					ModRecipes.addSyntheticSugarAndLeatherRecipes();// 全局化学制糖与合成皮革（对齐航天版 chem.synleather）
+					ModRecipes.addEuropaExclusiveChemicalRecipes();// 欧罗巴独占矿物湿法高产：蓝石棉矿粉碱洗 / 烧绿石粉硫酸与氢氟酸浸出
+					com.makentmgreatagain.recipes.VolcanicSinterRecipes.addChemicalPlantRecipes();// 火山凝晶矿多段湿法闭环
 
 					// 等本体表和附属配方都补齐后，再重建大型机的配方表
+					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
 					LargeChemicalFactoryRecipes.invalidate();
 					LargeChemicalFactoryRecipes.get();
 				}
@@ -519,6 +535,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addHCLMixerRecipe();
 					ModRecipes.addSyntheticEthanolMixerRecipes();// 乙烯水合/甲醇羰基化/乙酸加氢，与化工厂同配比
 					ModRecipes.addChemicalPlantMixerRecipes();// 化工厂单流体产物路线
+					ModRecipes.addLimestoneMixerRecipes();// 石灰石下游：盐酸制氯化钙液 / 水调钙溶液
 					ModRecipes.addWoodMashMixerRecipe();// 木质浆料
 					ModRecipes.addCoreLineVanillaRecipes();// 地核线：原浆+盐酸→钴料液（幂等put）
 				}
@@ -539,6 +556,12 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addSaltGravelShredderRecipe();// 盐粉
 					ModRecipes.addDeepSeaShredderRecipes();// 重砂混粉、稀土混粉、多金属混粉
 					ModRecipes.addPeekShredderRecipes();// PEEK 粉
+					ModRecipes.addEuropaExclusiveShredderRecipes();// 蓝石棉矿粉、烧绿石粉
+					com.makentmgreatagain.recipes.VolcanicSinterRecipes.addShredderRecipes();// 火山凝晶矿粉
+					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
+				}
+				if(recipeClassName.equals("PressRecipes")) {
+					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("CentrifugeRecipes")) {
 					ModRecipes.addSaltFromSandRecipe();
@@ -548,9 +571,13 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addIronFromRedSandRecipe();// 红沙→氧化铁粉
 					ModRecipes.addPetroOreCentrifugeRecipes();// 精炼铁团→高产铁粉/钛粉
 					ModRecipes.addDepletedRTGPelletCentrifugeRecipes();// 12 种附属枯竭 RTG 靶丸离心提取
+					ModRecipes.addCinnabarCrystalCentrifugeRecipe();// 朱砂晶体离心：6 红石 + 4 朱砂 + 2 一滴水银
+					ModRecipes.addEuropaExclusiveCentrifugeRecipes();// 蓝石棉矿粉、烧绿石粉离心分离
+					com.makentmgreatagain.recipes.VolcanicSinterRecipes.addCentrifugeRecipes();// 萤钽共沉泥离心提取
 				}
 				if(recipeClassName.equals("FractionRecipes")) {
 					ModRecipes.addDeepSeaFractionRecipe();// 四氯化钛、尾氯重馏分
+					ModRecipes.addPropaneFractionRecipe();// 液化石油气分馏制丙烷
 				}
 				if(recipeClassName.equals("ElectrolyserMetalRecipes")) {
 					ModRecipes.addDeepSeaMetalElectrolyserRecipe();// 铂熔体、金粉
@@ -595,6 +622,8 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 				ModRecipes.addQuantumPulseAssemblyRecipe();
 				ModRecipes.addIndustrialFermenterAssemblyRecipe(); // 工业发酵器
 				ModRecipes.addIndustrialBrewerAssemblyRecipe();    // 工业酿造机
+				ModRecipes.addHeatRecoverySteamGeneratorAssemblyRecipe(); // 余热锅炉
+				ModRecipes.addExhaustTreatmentUnitAssemblyRecipe();       // 尾气处理装置
 				}
 				// ===== 铂细线替代（金/铅细线 → 铂细线，产出翻倍，原配方保留）=====
 				// 这三台机器要挂监听器，否则玩家删掉 config/hbmRecipes 的 json 后
@@ -612,6 +641,9 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 				}
 				if(recipeClassName.equals("RefineryRecipes")) {
 					HBMCompat.addHotBrineRefineryRecipe();    // 氢气、氯气、盐酸、低压蒸汽、钠粉
+				}
+				if(recipeClassName.equals("CompressorRecipes")) {
+					ModRecipes.addHighEnergyGasCompressorRecipes(); // 液化高能天然气
 				}
 				if(recipeClassName.equals("OutgasserRecipes")) {
 					ModRecipes.removeThoriumFuelOutgasserRecipes(); // 钍232→钍燃料棒已按用户要求删除
@@ -656,6 +688,9 @@ public class MakeNTMGreatAgain implements IGuiHandler {
         // 清理第三方模组（如 Pam's HarvestCraft 1.7.10Lb）误注册的 >9 原料无序合成表，
         // 避免 NEI 1.0.3.74 右键查用途（U）时在 ShapelessRecipeHandler.setIngredients 越界崩溃（ArrayIndexOutOfBoundsException: 9）
         sanitizeOversizedShapelessRecipes();
+
+        // 为欧罗巴失联/Eeloo 安装 IWorldGenerator 隔离层，彻底禁止外部地雷、遗迹、氟石/硝石与第三方矿物混入
+        com.makentmgreatagain.europa.EuropaLostMode.installWorldGeneratorGuard();
     }
 
     @SuppressWarnings("unchecked")
@@ -692,11 +727,18 @@ public class MakeNTMGreatAgain implements IGuiHandler {
     @EventHandler
     public void serverStarting(FMLServerStartingEvent event) {
         proxy.serverStarting(event);
+        boolean europa = false;
+        if(event != null && event.getServer() != null && event.getServer().worldServers != null && event.getServer().worldServers.length > 0) {
+            europa = com.makentmgreatagain.europa.EuropaLostMode.isEuropaSave(event.getServer().worldServers[0]);
+        }
+        com.makentmgreatagain.europa.EuropaLostMode.installWorldGeneratorGuard();
+        com.makentmgreatagain.europa.EuropaSaveRecipeController.setActive(europa);
     }
 
     @EventHandler
     public void serverStopped(FMLServerStoppedEvent event) {
         LocatorNetwork.serverStopped();
+        com.makentmgreatagain.europa.EuropaSaveRecipeController.setActive(false);
     }
 }
 

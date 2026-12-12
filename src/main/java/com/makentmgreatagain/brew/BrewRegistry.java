@@ -625,6 +625,8 @@ public final class BrewRegistry {
 				10, 5, 3, 4, 0F, 0F, 5, false, false, Potion.regeneration.id, 600, 0, "真空凝香"));
 		regItem(com.makentmgreatagain.init.ModItems.meth_pill, -1, new IngredientProfile("冰晶", CAT_HERB, 0x42E8FF, 6.0F, 12.0F,
 				8, 16, 26, 8, 0F, 120.0F, 10, true, false, Potion.digSpeed.id, 3600, 1, "透心凉"));
+		regItem(com.makentmgreatagain.init.ModItems.arsenic_trioxide, -1, new IngredientProfile("白砷", CAT_TOXIC, 0xE8ECEF, 0.0F, -32.0F,
+				0, 12, 46, 22, 0F, 0F, 0, false, false, Potion.poison.id, 600, 2, "剧毒砒霜"));
 
 		regItem(com.makentmgreatagain.init.ModTarkovFood.get("pack_sugar"), -1, new IngredientProfile("方糖", CAT_GRAIN, 0xFFF9EC, 14.0F, 12.0F,
 				38, 2, 0, 2, 0F, 0F, 0, false, false, Potion.moveSpeed.id, 1800, 0, "诺文斯克甘甜"));

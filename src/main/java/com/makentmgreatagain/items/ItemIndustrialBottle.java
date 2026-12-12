@@ -100,6 +100,8 @@ public class ItemIndustrialBottle extends Item {
 
 	public static final int META_EMPTY = 0;
 	public static final int META_FILLED = 1;
+	public static final DamageSource DMG_ARSENIC_BREW = new DamageSource("mnga.arsenic_brew")
+			.setDamageBypassesArmor().setDamageIsAbsolute();
 
 	@SideOnly(Side.CLIENT)
 	private IIcon iconBase;
@@ -314,6 +316,9 @@ public class ItemIndustrialBottle extends Item {
 		if(d.hasDropFlag(BrewData.DROP_FLAG_EUPHEMIUM)) {
 			int lv = d.getDropLevel(17);
 			list.add(EnumChatFormatting.LIGHT_PURPLE + I18n.format("mnga.brew.label.euphemium") + (lv > 1 ? (" Lv." + lv) : ""));
+		}
+		if(d.hasDropFlag(BrewData.DROP_FLAG_ARSENIC)) {
+			list.add(EnumChatFormatting.DARK_RED + I18n.format("mnga.brew.label.arsenic"));
 		}
 		if(d.cellarSecretMask != 0) {
 			for(int bit = 0; bit < BrewData.SECRET_COUNT; bit++) {
@@ -957,6 +962,14 @@ public class ItemIndustrialBottle extends Item {
 						e.addPotionEffect(new PotionEffect(Potion.fireResistance.id, ticks / 2, 0));
 					}
 				}
+			}
+		}
+		// 白砷（砒霜）：酿在酒中喝下立即致死（绕过护甲、免疫与压窖保命）
+		int arsenicLv = d.getDropLevel(18);
+		if(arsenicLv > 0 && fromDrink && source instanceof EntityLivingBase) {
+			EntityLivingBase victim = (EntityLivingBase) source;
+			if(!(victim instanceof EntityPlayer && ((EntityPlayer) victim).capabilities.isCreativeMode)) {
+				victim.attackEntityFrom(DMG_ARSENIC_BREW, 1_000_000.0F);
 			}
 		}
 	}

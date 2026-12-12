@@ -108,8 +108,17 @@ public final class EnvironmentPumpMedia {
 		return (t == null || t == Fluids.NONE) ? Fluids.WATER : t;
 	}
 
+	/** 欧罗巴失联/Eeloo 专属酸腐核海水；未就绪时退化为盐水 */
+	private static FluidType acidSeaType() {
+		FluidType t = ModFluids.ACID_NUCLEAR_SEAWATER == null ? null : ModFluids.ACID_NUCLEAR_SEAWATER.type;
+		return (t == null || t == Fluids.NONE) ? saltType() : t;
+	}
+
 	/** Ⅰ 盐水 —— 产 盐水 16,000｜无输入｜实际 1,350 HE/t｜必须真的临水（八向环 ≥5 命中），否则退化产水 */
 	public static final Medium SALTWATER = add("saltwater", "saltwater", saltType(), 16_000, null, 0, 900, 1);
+
+	/** Ⅰ 酸腐核海水 —— 产 酸腐核海水 16,000｜无输入｜实际 1,350 HE/t｜欧罗巴失联 / Eeloo 星球专属 */
+	public static final Medium ACID_SEAWATER = add("acid_seawater", "acid_seawater", acidSeaType(), 16_000, null, 0, 900, 1);
 
 	/** Ⅱ 木油 —— 产 木油 8,000｜耗 水 2,000｜实际 2,000 HE/t（1,000 × 2.0） */
 	public static final Medium WOODOIL = add("woodoil", "woodoil", Fluids.WOODOIL, 8_000, Fluids.WATER, 2_000, 1_000, 2);
@@ -242,6 +251,7 @@ public final class EnvironmentPumpMedia {
 	 * 按群系走会抽出沥青 —— 玩家看到的分明是海。所以先看水，再看群系。
 	 */
 	public static Medium resolve(World world, int x, int y, int z) {
+		if(com.makentmgreatagain.europa.EuropaLostMode.isEuropaWorld(world)) return ACID_SEAWATER;
 		if(openWater(world, x, y, z)) return SALTWATER;
 
 		Medium m = resolveRaw(world, x, y, z);
@@ -250,6 +260,7 @@ public final class EnvironmentPumpMedia {
 	}
 
 	private static Medium resolveRaw(World world, int x, int y, int z) {
+		if(com.makentmgreatagain.europa.EuropaLostMode.isEuropaWorld(world)) return ACID_SEAWATER;
 		int dim = world.provider.dimensionId;
 		if(dim == -1) return LAVA;
 		if(dim == 1) return ENDER;
@@ -267,6 +278,7 @@ public final class EnvironmentPumpMedia {
 
 	/** 3×3 采样取多数票，避免群系边界来回跳变 */
 	public static Medium sample(World world, int x, int y, int z) {
+		if(com.makentmgreatagain.europa.EuropaLostMode.isEuropaWorld(world)) return ACID_SEAWATER;
 
 		// 开阔水面优先于群系投票：海里的沙洲、小岛、礁石常常带着沙漠或沙滩群系，
 		// 3×3 里九票全是陆地，但玩家明明站在海上。

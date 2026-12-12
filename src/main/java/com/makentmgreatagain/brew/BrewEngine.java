@@ -1590,6 +1590,10 @@ public final class BrewEngine {
 					&& item == com.makentmgreatagain.init.ModItems.cigarette_drx) {
 				addDropBit(stacks, 16, 1);
 				matched = true;
+			} else if(com.makentmgreatagain.init.ModItems.arsenic_trioxide != null
+					&& item == com.makentmgreatagain.init.ModItems.arsenic_trioxide) {
+				addDropBit(stacks, 18, 1);
+				matched = true;
 			} else if(isHbmItem(item, "apple_euphemium") || key.contains("apple_euphemium")) {
 				addDropBit(stacks, 17, 1);
 				matched = true;

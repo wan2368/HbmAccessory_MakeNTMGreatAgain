@@ -18,7 +18,6 @@ import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.SharedMonsterAttributes;
 import net.minecraft.entity.ai.attributes.AttributeModifier;
 import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.item.EnumAction;
 import net.minecraft.item.EnumRarity;
 import net.minecraft.item.ItemFood;
 import net.minecraft.item.ItemStack;
@@ -50,7 +49,7 @@ public class ItemNuclearFood extends ItemFood {
 	public enum Kind {
 		BALEFIRE_WAFFLE("balefire_waffle", 20, 1.2F, 32, EnumRarity.epic, true, 0.0F),
 		BALEFIRE_BURGER("balefire_burger", 20, 1.4F, 32, EnumRarity.rare, true, 0.0F),
-		NEUTRONIUM_HARDTACK("neutronium_hardtack", 0, 0.0F, 0, EnumRarity.epic, false, 67.0F),
+		NEUTRONIUM_HARDTACK("neutronium_hardtack", 20, 1.0F, 100, EnumRarity.epic, true, 67.0F),
 		DEMON_CORE_MACARON("demon_core_macaron", 8, 0.8F, 24, EnumRarity.rare, true, 0.0F);
 
 		public final String id;
@@ -91,22 +90,6 @@ public class ItemNuclearFood extends ItemFood {
 	@Override
 	public int getMaxItemUseDuration(ItemStack stack) {
 		return kind.eatTicks;
-	}
-
-	@Override
-	public EnumAction getItemUseAction(ItemStack stack) {
-		if(kind == Kind.NEUTRONIUM_HARDTACK) {
-			return EnumAction.none;
-		}
-		return super.getItemUseAction(stack);
-	}
-
-	@Override
-	public ItemStack onItemRightClick(ItemStack stack, World world, EntityPlayer player) {
-		if(kind == Kind.NEUTRONIUM_HARDTACK) {
-			return stack;
-		}
-		return super.onItemRightClick(stack, world, player);
 	}
 
 	@Override

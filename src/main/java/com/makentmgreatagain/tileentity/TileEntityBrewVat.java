@@ -174,9 +174,8 @@ public class TileEntityBrewVat extends TileEntity {
 			absorbThrownItems();
 		}
 
-		// 3. 严格内置计时器推进自然发酵（盖盖后自动推进；纯乙醇即使未投固体物品也可发酵成无水乙醇）
-		boolean pureEthanolFerment = (state == STATE_FLUID && !isMixedFluid() && !isMilkBase && mashFluid == Fluids.ETHANOL);
-		if((state == STATE_FERMENTING || pureEthanolFerment) && fillMb > 0) {
+		// 3. 严格内置计时器推进自然发酵（盖盖后自动推进；只要桶内有任意流体，无需投入物品即可直接发酵）
+		if((state == STATE_FERMENTING || state == STATE_FLUID) && fillMb > 0) {
 			if(sealed) {
 				int step = (mat == VatMaterial.NETHERRACK) ? 2 : 1;
 				fermentTicks += step;
@@ -305,11 +304,8 @@ public class TileEntityBrewVat extends TileEntity {
 				|| item instanceof ItemHoe || item instanceof ItemShears || item instanceof ItemFlintAndSteel) {
 			return false;
 		}
-		if(item instanceof ItemBlock) {
-			Block b = ((ItemBlock) item).field_150939_a;
-			if(b instanceof BlockBrewVat) return false;
-		}
-		return true;
+		// 与工业酿造机（BrewRegistry.isAllowedIngredient）保持一致：禁止投入普通方块与机器，仅保留植物/真菌/爆炸物等特定配料
+		return BrewRegistry.isAllowedIngredient(stack);
 	}
 
 	/**
@@ -876,7 +872,7 @@ public class TileEntityBrewVat extends TileEntity {
 		}
 
 		// 未发酵状态保持较低生料评分，随已发酵进度微幅过渡
-		float progFrac = (state == STATE_FERMENTING)
+		float progFrac = ((state == STATE_FERMENTING || state == STATE_FLUID) && fermentTicks > 0)
 				? Math.min(0.95F, Math.max(0.0F, fermentTicks / (float) TICKS_PER_GAME_DAY))
 				: 0.0F;
 		float rawScore = anyDanger ? 18.0F : (24.0F + progFrac * 14.0F);
