@@ -387,6 +387,14 @@ public final class EuropaClientHandler {
 	}
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
+	public void onRenderLivingPre(net.minecraftforge.client.event.RenderLivingEvent.Pre event) {
+		if(event.entity == null || event.entity instanceof net.minecraft.entity.player.EntityPlayer) return;
+		if(com.makentmgreatagain.client.RenderEuropaFish.isHiddenUnderAcidSea(event.entity, 0.5F)) {
+			event.setCanceled(true);
+		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public void onWaterOverlay(RenderBlockOverlayEvent event) {
 		if(event.overlayType != RenderBlockOverlayEvent.OverlayType.WATER || event.player == null) return;
 		if(event.player.worldObj == null) return;

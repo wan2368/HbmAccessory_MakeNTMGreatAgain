@@ -4,14 +4,20 @@ import org.lwjgl.opengl.GL11;
 
 import com.makentmgreatagain.MakeNTMGreatAgain;
 import com.makentmgreatagain.europa.entity.EntityEuropaFish;
+import com.makentmgreatagain.init.ModBlocks;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import net.minecraft.block.Block;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.ModelBase;
+import net.minecraft.client.renderer.ActiveRenderInfo;
 import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.entity.RenderLiving;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLiving;
 import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.util.MathHelper;
 import net.minecraft.util.ResourceLocation;
 
 /**
@@ -34,6 +40,42 @@ public class RenderEuropaFish extends RenderLiving {
 		this.baseTexture = new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/entity/" + textureBaseName + ".png");
 		this.glowTexture = new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/entity/" + textureBaseName + "_glow.png");
 		this.modelScale = modelScale;
+	}
+
+	/** 判断当前观察相机是否位于酸腐核海水液面之下（同时兼容第一/第三人称）。 */
+	public static boolean isCameraInAcidSea(float partialTicks) {
+		Block acidSea = ModBlocks.acid_nuclear_seawater;
+		if(acidSea == null) return false;
+		Minecraft mc = Minecraft.getMinecraft();
+		if(mc == null || mc.theWorld == null || mc.renderViewEntity == null) return false;
+		Block viewBlock = ActiveRenderInfo.getBlockAtEntityViewpoint(mc.theWorld, mc.renderViewEntity, partialTicks);
+		return viewBlock == acidSea;
+	}
+
+	/**
+	 * 相机在酸腐核海水液面上方空气中时，隐藏完全浸没在浑浊酸海中的生物，
+	 * 避免 Pass 0 实体的空气雾剪影与自发光穿透半透明液面形成“透视白影”；潜入水下后恢复正常可见。
+	 */
+	public static boolean isHiddenUnderAcidSea(Entity entity, float partialTicks) {
+		if(entity == null || entity.worldObj == null || ModBlocks.acid_nuclear_seawater == null) return false;
+		if(isCameraInAcidSea(partialTicks)) return false;
+		int bx = MathHelper.floor_double(entity.posX);
+		double topY = (entity.boundingBox != null) ? (entity.boundingBox.maxY - 0.05D) : (entity.posY + entity.height * 0.85D);
+		int byTop = MathHelper.floor_double(topY);
+		int bz = MathHelper.floor_double(entity.posZ);
+		return entity.worldObj.getBlock(bx, byTop, bz) == ModBlocks.acid_nuclear_seawater;
+	}
+
+	@Override
+	public void doRender(EntityLiving entity, double x, double y, double z, float entityYaw, float partialTicks) {
+		if(isHiddenUnderAcidSea(entity, partialTicks)) return;
+		super.doRender(entity, x, y, z, entityYaw, partialTicks);
+	}
+
+	@Override
+	public void doRenderShadowAndFire(Entity entity, double x, double y, double z, float yaw, float partialTicks) {
+		if(isHiddenUnderAcidSea(entity, partialTicks)) return;
+		super.doRenderShadowAndFire(entity, x, y, z, yaw, partialTicks);
 	}
 
 	@Override

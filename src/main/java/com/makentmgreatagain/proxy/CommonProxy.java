@@ -51,7 +51,7 @@ public class CommonProxy {
                 "mnga_thrown_bottle", 1, MakeNTMGreatAgain.instance, 64, 5, true);
         cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
                 com.makentmgreatagain.europa.EntityAcidHoverboat.class,
-                "mnga_acid_hoverboat", 2, MakeNTMGreatAgain.instance, 80, 2, true);
+                "mnga_acid_hoverboat", 2, MakeNTMGreatAgain.instance, 80, 1, false);
         cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
                 com.makentmgreatagain.europa.entity.EntityFluorofin.class,
                 "mnga_fluorofin", 3, MakeNTMGreatAgain.instance, 64, 3, true);
@@ -66,10 +66,10 @@ public class CommonProxy {
                 "mnga_vent_chimera", 6, MakeNTMGreatAgain.instance, 80, 3, true);
         cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
                 com.makentmgreatagain.europa.entity.EntityAcidPetrel.class,
-                "mnga_acid_petrel", 7, MakeNTMGreatAgain.instance, 80, 3, true);
+                "mnga_acid_petrel", 7, MakeNTMGreatAgain.instance, 80, 1, false);
         cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
                 com.makentmgreatagain.europa.entity.EntityCorroShrike.class,
-                "mnga_corro_shrike", 8, MakeNTMGreatAgain.instance, 128, 2, true);
+                "mnga_corro_shrike", 8, MakeNTMGreatAgain.instance, 128, 1, false);
         cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
                 com.makentmgreatagain.europa.entity.EntitySeabedCentipede.class,
                 "mnga_seabed_centipede", 9, MakeNTMGreatAgain.instance, 96, 2, true);
@@ -374,5 +374,10 @@ public class CommonProxy {
 
 	/** 欧罗巴强风酸雾暴状态同步至客户端：仅客户端生效，专用服务端空实现。 */
 	public void syncEuropaStormClient(int state, float windAngle, float intensity, float pressureKpa, int remainingTicks) {
+	}
+
+	/** 判断给定实体是否为当前客户端本地玩家（专用服务端恒为 false）。 */
+	public boolean isLocalPlayer(net.minecraft.entity.Entity entity) {
+		return false;
 	}
 }

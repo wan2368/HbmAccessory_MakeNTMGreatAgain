@@ -46,13 +46,17 @@ public class TileEntityVolcanoHeart extends TileEntity {
 
 	private static final class PendingWallImpact {
 		final int tx, ty, tz;
+		final Block blockToPlace;
+		final boolean spawnXenCluster;
 		int ticksLeft;
 
-		PendingWallImpact(int tx, int ty, int tz, int ticksLeft) {
+		PendingWallImpact(int tx, int ty, int tz, int ticksLeft, Block blockToPlace, boolean spawnXenCluster) {
 			this.tx = tx;
 			this.ty = ty;
 			this.tz = tz;
 			this.ticksLeft = ticksLeft;
+			this.blockToPlace = blockToPlace;
+			this.spawnXenCluster = spawnXenCluster;
 		}
 	}
 
@@ -285,10 +289,25 @@ public class TileEntityVolcanoHeart extends TileEntity {
 			}
 		}
 
-		// 2) 为每块凝晶矿分配去重落点：30% 飞越火山口缘砸向火山外壁斜坡，70% 砸入火山口内壁
+		// 2) 为每块凝晶矿分配去重落点：30% 飞越火山口缘砸向火山外壁斜坡，70% 砸入火山口内壁；
+		//    并在飞向外壁的弹道中以低概率夹带 1~2 块深部地幔「星辉凝核矿」
+		Block starmetalNucleus = ModBlocks.ore_starmetal_nucleus;
+		int starmetalBudget = 0;
+		if(starmetalNucleus != null) {
+			float roll = rand.nextFloat();
+			if(ejectaOrigins.size() >= 16) {
+				starmetalBudget = (roll < 0.25F) ? 2 : 1;
+			} else if(roll < 0.15F) {
+				starmetalBudget = 2;
+			} else if(roll < 0.70F) {
+				starmetalBudget = 1;
+			}
+		}
+
 		List<Integer> arcBuf = new ArrayList<Integer>(ejectaOrigins.size() * 7);
 		Set<Long> usedTargets = new HashSet<Long>();
 		int total = ejectaOrigins.size();
+		List<PendingWallImpact> outerImpacts = new ArrayList<PendingWallImpact>();
 		for(int i = 0; i < total; i++) {
 			int[] src = ejectaOrigins.get(i);
 			double baseAngle = (Math.PI * 2.0D * i) / Math.max(1, total) + (rand.nextDouble() - 0.5D) * 0.45D;
@@ -297,6 +316,7 @@ public class TileEntityVolcanoHeart extends TileEntity {
 			int[] target = sendOuter
 					? findOuterSlopeImpactTarget(baseAngle, rand, usedTargets)
 					: findCraterWallImpactTarget(targetLavaY, baseAngle, rand, usedTargets);
+			boolean landedOuter = sendOuter && (target != null);
 			if(target == null) {
 				// 兜底：若该方向外坡未找到合适岩面则回退内壁
 				target = findCraterWallImpactTarget(targetLavaY, baseAngle, rand, usedTargets);
@@ -308,11 +328,15 @@ public class TileEntityVolcanoHeart extends TileEntity {
 					(target[0] - src[0]) * (target[0] - src[0])
 					+ (target[1] - src[1]) * (target[1] - src[1])
 					+ (target[2] - src[2]) * (target[2] - src[2]));
-			int flightTicks = sendOuter
+			int flightTicks = landedOuter
 					? Math.max(22, Math.min(44, (int) Math.round(14.0D + dist * 0.72D + rand.nextInt(6))))
 					: Math.max(10, Math.min(26, (int) Math.round(8.0D + dist * 0.55D + rand.nextInt(5))));
 
-			this.pendingImpacts.add(new PendingWallImpact(target[0], target[1], target[2], flightTicks));
+			PendingWallImpact imp = new PendingWallImpact(target[0], target[1], target[2], flightTicks, ore, false);
+			this.pendingImpacts.add(imp);
+			if(landedOuter) {
+				outerImpacts.add(imp);
+			}
 			arcBuf.add(Integer.valueOf(src[0]));
 			arcBuf.add(Integer.valueOf(src[1]));
 			arcBuf.add(Integer.valueOf(src[2]));
@@ -320,6 +344,32 @@ public class TileEntityVolcanoHeart extends TileEntity {
 			arcBuf.add(Integer.valueOf(target[1]));
 			arcBuf.add(Integer.valueOf(target[2]));
 			arcBuf.add(Integer.valueOf(flightTicks));
+		}
+
+		// 将本次喷发分配到的 1~2 块「星辉凝核矿」随机升级到外壁落点（若无外壁落点则退回全体落点）
+		if(starmetalBudget > 0 && starmetalNucleus != null) {
+			List<PendingWallImpact> pool = !outerImpacts.isEmpty() ? outerImpacts : this.pendingImpacts;
+			int n = Math.min(starmetalBudget, pool.size());
+			for(int k = 0; k < n; k++) {
+				int pickIdx = rand.nextInt(pool.size());
+				PendingWallImpact old = pool.remove(pickIdx);
+				int idxInPending = this.pendingImpacts.indexOf(old);
+				if(idxInPending >= 0) {
+					this.pendingImpacts.set(idxInPending,
+							new PendingWallImpact(old.tx, old.ty, old.tz, old.ticksLeft, starmetalNucleus, false));
+				}
+			}
+		}
+
+		// 每次火山大喷发有 5% 概率，将其中 1 个抛射凝晶矿落点直接转化为「稳定X晶体簇」（优先选露天外壁坡面，保证稳固附着不掉落）
+		if(ModBlocks.xen_crystal_cluster != null && !this.pendingImpacts.isEmpty() && rand.nextFloat() < 0.05F) {
+			List<PendingWallImpact> xenPool = !outerImpacts.isEmpty() ? outerImpacts : this.pendingImpacts;
+			PendingWallImpact picked = xenPool.get(rand.nextInt(xenPool.size()));
+			int idxInPending = this.pendingImpacts.indexOf(picked);
+			if(idxInPending >= 0) {
+				this.pendingImpacts.set(idxInPending,
+						new PendingWallImpact(picked.tx, picked.ty, picked.tz, picked.ticksLeft, picked.blockToPlace, true));
+			}
 		}
 
 		// 3) 火山口核心区强力气浪击飞与热浪冲击波
@@ -431,7 +481,11 @@ public class TileEntityVolcanoHeart extends TileEntity {
 	}
 
 	private boolean isReplaceableVolcanoWall(Block b) {
-		if(b == null || b == Blocks.air || b == ModBlocks.hydrothermal_vent || b == ModBlocks.volcano_magma_vent) {
+		if(b == null || b == Blocks.air
+				|| b == ModBlocks.hydrothermal_vent
+				|| b == ModBlocks.volcano_magma_vent
+				|| b == ModBlocks.ore_starmetal_nucleus
+				|| b == ModBlocks.xen_crystal_cluster) {
 			return false;
 		}
 		return b == com.hbm.blocks.ModBlocks.basalt
@@ -443,8 +497,8 @@ public class TileEntityVolcanoHeart extends TileEntity {
 	}
 
 	private void tickPendingImpacts() {
-		Block ore = ModBlocks.ore_volcanic_sinter;
-		if(ore == null) {
+		Block defaultOre = ModBlocks.ore_volcanic_sinter;
+		if(defaultOre == null) {
 			this.pendingImpacts.clear();
 			return;
 		}
@@ -457,8 +511,30 @@ public class TileEntityVolcanoHeart extends TileEntity {
 
 			if(!this.worldObj.blockExists(imp.tx, imp.ty, imp.tz)) continue;
 			Block cur = this.worldObj.getBlock(imp.tx, imp.ty, imp.tz);
+			if(imp.spawnXenCluster && ModBlocks.xen_crystal_cluster != null) {
+				// 稳定X晶体簇必须扎根于下方实心岩面且自身占据空气格，避免卡进方块或瞬间脱落
+				if(cur == Blocks.air && this.worldObj.isSideSolid(imp.tx, imp.ty - 1, imp.tz, net.minecraftforge.common.util.ForgeDirection.UP)) {
+					this.worldObj.setBlock(imp.tx, imp.ty, imp.tz, ModBlocks.xen_crystal_cluster, 0, 3);
+					this.worldObj.playSoundEffect(imp.tx + 0.5D, imp.ty + 0.5D, imp.tz + 0.5D,
+							"random.orb", 1.0F, 1.35F);
+					continue;
+				}
+				if(isReplaceableVolcanoWall(cur) || cur == defaultOre) {
+					if(imp.ty < 250 && this.worldObj.isAirBlock(imp.tx, imp.ty + 1, imp.tz)) {
+						this.worldObj.setBlock(imp.tx, imp.ty + 1, imp.tz, ModBlocks.xen_crystal_cluster, 0, 3);
+						this.worldObj.playSoundEffect(imp.tx + 0.5D, imp.ty + 1.5D, imp.tz + 0.5D,
+								"random.orb", 1.0F, 1.35F);
+						continue;
+					}
+				}
+			}
 			if(isReplaceableVolcanoWall(cur) || cur == Blocks.air) {
-				this.worldObj.setBlock(imp.tx, imp.ty, imp.tz, ore, 0, 3);
+				Block toPlace = (imp.blockToPlace != null) ? imp.blockToPlace : defaultOre;
+				this.worldObj.setBlock(imp.tx, imp.ty, imp.tz, toPlace, 0, 3);
+				if(toPlace == ModBlocks.ore_starmetal_nucleus) {
+					this.worldObj.playSoundEffect(imp.tx + 0.5D, imp.ty + 0.5D, imp.tz + 0.5D,
+							"random.orb", 0.9F, 0.65F);
+				}
 			}
 		}
 	}

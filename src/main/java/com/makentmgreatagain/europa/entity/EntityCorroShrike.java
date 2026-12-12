@@ -503,6 +503,19 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 	}
 
 	@Override
+	protected void dropFewItems(boolean wasRecentlyHit, int lootingModifier) {
+		if(com.makentmgreatagain.init.ModItems.acid_black_feather != null) {
+			int feathers = 1 + this.rand.nextInt(2 + Math.max(0, lootingModifier));
+			this.dropItem(com.makentmgreatagain.init.ModItems.acid_black_feather, feathers);
+		}
+		if(com.makentmgreatagain.init.ModItems.corro_crow_beak != null) {
+			if(this.rand.nextInt(100) < (60 + Math.max(0, lootingModifier) * 15)) {
+				this.dropItem(com.makentmgreatagain.init.ModItems.corro_crow_beak, 1);
+			}
+		}
+	}
+
+	@Override
 	protected String getLivingSound() {
 		return "mob.bat.idle";
 	}

@@ -337,6 +337,22 @@ public class ModItems {
 	public static Item storm_barometer;
 	/** 欧罗巴原生鱼类刷怪蛋（放入原版杂项创造标签栏） */
 	public static Item europa_spawn_egg;
+	/** 欧罗巴原生生物掉落物与生态饲料（14 项） */
+	public static Item acid_fish_raw;
+	public static Item acid_fish_cooked;
+	public static Item acid_fish_membrane;
+	public static Item sulfur_ray_hide;
+	public static Item sulfur_mist_sac;
+	public static Item abyssal_eel_fang;
+	public static Item nitrosyl_venom_sac;
+	public static Item magma_iron_scale;
+	public static Item acid_feather;
+	public static Item corro_crow_beak;
+	public static Item acid_black_feather;
+	public static Item centipede_chitin_plate;
+	public static Item centipede_venom_gland;
+	public static Item gull_premium_feed;
+	public static Item gull_whistle;
 	/** 欧罗巴失联：氧气转轮（基础 HBM 兼容版；航天版已内置 hbm:item.oxy_pinwheel 时自动隐藏不重复）。 */
 	public static Item oxy_pinwheel;
 	/** 高强度碳化钨锹 */
@@ -1531,6 +1547,48 @@ public class ModItems {
         europa_spawn_egg = new com.makentmgreatagain.europa.entity.ItemEuropaSpawnEgg();
         GameRegistry.registerItem(europa_spawn_egg, "europa_spawn_egg");
 
+        // 欧罗巴失联：7 种原生生物掉落物与高级海鸥粮食
+        acid_fish_raw = new net.minecraft.item.ItemFood(2, 0.2F, false)
+                .setPotionEffect(net.minecraft.potion.Potion.poison.id, 5, 0, 0.80F)
+                .setUnlocalizedName("acid_fish_raw")
+                .setTextureName("makentmgreatagain:acid_fish_raw")
+                .setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
+        GameRegistry.registerItem(acid_fish_raw, "acid_fish_raw");
+
+        acid_fish_cooked = new net.minecraft.item.ItemFood(7, 0.75F, false)
+                .setUnlocalizedName("acid_fish_cooked")
+                .setTextureName("makentmgreatagain:acid_fish_cooked")
+                .setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
+        GameRegistry.registerItem(acid_fish_cooked, "acid_fish_cooked");
+
+        acid_fish_membrane = makeSimpleResource("acid_fish_membrane");
+        sulfur_ray_hide = makeSimpleResource("sulfur_ray_hide");
+        sulfur_mist_sac = makeSimpleResource("sulfur_mist_sac");
+        abyssal_eel_fang = makeSimpleResource("abyssal_eel_fang");
+        nitrosyl_venom_sac = makeSimpleResource("nitrosyl_venom_sac");
+        magma_iron_scale = makeSimpleResource("magma_iron_scale");
+        acid_feather = makeSimpleResource("acid_feather");
+        corro_crow_beak = makeSimpleResource("corro_crow_beak");
+        acid_black_feather = makeSimpleResource("acid_black_feather");
+        centipede_chitin_plate = makeSimpleResource("centipede_chitin_plate");
+        centipede_venom_gland = makeSimpleResource("centipede_venom_gland");
+
+        gull_premium_feed = new Item()
+                .setUnlocalizedName("gull_premium_feed")
+                .setTextureName("makentmgreatagain:gull_premium_feed")
+                .setCreativeTab(ModCreativeTabs.TAB_GEAR)
+                .setMaxStackSize(16);
+        GameRegistry.registerItem(gull_premium_feed, "gull_premium_feed");
+
+        gull_whistle = new com.makentmgreatagain.europa.ItemGullWhistle()
+                .setUnlocalizedName("gull_whistle")
+                .setTextureName("makentmgreatagain:gull_whistle")
+                .setCreativeTab(ModCreativeTabs.TAB_GEAR);
+        GameRegistry.registerItem(gull_whistle, "gull_whistle");
+
+        net.minecraftforge.oredict.OreDictionary.registerOre("feather", acid_feather);
+        net.minecraftforge.oredict.OreDictionary.registerOre("feather", acid_black_feather);
+
         // 欧罗巴失联：氧气转轮（基础 HBM 兼容版，每 tick 向储罐注入 1 mB 液氧；航天版环境自动隐藏避免重复）
         oxy_pinwheel = new ItemInfiniteFluid(Fluids.OXYGEN, 1) {
             @Override
@@ -1548,6 +1606,15 @@ public class ModItems {
         GameRegistry.registerItem(oxy_pinwheel, "oxy_pinwheel");
 
         System.out.println("[MakeNTMGreatAgain] Alloy Reborn gear registered (22 items).");
+    }
+
+    private static Item makeSimpleResource(String name) {
+        Item it = new Item()
+                .setUnlocalizedName(name)
+                .setTextureName("makentmgreatagain:" + name)
+                .setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
+        GameRegistry.registerItem(it, name);
+        return it;
     }
 
 	/**

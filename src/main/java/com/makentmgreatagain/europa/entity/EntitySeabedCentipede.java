@@ -71,6 +71,8 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 	private double curHeadingX = 1.0D;
 	private double curHeadingZ = 0.0D;
 	private int pathDecisionTimer = 0;
+	private int turnCooldown = 0;
+	private int idlePauseTimer = 0;
 	private int unstuckTimer = 0;
 	private int stuckCounter = 0;
 	private double lastCheckX, lastCheckY, lastCheckZ;
@@ -78,6 +80,8 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 	private int biteCooldown = 0;
 	private int biteAnimTicks = 0;
 	private boolean pollutionEnraged = false;
+	private boolean frenzyRaider = false;
+	private int provokedTimer = 0;
 	private EntityPlayer huntTarget = null;
 
 	public EntitySeabedCentipede(World world) {
@@ -154,11 +158,43 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 		return this.worldObj;
 	}
 
+	/** 由污染暴怒潮召唤时调用：将本只渊底酸蜈置为暴怒追猎态，从海底爬出四面八方围攻玩家。 */
+	public void setPollutionFrenzyTarget(EntityPlayer player) {
+		this.frenzyRaider = true;
+		this.pollutionEnraged = true;
+		setStateFlag(2, true);
+		this.idlePauseTimer = 0;
+		if(player != null && !player.capabilities.isCreativeMode) {
+			this.huntTarget = player;
+			double dx = player.posX - this.posX;
+			double dz = player.posZ - this.posZ;
+			double d = Math.sqrt(dx * dx + dz * dz);
+			if(d > 0.01D) {
+				this.desiredDirX = dx / d;
+				this.desiredDirZ = dz / d;
+				this.curHeadingX = this.desiredDirX;
+				this.curHeadingZ = this.desiredDirZ;
+			}
+		}
+	}
+
+	public boolean isFrenzyRaider() {
+		return this.frenzyRaider;
+	}
+
 	@Override
 	public boolean attackEntityFromPart(EntityDragonPart part, DamageSource source, float amount) {
 		if(source == null || amount <= 0.0F) return false;
 		if(source.getEntity() == this) return false;
-		// 只有头部（第 0 节）会受到伤害，其余重甲体节完全免疫伤害并弹出甲壳格挡音效
+		// 玩家攻击任意体节都会激怒蜈蚣反击；但只有头部（第 0 节）会受到实际伤害，其余重甲体节免疫伤害
+		if(this.worldObj != null && !this.worldObj.isRemote && source.getEntity() instanceof EntityPlayer) {
+			EntityPlayer attacker = (EntityPlayer) source.getEntity();
+			if(!attacker.capabilities.isCreativeMode) {
+				this.huntTarget = attacker;
+				this.provokedTimer = 400; // 被激怒后追击反击 20 秒
+				this.idlePauseTimer = 0;
+			}
+		}
 		if(part instanceof EntityCentipedePart && ((EntityCentipedePart) part).segmentIndex > 0) {
 			if(this.worldObj != null && !this.worldObj.isRemote && source.getEntity() != null) {
 				this.worldObj.playSoundAtEntity(part, "random.anvil_land", 0.28F, 1.65F + this.rand.nextFloat() * 0.20F);
@@ -180,6 +216,8 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 			Entity src = source.getEntity();
 			if(src instanceof EntityPlayer && !((EntityPlayer) src).capabilities.isCreativeMode) {
 				this.huntTarget = (EntityPlayer) src;
+				this.provokedTimer = 400;
+				this.idlePauseTimer = 0;
 			}
 		}
 		return hit;
@@ -225,7 +263,20 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 	}
 
 	@Override
-	protected void dropFewItems(boolean wasRecentlyHit, int lootingModifier) {}
+	protected void dropFewItems(boolean wasRecentlyHit, int lootingModifier) {
+		if(com.makentmgreatagain.init.ModItems.centipede_chitin_plate != null) {
+			// 按体长 4..9 节掉落 1..2 块重甲节壳，越长掉越多
+			int segs = getSegmentCount();
+			int base = 1 + Math.max(0, (segs - MIN_SEGMENTS) / 3); // 4-6->1, 7-9->2
+			int plates = base + (lootingModifier > 0 ? this.rand.nextInt(lootingModifier + 1) : 0);
+			this.dropItem(com.makentmgreatagain.init.ModItems.centipede_chitin_plate, plates);
+		}
+		if(com.makentmgreatagain.init.ModItems.centipede_venom_gland != null) {
+			if(this.rand.nextInt(100) < (50 + Math.max(0, lootingModifier) * 15)) {
+				this.dropItem(com.makentmgreatagain.init.ModItems.centipede_venom_gland, 1);
+			}
+		}
+	}
 
 	@Override
 	protected void dropRareDrop(int par1) {}
@@ -279,44 +330,55 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 	private void updateLengthAwareAI(int segCount) {
 		int slot = this.ticksExisted + this.getEntityId();
 		if(this.pathDecisionTimer > 0) this.pathDecisionTimer--;
+		if(this.turnCooldown > 0) this.turnCooldown--;
+		if(this.idlePauseTimer > 0) this.idlePauseTimer--;
 		if(this.unstuckTimer > 0) this.unstuckTimer--;
 
-		// 1. 错峰检测周边污染（每 40 tick）
-		if((slot % 40) == 0) {
-			EntityPlayer nearest = this.worldObj.getClosestVulnerablePlayerToEntity(this, 72.0D);
-			boolean highPoll = false;
-			if(nearest != null) {
-				highPoll = EuropaPollutionHelper.isHighPollution(
-						this.worldObj,
-						MathHelper.floor_double(nearest.posX),
-						MathHelper.floor_double(nearest.posY),
-						MathHelper.floor_double(nearest.posZ));
+		// 1. 仇恨与暴怒态维护：
+		//    - 正常状态下完全中立，绝不主动攻击玩家；只有玩家攻击它（provokedTimer > 0）才会反击；
+		//    - 仅在污染暴怒事件中召唤的暴怒个体（frenzyRaider）才会主动从海底爬出围攻玩家。
+		if(this.provokedTimer > 0) {
+			this.provokedTimer--;
+			if(this.provokedTimer == 0 && !this.frenzyRaider) {
+				this.huntTarget = null;
 			}
-			if(!highPoll) {
-				highPoll = EuropaPollutionHelper.isHighPollution(
-						this.worldObj,
-						MathHelper.floor_double(this.posX),
-						MathHelper.floor_double(this.posY),
-						MathHelper.floor_double(this.posZ));
-			}
-			this.pollutionEnraged = highPoll;
-			setStateFlag(2, highPoll);
+		}
 
-			if(highPoll && nearest != null) {
-				this.huntTarget = nearest;
-			} else if(!highPoll) {
-				if(nearest != null && this.getDistanceSqToEntity(nearest) < 25.0D && nearest.posY < EuropaLostMode.SEA_LEVEL) {
+		if((slot % 40) == 0) {
+			if(this.frenzyRaider) {
+				this.pollutionEnraged = true;
+				setStateFlag(2, true);
+				if(this.huntTarget == null || !this.huntTarget.isEntityAlive() || this.huntTarget.capabilities.isCreativeMode) {
+					EntityPlayer nearest = this.worldObj.getClosestVulnerablePlayerToEntity(this, 96.0D);
 					this.huntTarget = nearest;
-				} else if(this.huntTarget != null && (!this.huntTarget.isEntityAlive()
+				}
+			} else {
+				this.pollutionEnraged = false;
+				setStateFlag(2, false);
+				if(this.huntTarget != null && (!this.huntTarget.isEntityAlive()
 						|| this.huntTarget.capabilities.isCreativeMode
-						|| this.getDistanceSqToEntity(this.huntTarget) > 100.0D)) {
+						|| this.getDistanceSqToEntity(this.huntTarget) > 400.0D)) {
 					this.huntTarget = null;
+					this.provokedTimer = 0;
 				}
 			}
 		}
 
 		if(this.huntTarget != null && (!this.huntTarget.isEntityAlive() || this.huntTarget.capabilities.isCreativeMode)) {
 			this.huntTarget = null;
+		}
+
+		// 1b. 非追猎状态下的自然伏地停顿（像真实掠食蜈蚣一样走一段停一会儿，避免无休止绕圈）
+		if(this.huntTarget == null && this.idlePauseTimer > 0) {
+			this.motionX *= 0.65D;
+			this.motionZ *= 0.65D;
+			this.stuckCounter = 0;
+			setStateFlag(1, false);
+			float yawNow = yawFromDir(this.curHeadingX, this.curHeadingZ);
+			this.rotationYaw = yawNow;
+			this.renderYawOffset = yawNow;
+			this.rotationYawHead = yawNow;
+			return;
 		}
 
 		// 2. 卡死检测（每 12 tick 采样一次位移）
@@ -327,11 +389,12 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 			this.lastCheckX = this.posX;
 			this.lastCheckY = this.posY;
 			this.lastCheckZ = this.posZ;
-			if(dSq < 0.09D) {
+			if(dSq < 0.08D) {
 				this.stuckCounter++;
 				if(this.stuckCounter >= 2) {
 					this.stuckCounter = 0;
-					this.unstuckTimer = 32;
+					this.unstuckTimer = 28;
+					this.turnCooldown = 20;
 					chooseBestClearanceDirection(segCount, null, true);
 				}
 			} else {
@@ -339,23 +402,58 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 			}
 		}
 
-		// 3. 方向决策（结合自身体长判断能否顺畅通过，避免钻死角）
-		if(this.unstuckTimer <= 0 && (this.pathDecisionTimer <= 0 || this.isCollidedHorizontally)) {
-			this.pathDecisionTimer = (this.huntTarget != null) ? 10 : (24 + this.rand.nextInt(26));
-			chooseBestClearanceDirection(segCount, this.huntTarget, false);
+		// 3. 方向决策：巡游时坚持走直线，只有临近障碍（<= 2 格）或直行计时结束才重选方向，彻底杜绝提前贴墙转圈
+		if(this.huntTarget != null) {
+			double toPx = this.huntTarget.posX - this.posX;
+			double toPz = this.huntTarget.posZ - this.posZ;
+			double distSq = toPx * toPx + toPz * toPz;
+			if(distSq < 12.25D) {
+				// 近距（< 3.5 格）直接锁定玩家朝向，不再因玩家身后的墙体把航向拐偏导致围着玩家转圈
+				double d = Math.max(0.001D, Math.sqrt(distSq));
+				this.desiredDirX = toPx / d;
+				this.desiredDirZ = toPz / d;
+			} else if(this.unstuckTimer <= 0 && (this.pathDecisionTimer <= 0 || (this.isCollidedHorizontally && this.turnCooldown <= 0))) {
+				this.pathDecisionTimer = 14;
+				this.turnCooldown = 10;
+				chooseBestClearanceDirection(segCount, this.huntTarget, false);
+			}
+		} else if(this.unstuckTimer <= 0) {
+			boolean nearObstacle = hasObstacleWithin(this.curHeadingX, this.curHeadingZ, 2);
+			if((nearObstacle || this.isCollidedHorizontally) && this.turnCooldown <= 0) {
+				// 真正快撞墙才按体长选择开阔新路线，并锁定转向冷却防每 tick 抖动乱转
+				this.turnCooldown = 22;
+				this.pathDecisionTimer = 70 + this.rand.nextInt(70);
+				chooseBestClearanceDirection(segCount, null, false);
+			} else if(this.pathDecisionTimer <= 0) {
+				// 直行一段后有 35% 概率原地伏地停顿 1.8~3.8 秒，否则微调新直线方向继续爬行
+				if(this.rand.nextInt(100) < 35) {
+					this.idlePauseTimer = 36 + this.rand.nextInt(42);
+					this.pathDecisionTimer = 65 + this.rand.nextInt(75);
+				} else {
+					this.pathDecisionTimer = 65 + this.rand.nextInt(75);
+					chooseBestClearanceDirection(segCount, null, false);
+				}
+			}
 		}
 
-		// 4. 限制头部每 tick 最大水平转弯角（<= 9°/tick），让长躯干划出流畅自然的大弧线而非折角打结
+		// 4. 限制头部每 tick 水平转弯角（近距追击时允许更敏捷原地调头对准玩家，彻底消除绕玩家转圈）
 		double curAng = Math.atan2(this.curHeadingZ, this.curHeadingX);
 		double desAng = Math.atan2(this.desiredDirZ, this.desiredDirX);
 		double diff = wrapRadians(desAng - curAng);
-		double maxTurnRad = (this.huntTarget != null ? 0.17D : 0.13D); // ~7.5° ~ 9.7° / tick
+		double absDiff = Math.abs(diff);
+		boolean closeHuntAlign = (this.huntTarget != null && this.getDistanceSqToEntity(this.huntTarget) < 12.25D);
+		double maxTurnRad = closeHuntAlign ? 0.26D : (this.huntTarget != null ? 0.17D : 0.14D);
 		curAng += MathHelper.clamp_double(diff, -maxTurnRad, maxTurnRad);
 		this.curHeadingX = Math.cos(curAng);
 		this.curHeadingZ = Math.sin(curAng);
 
-		// 5. 移动与智能爬墙判定（大幅提速：巡游 0.19，高污染追猎 0.26，爬墙 0.22）
+		// 5. 移动与智能爬墙判定（大角度转向或近距对准玩家时主动降速，减小转弯半径、绝不绕圈甩尾）
 		double speed = (this.huntTarget != null) ? (this.pollutionEnraged ? 0.26D : 0.22D) : 0.19D;
+		if(closeHuntAlign && absDiff > 0.35D) {
+			speed *= 0.32D;
+		} else if(absDiff > 0.85D) {
+			speed *= 0.50D;
+		}
 		boolean climbing = false;
 
 		boolean wallAhead = hasSolidWallAhead(this.curHeadingX, this.curHeadingZ);
@@ -438,9 +536,11 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 
 		// 前瞻探测距离与体长挂钩：长蜈蚣需要更长的开阔走廊才不会堵住自己
 		int probeSteps = Math.min(Math.max(4, segCount), 7);
+		// 随机打乱左右检测偏好，避免平局时总是往同一侧转弯形成同向绕圈
+		double sgn = this.rand.nextBoolean() ? 1.0D : -1.0D;
 		double[] offsets = escapeMode
-				? new double[] { -1.57D, 1.57D, -2.35D, 2.35D, -0.78D, 0.78D, 3.14D }
-				: new double[] { 0.0D, 0.45D, -0.45D, 0.95D, -0.95D, 1.55D, -1.55D };
+				? new double[] { -1.57D * sgn, 1.57D * sgn, -2.35D * sgn, 2.35D * sgn, -0.78D * sgn, 0.78D * sgn, 3.14D }
+				: new double[] { 0.0D, 0.55D * sgn, -0.55D * sgn, 1.15D * sgn, -1.15D * sgn, 1.85D * sgn, -1.85D * sgn, 2.55D * sgn };
 
 		double bestAng = baseAngle;
 		double bestScore = -1e9D;
@@ -452,14 +552,14 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 
 			double clearance = probeCorridorClearance(dx, dz, probeSteps);
 			// 若前方净空小于体长一半，说明容易把自己堵进死胡同，重罚！
-			double score = clearance * 3.2D;
-			if(clearance < probeSteps * 0.55D) {
-				score -= (probeSteps - clearance) * 4.0D;
+			double score = clearance * 3.0D;
+			if(clearance < probeSteps * 0.50D) {
+				score -= (probeSteps - clearance) * 4.2D;
 			}
 
-			// 惩罚急剧回头（保持长身躯舒展顺畅，不原地折叠成团）
+			// 自由巡游撞墙重选时，降低中等转向惩罚，鼓励直接切入最开阔的跨房直线，而非贴墙小角度滑圈
 			double turnPenalty = Math.abs(wrapRadians(candAng - baseAngle));
-			score -= turnPenalty * (escapeMode ? 0.6D : 2.6D);
+			score -= turnPenalty * (escapeMode ? 0.5D : (target != null ? 2.0D : 1.1D));
 
 			if(target != null && !escapeMode) {
 				double alignErr = Math.abs(wrapRadians(candAng - targetAngle));
@@ -477,7 +577,7 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 						score += 4.0D;
 					}
 				}
-				score += (this.rand.nextDouble() - 0.5D) * 1.6D;
+				score += (this.rand.nextDouble() - 0.5D) * 2.2D;
 			}
 
 			if(score > bestScore) {
@@ -488,6 +588,22 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 
 		this.desiredDirX = Math.cos(bestAng);
 		this.desiredDirZ = Math.sin(bestAng);
+	}
+
+	/** 检查前方 distBlocks 格内是否即将撞上 2 格高实心墙体（用于判断是否需要打断当前直线巡游）。 */
+	private boolean hasObstacleWithin(double dx, double dz, int distBlocks) {
+		int baseY = MathHelper.floor_double(this.posY + 0.25D);
+		for(int s = 1; s <= distBlocks; s++) {
+			int bx = MathHelper.floor_double(this.posX + dx * s);
+			int bz = MathHelper.floor_double(this.posZ + dz * s);
+			if(!this.worldObj.blockExists(bx, baseY, bz)) return true;
+			Block b0 = this.worldObj.getBlock(bx, baseY, bz);
+			Block b1 = this.worldObj.getBlock(bx, baseY + 1, bz);
+			if(b0 != null && b0.getMaterial().isSolid() && b1 != null && b1.getMaterial().isSolid()) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** 沿指定水平方向前瞻 probeSteps 格，估算可顺畅通过的走廊长度（兼顾两侧宽度，防止长蜈蚣钻入死胡同）。 */
@@ -582,13 +698,15 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 		double targetFz = hfz;
 
 		if(isClimbingWall()) {
-			targetFx = hfx * 0.14D;
-			targetFy = 0.99D;
-			targetFz = hfz * 0.14D;
-		} else if(headMoved > 0.015D) {
-			double dy = this.posY - this.prevPosY;
-			double pitchComp = MathHelper.clamp_double(dy / Math.max(0.06D, headMoved), -0.82D, 0.82D);
-			double horizScale = Math.sqrt(Math.max(0.01D, 1.0D - pitchComp * pitchComp));
+			targetFx = hfx * 0.16D;
+			targetFy = 0.98D;
+			targetFz = hfz * 0.16D;
+		} else if(this.segmentsInitialized) {
+			// 非爬墙状态：头部俯仰严格跟随第 0 节与第 1 节之间的真实脊柱坡度（柔和平缓 ±26°），
+			// 彻底修复下海床台阶时头部瞬间俯冲 55° 导致与第 1 节脱节断颈的穿帮！
+			double spineDy = (headY - this.segY[1]) / SEGMENT_SPACING;
+			double pitchComp = MathHelper.clamp_double(spineDy, -0.44D, 0.44D);
+			double horizScale = Math.sqrt(Math.max(0.10D, 1.0D - pitchComp * pitchComp));
 			targetFx = hfx * horizScale;
 			targetFy = pitchComp;
 			targetFz = hfz * horizScale;
@@ -637,7 +755,8 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 			this.fwdZ[0] /= f0Len;
 		}
 		this.segYaw[0] = smoothWrapAngle(this.prevSegYaw[0], yawFromDir(this.fwdX[0], this.fwdZ[0]));
-		this.segPitch[0] = pitchFromDir(this.fwdX[0], this.fwdY[0], this.fwdZ[0]);
+		float desiredHeadPitch = pitchFromDir(this.fwdX[0], this.fwdY[0], this.fwdZ[0]);
+		this.segPitch[0] = this.prevSegPitch[0] + (desiredHeadPitch - this.prevSegPitch[0]) * 0.35F;
 
 		// 后继体节 1..n-1
 		for(int i = 1; i < n; i++) {
@@ -781,11 +900,17 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 	public void writeEntityToNBT(NBTTagCompound nbt) {
 		super.writeEntityToNBT(nbt);
 		nbt.setInteger("SegmentCount", getSegmentCount());
+		nbt.setBoolean("FrenzyRaider", this.frenzyRaider);
 	}
 
 	@Override
 	public void readEntityFromNBT(NBTTagCompound nbt) {
 		super.readEntityFromNBT(nbt);
+		this.frenzyRaider = nbt.getBoolean("FrenzyRaider");
+		if(this.frenzyRaider) {
+			this.pollutionEnraged = true;
+			setStateFlag(2, true);
+		}
 		if(nbt.hasKey("SegmentCount")) {
 			int len = MathHelper.clamp_int(nbt.getInteger("SegmentCount"), MIN_SEGMENTS, MAX_SEGMENTS);
 			this.dataWatcher.updateObject(DW_SEGMENT_COUNT, Byte.valueOf((byte) len));

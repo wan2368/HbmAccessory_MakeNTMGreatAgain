@@ -538,6 +538,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addLimestoneMixerRecipes();// 石灰石下游：盐酸制氯化钙液 / 水调钙溶液
 					ModRecipes.addWoodMashMixerRecipe();// 木质浆料
 					ModRecipes.addCoreLineVanillaRecipes();// 地核线：原浆+盐酸→钴料液（幂等put）
+					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("CrystallizerRecipes")) {
 					ModRecipes.addWoodPulpCrystallizerRecipes();// 六种原木
@@ -578,6 +579,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 				if(recipeClassName.equals("FractionRecipes")) {
 					ModRecipes.addDeepSeaFractionRecipe();// 四氯化钛、尾氯重馏分
 					ModRecipes.addPropaneFractionRecipe();// 液化石油气分馏制丙烷
+					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("ElectrolyserMetalRecipes")) {
 					ModRecipes.addDeepSeaMetalElectrolyserRecipe();// 铂熔体、金粉
@@ -641,6 +643,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 				}
 				if(recipeClassName.equals("RefineryRecipes")) {
 					HBMCompat.addHotBrineRefineryRecipe();    // 氢气、氯气、盐酸、低压蒸汽、钠粉
+					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("CompressorRecipes")) {
 					ModRecipes.addHighEnergyGasCompressorRecipes(); // 液化高能天然气

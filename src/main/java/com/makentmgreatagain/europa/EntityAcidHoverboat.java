@@ -28,6 +28,7 @@ import net.minecraft.world.World;
 public class EntityAcidHoverboat extends Entity {
 
 	private static final int DW_FAN_SPEED = 17;
+	private static final int DW_STEER = 18;
 
 	private int posRotIncrements;
 	private double interpX;
@@ -35,9 +36,17 @@ public class EntityAcidHoverboat extends Entity {
 	private double interpZ;
 	private double interpYaw;
 	private double interpPitch;
-	private float yawVelocity;
+	@SideOnly(Side.CLIENT)
+	private double serverVelX;
+	@SideOnly(Side.CLIENT)
+	private double serverVelY;
+	@SideOnly(Side.CLIENT)
+	private double serverVelZ;
+	private double speedMultiplier = 0.07D;
 	private float fanAngle;
 	private float prevFanAngle;
+	private float steerAngle;
+	private float prevSteerAngle;
 	private int soundTicker;
 
 	public EntityAcidHoverboat(World world) {
@@ -65,10 +74,15 @@ public class EntityAcidHoverboat extends Entity {
 	@Override
 	protected void entityInit() {
 		this.dataWatcher.addObject(DW_FAN_SPEED, Float.valueOf(0.0F));
+		this.dataWatcher.addObject(DW_STEER, Float.valueOf(0.0F));
 	}
 
 	public float getFanSpeed() {
 		return this.dataWatcher.getWatchableObjectFloat(DW_FAN_SPEED);
+	}
+
+	public float getSteerSync() {
+		return this.dataWatcher.getWatchableObjectFloat(DW_STEER);
 	}
 
 	@SideOnly(Side.CLIENT)
@@ -76,9 +90,26 @@ public class EntityAcidHoverboat extends Entity {
 		return this.prevFanAngle + (this.fanAngle - this.prevFanAngle) * partialTicks;
 	}
 
+	@SideOnly(Side.CLIENT)
+	public float getInterpolatedSteer(float partialTicks) {
+		return this.prevSteerAngle + (this.steerAngle - this.prevSteerAngle) * partialTicks;
+	}
+
 	@Override
 	public AxisAlignedBB getCollisionBox(Entity other) {
+		// 不与酸海鸥发生实体碰撞，防止停肩或伴飞的宠物海鸥撞在气垫船碰撞箱上卡住或顶偏船体
+		if(other instanceof com.makentmgreatagain.europa.entity.EntityAcidPetrel) {
+			return null;
+		}
 		return other.boundingBox;
+	}
+
+	@Override
+	public void applyEntityCollision(Entity other) {
+		if(other instanceof com.makentmgreatagain.europa.entity.EntityAcidPetrel) {
+			return;
+		}
+		super.applyEntityCollision(other);
 	}
 
 	@Override
@@ -106,7 +137,8 @@ public class EntityAcidHoverboat extends Entity {
 	public void updateRiderPosition() {
 		if(this.riddenByEntity != null) {
 			double rad = Math.toRadians(this.rotationYaw);
-			double offFwd = 0.12D;
+			// 对齐驾驶舱座椅中心（ModelAcidHoverboat 坐垫位于 Z = -6..+2 像素，中心约 -0.10 格）
+			double offFwd = -0.10D;
 			double rx = this.posX - Math.sin(rad) * offFwd;
 			double rz = this.posZ + Math.cos(rad) * offFwd;
 			this.riddenByEntity.setPosition(rx, this.posY + this.getMountedYOffset() + this.riddenByEntity.getYOffset(), rz);
@@ -167,15 +199,52 @@ public class EntityAcidHoverboat extends Entity {
 		return false;
 	}
 
+	private boolean isLocalPilot() {
+		return this.worldObj != null && this.worldObj.isRemote
+				&& this.riddenByEntity != null
+				&& com.makentmgreatagain.MakeNTMGreatAgain.proxy != null
+				&& com.makentmgreatagain.MakeNTMGreatAgain.proxy.isLocalPlayer(this.riddenByEntity);
+	}
+
+	@Override
+	@SideOnly(Side.CLIENT)
+	public void setVelocity(double x, double y, double z) {
+		this.serverVelX = x;
+		this.serverVelY = y;
+		this.serverVelZ = z;
+		// 本地玩家亲自驾驶时不让滞后 1~2 tick 的服务端速度包覆写本地预测速度
+		if(!isLocalPilot()) {
+			this.motionX = x;
+			this.motionY = y;
+			this.motionZ = z;
+		}
+	}
+
 	@Override
 	@SideOnly(Side.CLIENT)
 	public void setPositionAndRotation2(double x, double y, double z, float yaw, float pitch, int incr) {
+		if(isLocalPilot()) {
+			double dx = x - this.posX;
+			double dy = y - this.posY;
+			double dz = z - this.posZ;
+			// 对齐原版 EntityBoat：本地驾驶时忽略正常 1~2 tick 网络延迟偏差，防止拉扯抖动
+			if(dx * dx + dy * dy + dz * dz <= 1.25D) {
+				return;
+			}
+			this.posRotIncrements = 3;
+		} else {
+			this.posRotIncrements = Math.max(1, incr);
+		}
 		this.interpX = x;
 		this.interpY = y;
 		this.interpZ = z;
 		this.interpYaw = yaw;
 		this.interpPitch = pitch;
-		this.posRotIncrements = Math.max(1, incr);
+		if(!isLocalPilot()) {
+			this.motionX = this.serverVelX;
+			this.motionY = this.serverVelY;
+			this.motionZ = this.serverVelZ;
+		}
 	}
 
 	private boolean isHoverLiquid(Block b) {
@@ -217,10 +286,13 @@ public class EntityAcidHoverboat extends Entity {
 		this.prevRotationYaw = this.rotationYaw;
 		this.prevRotationPitch = this.rotationPitch;
 		this.prevFanAngle = this.fanAngle;
+		this.prevSteerAngle = this.steerAngle;
 
-		if(this.worldObj.isRemote) {
+		if(this.worldObj.isRemote && !isLocalPilot()) {
 			float fSpd = getFanSpeed();
 			this.fanAngle += 8.0F + fSpd * 34.0F;
+			float targetSteer = getSteerSync();
+			this.steerAngle += (targetSteer - this.steerAngle) * 0.35F;
 			if(this.posRotIncrements > 0) {
 				double nx = this.posX + (this.interpX - this.posX) / (double) this.posRotIncrements;
 				double ny = this.posY + (this.interpY - this.posY) / (double) this.posRotIncrements;
@@ -232,79 +304,48 @@ public class EntityAcidHoverboat extends Entity {
 				this.setPosition(nx, ny, nz);
 				this.setRotation(this.rotationYaw, this.rotationPitch);
 			}
-			// 行驶时尾部气垫推进器排出轻量气雾与贴水气垫飞沫
-			if(fSpd > 0.15F && (this.ticksExisted & 1) == 0) {
-				double rad = Math.toRadians(this.rotationYaw);
-				double bx = this.posX + Math.sin(rad) * 1.25D;
-				double bz = this.posZ - Math.cos(rad) * 1.25D;
-				this.worldObj.spawnParticle("smoke",
-						bx + (this.rand.nextDouble() - 0.5D) * 0.45D,
-						this.posY + 0.42D,
-						bz + (this.rand.nextDouble() - 0.5D) * 0.45D,
-						Math.sin(rad) * 0.12D, 0.02D, -Math.cos(rad) * 0.12D);
-			}
 			return;
 		}
 
-		// ---- 服务端物理模拟（稳定、丝滑、永不碰碎） ----
+		// ---- 与原版 1.7.10 船一致的操控手感（鼠标朝向 + WASD 推进，速度平滑爬坡，碰撞不碎裂） ----
 		double waterTop = sampleWaterSurfaceY();
 		boolean overLiquid = (waterTop > 0.0D);
 
+		double prevSpeed = Math.sqrt(this.motionX * this.motionX + this.motionZ * this.motionZ);
 		float forwardInput = 0.0F;
-		float strafeInput = 0.0F;
 		if(this.riddenByEntity instanceof EntityLivingBase) {
 			EntityLivingBase driver = (EntityLivingBase) this.riddenByEntity;
 			forwardInput = driver.moveForward;
-			strafeInput = driver.moveStrafing;
+			float driveYaw = driver.rotationYaw + -driver.moveStrafing * 90.0F;
+			double rad = (double) driveYaw * Math.PI / 180.0D;
+			double thrust = overLiquid ? 0.05D : 0.032D;
+			this.motionX += -Math.sin(rad) * this.speedMultiplier * (double) forwardInput * thrust;
+			this.motionZ += Math.cos(rad) * this.speedMultiplier * (double) forwardInput * thrust;
 		}
 
-		// 1. 灵敏平滑转向（A/D 转向，带惯性阻尼）
-		if(Math.abs(strafeInput) > 0.05F) {
-			this.yawVelocity -= strafeInput * 1.45F;
-		}
-		this.yawVelocity *= 0.72F;
-		if(this.yawVelocity > 6.5F) this.yawVelocity = 6.5F;
-		if(this.yawVelocity < -6.5F) this.yawVelocity = -6.5F;
-		this.rotationYaw += this.yawVelocity;
-
-		// 2. 气垫推进与限速（水上 ~12.4 m/s 高速跨海，陆地/冰面平稳低速滑行登岸）
-		double rad = Math.toRadians(this.rotationYaw);
-		double dirX = -Math.sin(rad);
-		double dirZ = Math.cos(rad);
-		double accel = overLiquid ? 0.052D : 0.026D;
-		double maxSpeed = overLiquid ? 0.62D : 0.28D;
-
-		if(forwardInput > 0.05F) {
-			this.motionX += dirX * accel * forwardInput;
-			this.motionZ += dirZ * accel * forwardInput;
-		} else if(forwardInput < -0.05F) {
-			this.motionX += dirX * (accel * 0.55D) * forwardInput;
-			this.motionZ += dirZ * (accel * 0.55D) * forwardInput;
-		}
-
-		// 轻微侧向纠偏（既有气垫船漂移手感，又不会失控打滑）
+		// 速度上限与原版船同款加速曲线（水上高速顺滑，陆地平稳低速登岸）
+		double maxSpeed = overLiquid ? 0.50D : 0.26D;
 		double curSpeed = Math.sqrt(this.motionX * this.motionX + this.motionZ * this.motionZ);
-		if(curSpeed > 0.02D && Math.abs(forwardInput) > 0.05F) {
-			double align = overLiquid ? 0.14D : 0.18D;
-			double targetVx = dirX * curSpeed * (forwardInput >= 0.0F ? 1.0D : -1.0D);
-			double targetVz = dirZ * curSpeed * (forwardInput >= 0.0F ? 1.0D : -1.0D);
-			this.motionX += (targetVx - this.motionX) * align;
-			this.motionZ += (targetVz - this.motionZ) * align;
-		}
-
-		// 水面/地面阻力与最高巡航速度封顶
-		double drag = overLiquid ? 0.925D : 0.86D;
-		this.motionX *= drag;
-		this.motionZ *= drag;
-		curSpeed = Math.sqrt(this.motionX * this.motionX + this.motionZ * this.motionZ);
 		if(curSpeed > maxSpeed) {
-			double s = maxSpeed / curSpeed;
-			this.motionX *= s;
-			this.motionZ *= s;
+			double scale = maxSpeed / curSpeed;
+			this.motionX *= scale;
+			this.motionZ *= scale;
 			curSpeed = maxSpeed;
 		}
 
-		// 3. 气垫垂直浮力（悬浮于酸海液面之上 +0.16 格，稳定平滑无抖动）
+		if(curSpeed > prevSpeed && this.speedMultiplier < maxSpeed) {
+			this.speedMultiplier += (maxSpeed - this.speedMultiplier) / 35.0D;
+			if(this.speedMultiplier > maxSpeed) {
+				this.speedMultiplier = maxSpeed;
+			}
+		} else {
+			this.speedMultiplier -= (this.speedMultiplier - 0.07D) / 35.0D;
+			if(this.speedMultiplier < 0.07D) {
+				this.speedMultiplier = 0.07D;
+			}
+		}
+
+		// 气垫垂直浮力（悬浮于酸海液面之上 +0.14 格，确保乘员不受液面溅蚀）
 		if(overLiquid) {
 			double targetY = waterTop + 0.14D;
 			double diff = targetY - this.posY;
@@ -313,6 +354,10 @@ public class EntityAcidHoverboat extends Entity {
 		} else {
 			this.motionY -= 0.045D;
 			if(this.motionY < -0.55D) this.motionY = -0.55D;
+			if(this.onGround) {
+				this.motionX *= 0.80D;
+				this.motionZ *= 0.80D;
+			}
 		}
 
 		this.moveEntity(this.motionX, this.motionY, this.motionZ);
@@ -320,24 +365,72 @@ public class EntityAcidHoverboat extends Entity {
 			this.motionY = 0.0D;
 		}
 
-		// 4. 加速仰角与尾部风扇转速同步
-		float targetPitch = (float) MathHelper.clamp_double(-forwardInput * curSpeed * 9.0D, -6.5D, 4.5D);
-		this.rotationPitch += (targetPitch - this.rotationPitch) * 0.25F;
-		float fanVal = (this.riddenByEntity != null) ? (0.35F + (float) (curSpeed / maxSpeed) * 0.95F) : 0.0F;
-		this.dataWatcher.updateObject(DW_FAN_SPEED, Float.valueOf(fanVal));
-		this.fanAngle += 8.0F + fanVal * 34.0F;
+		// 仅在出现真实大幅偏差（撞墙/被卡住）时平滑纠偏，平时完全由本地预测驱动
+		if(this.worldObj.isRemote && this.posRotIncrements > 0) {
+			double nx = this.posX + (this.interpX - this.posX) / (double) this.posRotIncrements;
+			double ny = this.posY + (this.interpY - this.posY) / (double) this.posRotIncrements;
+			double nz = this.posZ + (this.interpZ - this.posZ) / (double) this.posRotIncrements;
+			this.posRotIncrements--;
+			this.setPosition(nx, ny, nz);
+		}
 
-		// 柔和的低频工业风机巡航音效
-		if(this.riddenByEntity != null && curSpeed > 0.12D) {
-			this.soundTicker++;
-			if(this.soundTicker >= 18) {
-				this.soundTicker = 0;
-				this.worldObj.playSoundAtEntity(this, "minecart.base", 0.18F, 0.55F + (float) (curSpeed * 0.55D));
+		// 水面滑行阻尼（贴近原版船 0.99 惯性滑行）
+		double drag = overLiquid ? 0.985D : 0.88D;
+		this.motionX *= drag;
+		this.motionZ *= drag;
+
+		// 船体航向自动对齐实际运动方向（与原版船一致，每 tick 最多转 20°）
+		double moveDx = this.posX - this.prevPosX;
+		double moveDz = this.posZ - this.prevPosZ;
+		double yawDelta = 0.0D;
+		if(moveDx * moveDx + moveDz * moveDz > 0.001D) {
+			double targetYaw = Math.atan2(-moveDx, moveDz) * 180.0D / Math.PI;
+			yawDelta = MathHelper.wrapAngleTo180_double(targetYaw - (double) this.rotationYaw);
+			if(yawDelta > 20.0D) yawDelta = 20.0D;
+			if(yawDelta < -20.0D) yawDelta = -20.0D;
+			this.rotationYaw = (float) ((double) this.rotationYaw + yawDelta);
+		}
+
+		// 加速轻微仰角、风扇转速与联动尾舵角
+		float targetPitch = (float) MathHelper.clamp_double(-forwardInput * curSpeed * 4.5D, -3.0D, 2.0D);
+		this.rotationPitch += (targetPitch - this.rotationPitch) * 0.25F;
+		this.setRotation(this.rotationYaw, this.rotationPitch);
+
+		float fanVal = (this.riddenByEntity != null) ? (0.35F + (float) (curSpeed / maxSpeed) * 0.95F) : 0.0F;
+		float steerVal = MathHelper.clamp_float((float) yawDelta / 14.0F, -1.0F, 1.0F);
+		this.fanAngle += 8.0F + fanVal * 34.0F;
+		this.steerAngle += (steerVal - this.steerAngle) * 0.40F;
+
+		if(!this.worldObj.isRemote) {
+			this.dataWatcher.updateObject(DW_FAN_SPEED, Float.valueOf(fanVal));
+			this.dataWatcher.updateObject(DW_STEER, Float.valueOf(steerVal));
+
+			// 柔和的低频工业风机巡航音效
+			if(this.riddenByEntity != null && curSpeed > 0.12D) {
+				this.soundTicker++;
+				if(this.soundTicker >= 18) {
+					this.soundTicker = 0;
+					this.worldObj.playSoundAtEntity(this, "minecart.base", 0.18F, 0.55F + (float) (curSpeed * 0.55D));
+				}
 			}
+		} else if(fanVal > 0.15F && (this.ticksExisted & 1) == 0) {
+			// 行驶时左右双排气管排出轻微工业尾烟（精确对齐新排气管口）
+			double rad = Math.toRadians(this.rotationYaw);
+			double side = ((this.ticksExisted & 2) == 0) ? 0.56D : -0.56D;
+			double bx = this.posX + Math.sin(rad) * 0.63D + Math.cos(rad) * side;
+			double bz = this.posZ - Math.cos(rad) * 0.63D + Math.sin(rad) * side;
+			this.worldObj.spawnParticle("smoke",
+					bx + (this.rand.nextDouble() - 0.5D) * 0.08D,
+					this.posY + 0.96D,
+					bz + (this.rand.nextDouble() - 0.5D) * 0.08D,
+					Math.sin(rad) * 0.07D, 0.035D, -Math.cos(rad) * 0.07D);
 		}
 
 		this.fallDistance = 0.0F;
-		this.updateRiderPosition();
+		// 注意：切勿在此手动调用 updateRiderPosition()！
+		// MC 1.7.10 World.updateEntityWithOptionalForce 会在本方法返回后立即更新乘员：
+		// 先保存乘员上一 tick 的 lastTickPos/prevPos，再通过 updateRidden() 调用 updateRiderPosition()。
+		// 若提前覆写乘员位置，会导致乘员与船体差 1 tick 插值，高速行驶时玩家视觉向前滑出座椅撞进控制台。
 	}
 
 	@Override

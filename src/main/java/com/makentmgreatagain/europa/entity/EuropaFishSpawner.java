@@ -1,7 +1,10 @@
 package com.makentmgreatagain.europa.entity;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
+import java.util.UUID;
 
 import com.makentmgreatagain.europa.EuropaLostMode;
 import com.makentmgreatagain.init.ModBlocks;
@@ -19,16 +22,24 @@ import net.minecraft.world.World;
  * 欧罗巴失联原生海洋 & 大气生态生成器（仅在欧罗巴/Eeloo 维度生效）：
  * <ul>
  *   <li>常规每 40 tick 轻量维护：氟膜灯鳉（浅海成群）、硫囊蝠鲼（中深开阔海）、裂渊硝鳗（蓝洞深渊）、
- *       熔壳热液鱼（火山玄武岩周边）、渊底酸蜈（海床爬行）、氟羽酸鸥（高空盘旋与降落院子）；</li>
- *   <li>高污染来袭检测（严格每 5 分钟 = 6000 tick 执行一次）：若玩家周边污染达到高污染阈值，
- *       有 <b>33% 概率</b> 在玩家 <b>5 个区块外（80~92 格）</b> 的天空刷新 <b>4~7 只蚀甲酸鸦</b> 集群来袭。</li>
+ *       熔壳热液鱼（火山玄武岩周边）、渊底酸蜈（海床中立爬行）、氟羽酸鸥（高空盘旋与降落院子）；</li>
+ *   <li>高污染蚀甲酸鸦来袭（每 5 分钟 = 6000 tick 判定一次）：周边高污染时，
+ *       <b>33% 概率</b> 在玩家 <b>5 个区块外（80~92 格）</b> 的天空刷新 <b>4~7 只蚀甲酸鸦</b>；</li>
+ *   <li>高污染渊底酸蜈暴怒潮（每 5 分钟 = 6000 tick 判定一次）：周边高污染时，
+ *       <b>45% 概率</b> 触发一次海底暴怒（最多持续 <b>3 分钟</b>），约 <b>10 只/分钟</b>（每 ~6 秒 1 只）
+ *       从玩家四周海底四面八方逐只爬出并攀墙围攻玩家。</li>
  * </ul>
  */
 public class EuropaFishSpawner {
 
 	private static final int CHECK_INTERVAL = 40;
-	/** 高污染蚀甲酸鸦来袭判定周期：5 分钟 = 6000 ticks */
+	/** 高污染事件判定周期：5 分钟 = 6000 ticks */
 	private static final long POLLUTION_RAID_INTERVAL = 6000L;
+	/** 酸蜈暴怒潮最长持续时间：3 分钟 = 3600 ticks */
+	private static final int CENTIPEDE_FRENZY_MAX_TICKS = 3600;
+	/** 酸蜈暴怒潮单只间隔：~10 只/min = 6 秒 (120 ticks) */
+	private static final int CENTIPEDE_FRENZY_SPAWN_INTERVAL = 120;
+	private static final int MAX_FRENZY_CENTIPEDES_ALIVE = 24;
 	private static final double SCAN_RADIUS = 72.0D;
 
 	private static final int MAX_FLUOROFIN = 12;
@@ -36,8 +47,22 @@ public class EuropaFishSpawner {
 	private static final int MAX_NITROSYL_EEL = 3;
 	private static final int MAX_VENT_CHIMERA = 3;
 	private static final int MAX_CENTIPEDE = 3;
-	private static final int MAX_ACID_PETREL = 5;
+	private static final int MAX_ACID_PETREL = 3;
 	private static final int MAX_POLLUTION_SHRIKES = 14;
+
+	private static final class CentipedeFrenzyState {
+		int remainingTicks;
+		int nextSpawnCooldown;
+		double azimuth;
+
+		CentipedeFrenzyState(int durationTicks, double startAzimuth) {
+			this.remainingTicks = durationTicks;
+			this.nextSpawnCooldown = 20; // 暴怒开始后约 1~2 秒先涌出第 1 只
+			this.azimuth = startAzimuth;
+		}
+	}
+
+	private static final Map<UUID, CentipedeFrenzyState> CENTIPEDE_FRENZIES = new HashMap<UUID, CentipedeFrenzyState>();
 
 	@SubscribeEvent
 	@SuppressWarnings("unchecked")
@@ -57,11 +82,96 @@ public class EuropaFishSpawner {
 		Random rand = world.rand;
 		for(int i = 0; i < players.size(); i++) {
 			EntityPlayer player = players.get(i);
-			if(player == null || !player.isEntityAlive()) continue;
+			if(player == null || !player.isEntityAlive()) {
+				if(player != null) CENTIPEDE_FRENZIES.remove(player.getUniqueID());
+				continue;
+			}
 			trySpawnAroundPlayer(world, player, rand);
 			trySpawnAerialAroundPlayer(world, player, rand);
 			if(checkPollutionRaid) {
 				tryPollutionShrikeRaid(world, player, rand);
+				tryStartCentipedeFrenzy(world, player, rand);
+			}
+			tickActiveCentipedeFrenzy(world, player, rand);
+		}
+	}
+
+	/**
+	 * 高污染渊底酸蜈暴怒潮触发判定（每 5 分钟判定一次）：
+	 * 当周边污染大于高污染阈值时，45% 概率触发一次持续 2~3 分钟（最多 3 分钟）的海底暴怒。
+	 */
+	private static void tryStartCentipedeFrenzy(World world, EntityPlayer player, Random rand) {
+		if(player.capabilities.isCreativeMode) return;
+		UUID uid = player.getUniqueID();
+		if(CENTIPEDE_FRENZIES.containsKey(uid)) return;
+
+		int px = MathHelper.floor_double(player.posX);
+		int py = MathHelper.floor_double(player.posY);
+		int pz = MathHelper.floor_double(player.posZ);
+		if(!EuropaPollutionHelper.isHighPollution(world, px, py, pz)) return;
+
+		// 45% 触发概率
+		if(rand.nextFloat() >= 0.45F) return;
+
+		// 持续 2 ~ 3 分钟（最多 3 分钟 = 3600 ticks）
+		int duration = 2400 + rand.nextInt(CENTIPEDE_FRENZY_MAX_TICKS - 2400 + 1);
+		CENTIPEDE_FRENZIES.put(uid, new CentipedeFrenzyState(duration, rand.nextDouble() * Math.PI * 2.0D));
+		world.playSoundAtEntity(player, "mob.silverfish.say", 0.9F, 0.45F);
+	}
+
+	/**
+	 * 驱动进行中的酸蜈海底暴怒潮：
+	 * 约 10 只/分钟（每 ~6 秒 1 只），按黄金角四面八方轮转从海底逐只爬出并直扑玩家。
+	 */
+	@SuppressWarnings("unchecked")
+	private static void tickActiveCentipedeFrenzy(World world, EntityPlayer player, Random rand) {
+		UUID uid = player.getUniqueID();
+		CentipedeFrenzyState st = CENTIPEDE_FRENZIES.get(uid);
+		if(st == null) return;
+
+		if(player.capabilities.isCreativeMode) {
+			CENTIPEDE_FRENZIES.remove(uid);
+			return;
+		}
+
+		st.remainingTicks -= CHECK_INTERVAL;
+		if(st.remainingTicks <= 0) {
+			CENTIPEDE_FRENZIES.remove(uid);
+			return;
+		}
+
+		st.nextSpawnCooldown -= CHECK_INTERVAL;
+		if(st.nextSpawnCooldown > 0) return;
+
+		// 约 10 只/分钟（120 ticks ± 20 ticks 轻微自然抖动，逐只涌出）
+		st.nextSpawnCooldown = CENTIPEDE_FRENZY_SPAWN_INTERVAL - 20 + rand.nextInt(41);
+
+		// 保护服务器性能：96 格内同时存活上限
+		AxisAlignedBB capBox = AxisAlignedBB.getBoundingBox(
+				player.posX - 96.0D, 1.0D, player.posZ - 96.0D,
+				player.posX + 96.0D, 160.0D, player.posZ + 96.0D);
+		List<EntitySeabedCentipede> existing = world.getEntitiesWithinAABB(EntitySeabedCentipede.class, capBox);
+		if(existing != null && existing.size() >= MAX_FRENZY_CENTIPEDES_ALIVE) return;
+
+		// 黄金角 (~137.5°) 推进方位角，确保从玩家四面八方的海底均匀逐只爬上
+		st.azimuth = (st.azimuth + 2.399963D + (rand.nextDouble() - 0.5D) * 0.45D) % (Math.PI * 2.0D);
+
+		for(int attempt = 0; attempt < 8; attempt++) {
+			double ang = st.azimuth + attempt * 0.55D;
+			double dist = 22.0D + rand.nextDouble() * 20.0D;
+			int sx = MathHelper.floor_double(player.posX + Math.cos(ang) * dist);
+			int sz = MathHelper.floor_double(player.posZ + Math.sin(ang) * dist);
+			if(!world.blockExists(sx, 32, sz)) continue;
+
+			int floorY = findSeabedY(world, sx, sz);
+			if(floorY > 8 && floorY < EuropaLostMode.SEA_LEVEL - 2) {
+				EntitySeabedCentipede cent = new EntitySeabedCentipede(world);
+				cent.setLocationAndAngles(sx + 0.5D, floorY + 0.1D, sz + 0.5D, rand.nextFloat() * 360.0F, 0.0F);
+				if(world.checkNoEntityCollision(cent.boundingBox)) {
+					cent.setPollutionFrenzyTarget(player);
+					world.spawnEntityInWorld(cent);
+					return;
+				}
 			}
 		}
 	}
@@ -121,14 +231,14 @@ public class EuropaFishSpawner {
 		List<EntityAcidPetrel> petrels = world.getEntitiesWithinAABB(EntityAcidPetrel.class, skyBox);
 		int cPetrel = petrels != null ? petrels.size() : 0;
 
-		if(cPetrel < MAX_ACID_PETREL && rand.nextInt(5) == 0) {
+		if(cPetrel < MAX_ACID_PETREL && rand.nextInt(10) == 0) {
 			double angle = rand.nextDouble() * Math.PI * 2.0D;
 			double dist = 24.0D + rand.nextDouble() * 26.0D;
 			int sx = MathHelper.floor_double(player.posX + Math.cos(angle) * dist);
 			int sz = MathHelper.floor_double(player.posZ + Math.sin(angle) * dist);
 			int sy = EuropaLostMode.SEA_LEVEL + 12 + rand.nextInt(14);
 			if(world.blockExists(sx, sy, sz) && world.isAirBlock(sx, sy, sz) && world.isAirBlock(sx, sy + 1, sz)) {
-				int flock = Math.min(2 + rand.nextInt(2), MAX_ACID_PETREL - cPetrel);
+				int flock = Math.min(1 + rand.nextInt(2), MAX_ACID_PETREL - cPetrel);
 				for(int k = 0; k < flock; k++) {
 					EntityAcidPetrel bird = new EntityAcidPetrel(world);
 					bird.setLocationAndAngles(

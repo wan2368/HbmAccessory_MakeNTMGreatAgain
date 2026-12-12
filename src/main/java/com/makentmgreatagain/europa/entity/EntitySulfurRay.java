@@ -205,4 +205,18 @@ public class EntitySulfurRay extends EntityEuropaFish {
 		tickRandomCruise(75, 160, 0.25D);
 		return getCruiseSpeed();
 	}
+
+	@Override
+	protected void dropFewItems(boolean wasRecentlyHit, int lootingModifier) {
+		if(com.makentmgreatagain.init.ModItems.sulfur_ray_hide != null) {
+			int hideCount = 1 + (lootingModifier > 0 ? this.rand.nextInt(lootingModifier + 1) : 0);
+			this.dropItem(com.makentmgreatagain.init.ModItems.sulfur_ray_hide, hideCount);
+		}
+		if(com.makentmgreatagain.init.ModItems.sulfur_mist_sac != null) {
+			int sacCount = this.rand.nextInt(2) + (lootingModifier > 0 ? this.rand.nextInt(lootingModifier + 1) : 0);
+			if(sacCount > 0) {
+				this.dropItem(com.makentmgreatagain.init.ModItems.sulfur_mist_sac, sacCount);
+			}
+		}
+	}
 }

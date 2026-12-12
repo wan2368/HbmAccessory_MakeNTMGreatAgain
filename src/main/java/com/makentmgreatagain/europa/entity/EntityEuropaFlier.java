@@ -3,6 +3,8 @@ package com.makentmgreatagain.europa.entity;
 import com.makentmgreatagain.europa.EuropaLostMode;
 import com.makentmgreatagain.init.ModBlocks;
 
+import cpw.mods.fml.relauncher.Side;
+import cpw.mods.fml.relauncher.SideOnly;
 import net.minecraft.block.Block;
 import net.minecraft.entity.EntityFlying;
 import net.minecraft.item.Item;
@@ -32,6 +34,14 @@ public abstract class EntityEuropaFlier extends EntityFlying {
 	public float prevPerchBlend;
 	public float glideBlend;
 	public float prevGlideBlend;
+
+	// 客户端平滑航向与位移滤波（彻底消除 EntityLivingBase 抢写 renderYawOffset 与空 motion 导致的转弯卡顿）
+	private boolean clientSmoothInit = false;
+	private double clientSmoothVx;
+	private double clientSmoothVy;
+	private double clientSmoothVz;
+	private float clientSmoothYaw;
+	private float prevClientSmoothYaw;
 
 	protected int peckAnimTicks;
 
@@ -90,6 +100,10 @@ public abstract class EntityEuropaFlier extends EntityFlying {
 		return 0.42F;
 	}
 
+	protected boolean shouldAvoidLiquidSurface() {
+		return !isPerched();
+	}
+
 	@Override
 	public void onLivingUpdate() {
 		super.onLivingUpdate();
@@ -105,8 +119,8 @@ public abstract class EntityEuropaFlier extends EntityFlying {
 			this.fallDistance = 0.0F;
 			updateFlightBehavior();
 
-			// 防止飞入酸腐核海水或岩浆：贴近液面立即拉升
-			if(!isPerched()) {
+			// 防止飞入酸腐核海水或岩浆：贴近液面立即拉升（正在向船上主人肩头降落时放宽以免被弹飞）
+			if(shouldAvoidLiquidSurface()) {
 				int bx = MathHelper.floor_double(this.posX);
 				int by = MathHelper.floor_double(this.posY - 0.6D);
 				int bz = MathHelper.floor_double(this.posZ);
@@ -131,38 +145,84 @@ public abstract class EntityEuropaFlier extends EntityFlying {
 		boolean gliding = isGliding();
 		this.perchBlend += ((perched ? 1.0F : 0.0F) - this.perchBlend) * 0.28F;
 		this.glideBlend += (((!perched && gliding) ? 1.0F : 0.0F) - this.glideBlend) * 0.16F;
-		if(!perched) {
-			double hSpeed = Math.sqrt(this.motionX * this.motionX + this.motionZ * this.motionZ);
-			float rate = gliding ? 0.05F : (getFlapSpeed() + (float) Math.min(0.40D, hSpeed * 0.75D));
-			this.wingPhase += rate;
 
-			float targetPitch = 0.0F;
-			if(hSpeed > 0.02D) {
-				targetPitch = (float) (-Math.atan2(this.motionY, Math.max(0.04D, hSpeed)) * (180.0D / Math.PI));
-				targetPitch = MathHelper.clamp_float(targetPitch, -36.0F, 36.0F);
-			}
-			this.flightPitch += (targetPitch - this.flightPitch) * 0.20F;
-
-			if(hSpeed > 0.02D) {
-				float desiredYaw = (float) (Math.atan2(this.motionZ, this.motionX) * (180.0D / Math.PI)) - 90.0F;
-				float yawDelta = MathHelper.wrapAngleTo180_float(desiredYaw - this.renderYawOffset);
-				if(this.worldObj.isRemote) {
-					this.renderYawOffset += yawDelta * 0.24F;
-					this.rotationYawHead = this.renderYawOffset;
-				}
-				float targetRoll = MathHelper.clamp_float(-yawDelta * 1.4F, -32.0F, 32.0F);
-				this.bankRoll += (targetRoll - this.bankRoll) * 0.16F;
+		if(this.worldObj.isRemote) {
+			double dispX = this.posX - this.prevPosX;
+			double dispY = this.posY - this.prevPosY;
+			double dispZ = this.posZ - this.prevPosZ;
+			// 超远瞬移/区块刚加载时重置滤波器，防止速度尖峰甩头
+			if(!this.clientSmoothInit || (dispX * dispX + dispY * dispY + dispZ * dispZ) > 16.0D) {
+				this.clientSmoothInit = true;
+				this.clientSmoothVx = 0.0D;
+				this.clientSmoothVy = 0.0D;
+				this.clientSmoothVz = 0.0D;
+				this.clientSmoothYaw = this.renderYawOffset;
+				this.prevClientSmoothYaw = this.renderYawOffset;
 			} else {
-				this.bankRoll *= 0.85F;
+				this.clientSmoothVx += (dispX - this.clientSmoothVx) * 0.34D;
+				this.clientSmoothVy += (dispY - this.clientSmoothVy) * 0.34D;
+				this.clientSmoothVz += (dispZ - this.clientSmoothVz) * 0.34D;
+				this.prevClientSmoothYaw = this.clientSmoothYaw;
+			}
+
+			if(!perched) {
+				double hSpeed = Math.sqrt(this.clientSmoothVx * this.clientSmoothVx + this.clientSmoothVz * this.clientSmoothVz);
+				float rate = gliding ? 0.05F : (getFlapSpeed() + (float) Math.min(0.40D, hSpeed * 0.75D));
+				this.wingPhase += rate;
+
+				float targetPitch = 0.0F;
+				if(hSpeed > 0.015D) {
+					targetPitch = (float) (-Math.atan2(this.clientSmoothVy, Math.max(0.04D, hSpeed)) * (180.0D / Math.PI));
+					targetPitch = MathHelper.clamp_float(targetPitch, -34.0F, 34.0F);
+				}
+				this.flightPitch += (targetPitch - this.flightPitch) * 0.18F;
+
+				float desiredYaw = (hSpeed > 0.025D)
+						? ((float) (Math.atan2(this.clientSmoothVz, this.clientSmoothVx) * (180.0D / Math.PI)) - 90.0F)
+						: this.rotationYaw;
+				float yawDiff = MathHelper.wrapAngleTo180_float(desiredYaw - this.clientSmoothYaw);
+				float yawStep = MathHelper.clamp_float(yawDiff * 0.24F, -18.0F, 18.0F);
+				this.clientSmoothYaw += yawStep;
+
+				// 连续覆盖 prevRenderYawOffset / renderYawOffset，保证 60 FPS partialTicks 插值零断层
+				this.prevRenderYawOffset = this.prevClientSmoothYaw;
+				this.renderYawOffset = this.clientSmoothYaw;
+				this.prevRotationYawHead = this.prevClientSmoothYaw;
+				this.rotationYawHead = this.clientSmoothYaw;
+
+				float targetRoll = MathHelper.clamp_float(-yawStep * 3.0F, -32.0F, 32.0F);
+				this.bankRoll += (targetRoll - this.bankRoll) * 0.18F;
+			} else {
+				this.clientSmoothYaw = this.renderYawOffset;
+				this.prevClientSmoothYaw = this.prevRenderYawOffset;
+				this.flightPitch *= 0.75F;
+				this.bankRoll *= 0.75F;
 			}
 		} else {
-			this.flightPitch *= 0.75F;
-			this.bankRoll *= 0.75F;
+			if(!perched) {
+				double hSpeed = Math.sqrt(this.motionX * this.motionX + this.motionZ * this.motionZ);
+				float rate = gliding ? 0.05F : (getFlapSpeed() + (float) Math.min(0.40D, hSpeed * 0.75D));
+				this.wingPhase += rate;
+			} else {
+				this.flightPitch *= 0.75F;
+				this.bankRoll *= 0.75F;
+			}
 		}
 	}
 
 	@Override
+	@SideOnly(Side.CLIENT)
+	public void setPositionAndRotation2(double x, double y, double z, float yaw, float pitch, int incr) {
+		// 保持平稳 2 tick 客户端插值窗口，配合 20Hz 同步彻底消除 3-tick 跳顿
+		super.setPositionAndRotation2(x, y, z, yaw, pitch, Math.max(2, Math.min(3, incr)));
+	}
+
+	@Override
 	public void moveEntityWithHeading(float strafe, float forward) {
+		// 客户端完全由 EntityLivingBase 的 newPosRotationIncrements 平滑插值驱动位置，禁止叠加 client moveEntity 双重位移造成卡顿回弹！
+		if(this.worldObj.isRemote) {
+			return;
+		}
 		if(isPerched()) {
 			// 停栖地面时启用正常站立重力，稳稳落在方块上不漂移
 			this.motionX *= 0.55D;

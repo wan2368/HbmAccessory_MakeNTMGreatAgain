@@ -229,6 +229,8 @@ public class ModBlocks {
 	public static Block ore_pyrochlore;
 	/** 火山凝晶矿（不在地下生成，由欧罗巴火山口中心岩浆持续凝固形成，走类白钨矿多段湿法链产石棉/萤石/钽铌） */
 	public static Block ore_volcanic_sinter;
+	/** 星辉凝核矿（不在地下生成，仅在欧罗巴火山大喷发时从深部地幔抛射砸落至火山外壁，提纯产出星辉晶体） */
+	public static Block ore_starmetal_nucleus;
 	/** 火山岩浆喉口（火山口中心熔岩湖底通道，驱动岩浆持续涌出并凝固为火山凝晶矿） */
 	public static Block volcano_magma_vent;
 	/** 硅酸盐钟乳柱（欧罗巴酸蚀巨拱石林拱底倒挂矿物柱，可提取石英/锂/硼/硼砂/氟石） */
@@ -539,6 +541,18 @@ public class ModBlocks {
 		ore_volcanic_sinter.setHarvestLevel("pickaxe", 2);
 		GameRegistry.registerBlock(ore_volcanic_sinter, "ore_volcanic_sinter");
 		net.minecraftforge.oredict.OreDictionary.registerOre("oreVolcanicSinter", ore_volcanic_sinter);
+
+		// 星辉凝核矿（仅在欧罗巴火山大喷发时少量抛射至火山外壁，不在地下自然生成）
+		ore_starmetal_nucleus = new BlockOreScheelite()
+			.setBlockName("ore_starmetal_nucleus")
+			.setBlockTextureName("makentmgreatagain:ore_starmetal_nucleus")
+			.setHardness(6.0F)
+			.setResistance(18.0F)
+			.setLightLevel(0.45F)
+			.setCreativeTab(ModCreativeTabs.TAB_BLOCKS);
+		ore_starmetal_nucleus.setHarvestLevel("pickaxe", 3);
+		GameRegistry.registerBlock(ore_starmetal_nucleus, "ore_starmetal_nucleus");
+		net.minecraftforge.oredict.OreDictionary.registerOre("oreStarmetalNucleus", ore_starmetal_nucleus);
 
 		// 火山岩浆喉口 + TileEntityVolcanoHeart（驱动火山中心持续补涌岩浆并凝固出火山凝晶矿）
 		volcano_magma_vent = new com.makentmgreatagain.europa.BlockVolcanoMagmaHeart();

@@ -1331,6 +1331,87 @@ public final class ModFluids {
             .corrosive(35)
             .canister(0xD97828);
 
+    // =====================================================================================
+    //  欧罗巴氟油开局线 · id 2109 ~ 2115（对标 HBM 原版石油体系的七种含氟烃流体）
+    // =====================================================================================
+
+    /** 氟质原油：对标 HBM 原油 OIL，带轻微含氟腐蚀，可经锅炉 1:1 预热为热氟质原油（linkFluids 接线）。 */
+    public static final FluidDef FLUORO_CRUDE = def("FLUORO_CRUDE", 2109, 0x0B1E1A, "fluoro_crude")
+            .liquid()
+            .viscous()
+            .temp(20)
+            .hazard(2, 1, 0, EnumSymbol.NONE)
+            .flammable(10_000L)
+            .corrosive(10)
+            .trait(Fluids.P_OIL)
+            .canister(0x2A4740)
+            .tankTexture("tank_FLUORO_CRUDE");
+
+    /** 热氟质原油：对标 HBM 热原油 HOTOIL（350°C），进炼油厂四切为含氟石脑油、轻烃、环烷与胶质重油。 */
+    public static final FluidDef HOT_FLUORO_CRUDE = def("HOT_FLUORO_CRUDE", 2110, 0x2E1A10, "hot_fluoro_crude")
+            .liquid()
+            .viscous()
+            .temp(350)
+            .hazard(2, 3, 0, EnumSymbol.NONE)
+            .corrosive(15)
+            .trait(Fluids.P_OIL)
+            .canister(0x593424)
+            .tankTexture("tank_HOT_FLUORO_CRUDE");
+
+    /** 含氟石脑油：对标 HBM 石脑油 NAPHTHA（12.5万 TU / 20万 HE），配制氟烃萃取剂或进分馏塔再切。 */
+    public static final FluidDef FLUORO_NAPHTHA = def("FLUORO_NAPHTHA", 2111, 0x4B6252, "fluoro_naphtha")
+            .liquid()
+            .viscous()
+            .temp(20)
+            .hazard(2, 2, 0, EnumSymbol.NONE)
+            .fuel(125_000L, FuelGrade.MEDIUM, 1.6D)
+            .corrosive(15)
+            .trait(Fluids.P_FUEL)
+            .canister(0x52735E)
+            .tankTexture("tank_FLUORO_NAPHTHA");
+
+    /** 轻烃馏分：对标 HBM 轻油 LIGHTOIL（20万 TU / 50万 HE），用于配制萃取剂与抽提胶质重油。 */
+    public static final FluidDef LIGHT_HC_FRACTION = def("LIGHT_HC_FRACTION", 2112, 0x7D8C5E, "light_hc_fraction")
+            .liquid()
+            .temp(20)
+            .hazard(1, 3, 0, EnumSymbol.NONE)
+            .fuel(200_000L, FuelGrade.MEDIUM, 2.5D)
+            .trait(Fluids.P_FUEL)
+            .canister(0x9CA862)
+            .tankTexture("tank_LIGHT_HC_FRACTION");
+
+    /** 环烷馏分：清透青灰环烷烃馏分（16万 TU / 36万 HE），欧罗巴氟油线合成聚合物的核心液相原料。 */
+    public static final FluidDef NAPHTHENE_FRACTION = def("NAPHTHENE_FRACTION", 2113, 0x6CA498, "naphthene_fraction")
+            .liquid()
+            .temp(20)
+            .hazard(1, 2, 0, EnumSymbol.NONE)
+            .fuel(160_000L, FuelGrade.MEDIUM, 2.25D)
+            .trait(Fluids.P_FUEL)
+            .canister(0x568D82)
+            .tankTexture("tank_NAPHTHENE_FRACTION");
+
+    /** 胶质重油：对标 HBM 重油 HEAVYOIL（5万 TU / 2.5万 HE），可用轻烃抽提转化为环烷馏分。 */
+    public static final FluidDef RESINOUS_HEAVY_OIL = def("RESINOUS_HEAVY_OIL", 2114, 0x1C221D, "resinous_heavy_oil")
+            .liquid()
+            .viscous()
+            .temp(20)
+            .hazard(2, 1, 0, EnumSymbol.NONE)
+            .fuel(50_000L, FuelGrade.LOW, 0.5D)
+            .corrosive(10)
+            .trait(Fluids.P_OIL)
+            .canister(0x3A4338)
+            .tankTexture("tank_RESINOUS_HEAVY_OIL");
+
+    /** 氟烃萃取剂：对标 HBM 工业溶剂 SOLVENT，带中度腐蚀（25），配合汞将 Desh 混合粉直接萃取成锭。 */
+    public static final FluidDef FLUOROCARBON_EXTRACTANT = def("FLUOROCARBON_EXTRACTANT", 2115, 0x68D6C8, "fluorocarbon_extractant")
+            .liquid()
+            .temp(20)
+            .hazard(2, 2, 1, EnumSymbol.NONE)
+            .corrosive(25)
+            .trait(Fluids.P_FUEL)
+            .canister(0x46B8AA)
+            .tankTexture("tank_FLUOROCARBON_EXTRACTANT");
+
     /**
      * 最简示例（复制这一行改参数即可）：
      * 一种可燃烧的燃料，每桶 120,000 热量，燃烧值 300,000，MEDIUM 级。
@@ -1625,6 +1706,16 @@ public final class ModFluids {
         // 高温液态硼 --热交换(放热 800 TU/1mB)--> 液态硼，1:1 等量回冷，效率 100%。
         LIQUID_BORON_HOT.type.addTraits(new FT_Coolable(LIQUID_BORON.type, 1, 1, 800)
                 .setEff(FT_Coolable.CoolingType.HEATEXCHANGER, 1.0D));
+
+        // 1-07A 氟质原油 --锅炉/热交换(10 TU/1mB，即 100mB 吸 1000 TU)--> 热氟质原油，与 HBM OIL→HOTOIL 完全一致。
+        if (FLUORO_CRUDE.type != null && HOT_FLUORO_CRUDE.type != null) {
+            FLUORO_CRUDE.type.addTraits(new FT_Heatable()
+                    .setEff(FT_Heatable.HeatingType.BOILER, 1.0D)
+                    .setEff(FT_Heatable.HeatingType.HEATEXCHANGER, 1.0D)
+                    .addStep(10, 1, HOT_FLUORO_CRUDE.type, 1));
+            HOT_FLUORO_CRUDE.type.addTraits(new FT_Coolable(FLUORO_CRUDE.type, 1, 1, 10)
+                    .setEff(FT_Coolable.CoolingType.HEATEXCHANGER, 1.0D));
+        }
     }
 	
     private static FluidDef def(String name, int id, int color, String textureName) {

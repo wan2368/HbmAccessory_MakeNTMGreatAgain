@@ -90,7 +90,7 @@ public class RenderEuropaFlier extends RenderLiving {
 		} finally {
 			OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, savedLightX, savedLightY);
 			GL11.glPopAttrib();
-			this.bindTexture(this.baseTexture);
+			this.bindTexture(this.getEntityTexture(entity));
 		}
 	}
 }

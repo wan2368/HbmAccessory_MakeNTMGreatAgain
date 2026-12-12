@@ -166,4 +166,12 @@ public class EntityVentChimera extends EntityEuropaFish {
 		tickRandomCruise(55, 130, 0.30D);
 		return getCruiseSpeed();
 	}
+
+	@Override
+	protected void dropFewItems(boolean wasRecentlyHit, int lootingModifier) {
+		if(com.makentmgreatagain.init.ModItems.magma_iron_scale != null) {
+			int scales = 1 + this.rand.nextInt(2 + Math.max(0, lootingModifier));
+			this.dropItem(com.makentmgreatagain.init.ModItems.magma_iron_scale, scales);
+		}
+	}
 }

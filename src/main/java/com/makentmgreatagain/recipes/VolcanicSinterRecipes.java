@@ -49,6 +49,11 @@ public final class VolcanicSinterRecipes {
 			ShredderRecipes.setRecipe(ModBlocks.silicate_stalactite, new ItemStack(com.hbm.items.ModItems.powder_quartz, 2));
 			changed = true;
 		}
+		// 星辉凝核矿基础粉碎：1 星辉凝核矿 → 1 星辉晶体（熔炉烧炼得 2 星辉锭）
+		if(ModBlocks.ore_starmetal_nucleus != null && com.hbm.items.ModItems.crystal_starmetal != null) {
+			ShredderRecipes.setRecipe(ModBlocks.ore_starmetal_nucleus, new ItemStack(com.hbm.items.ModItems.crystal_starmetal, 1));
+			changed = true;
+		}
 		if(changed) {
 			ShredderRecipes.neiShredderRecipes = null;
 		}
@@ -164,6 +169,23 @@ public final class VolcanicSinterRecipes {
 								new ItemStack(com.hbm.items.ModItems.gem_volcanic, 1),
 								new ItemStack(ModItems.volcanic_rare_sludge, 2));
 				LargeChemicalFactoryRecipes.registerExclusive(superacid);
+				LargeChemicalFactoryRecipes.invalidate();
+			}
+		}
+		// 星辉凝核矿超酸高温精炼（大型催化化工厂 65 kTU）：1 星辉凝核矿 + 500 mB 氟磺酸 → 2 星辉晶体 + 1 火山凝晶矿粉
+		if(hso3f != Fluids.NONE && ModBlocks.ore_starmetal_nucleus != null
+				&& com.hbm.items.ModItems.crystal_starmetal != null && ModItems.powder_volcanic_sinter != null) {
+			String starmetalId = "makentmgreatagain.volcanic.starmetal_refine";
+			if(!LargeChemicalFactoryRecipes.hasExclusive(starmetalId)) {
+				HeatChemicalRecipe starmetal = new HeatChemicalRecipe(starmetalId, HEAT_SUPERACID);
+				starmetal.setupNamed(200, POWER_SUPERACID)
+						.setIcon(com.hbm.items.ModItems.crystal_starmetal)
+						.inputItems(new ComparableStack(ModBlocks.ore_starmetal_nucleus, 1))
+						.inputFluids(new FluidStack(hso3f, 500))
+						.outputItems(
+								new ItemStack(com.hbm.items.ModItems.crystal_starmetal, 2),
+								new ItemStack(ModItems.powder_volcanic_sinter, 1));
+				LargeChemicalFactoryRecipes.registerExclusive(starmetal);
 				LargeChemicalFactoryRecipes.invalidate();
 			}
 		}

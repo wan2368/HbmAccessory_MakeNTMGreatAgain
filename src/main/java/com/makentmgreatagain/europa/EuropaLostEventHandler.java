@@ -64,6 +64,7 @@ import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.IPlantable;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.living.LivingEvent.LivingUpdateEvent;
 import net.minecraftforge.event.entity.living.LivingSpawnEvent;
 import net.minecraftforge.event.entity.player.FillBucketEvent;
@@ -74,6 +75,7 @@ import net.minecraftforge.event.terraingen.OreGenEvent;
 import net.minecraftforge.event.terraingen.PopulateChunkEvent;
 import net.minecraftforge.event.terraingen.SaplingGrowTreeEvent;
 import net.minecraftforge.event.world.BlockEvent;
+import net.minecraftforge.event.world.ChunkEvent;
 import net.minecraftforge.event.world.WorldEvent;
 
 /**
@@ -432,6 +434,9 @@ public class EuropaLostEventHandler {
 		}
 		if((world.getTotalWorldTime() % 20L) != 0L) return;
 		enforceNormalDifficulty(world);
+		if((world.getTotalWorldTime() % 40L) == 0L) {
+			com.makentmgreatagain.europa.entity.EuropaGullRecallData.tickWorldRecalls(world);
+		}
 		if(EuropaLostMode.isEuropaWorld(world)) {
 			EuropaCleanRoomManager.tickResidualZones(world);
 			processPendingOutdoorEnv(world);
@@ -844,10 +849,88 @@ public class EuropaLostEventHandler {
 		EuropaSaveRecipeController.setActive(false);
 	}
 
-	@SubscribeEvent
+	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public void onPlayerDeath(LivingDeathEvent event) {
-		if(event != null && event.entityLiving instanceof EntityPlayer) {
+		if(event == null || event.entityLiving == null) return;
+		if(event.entityLiving instanceof EntityPlayer) {
 			ATMOS_EXPOSURE.remove(event.entityLiving.getUniqueID());
+		} else if(event.entityLiving instanceof com.makentmgreatagain.europa.entity.EntityAcidPetrel) {
+			com.makentmgreatagain.europa.entity.EntityAcidPetrel gull = (com.makentmgreatagain.europa.entity.EntityAcidPetrel) event.entityLiving;
+			if(gull.isTamed() && !gull.isLethalDeathAllowed()) {
+				event.setCanceled(true);
+				gull.recoverFromLethalBypass();
+			}
+		} else if(event.entityLiving.worldObj != null && !event.entityLiving.worldObj.isRemote) {
+			// 通知击杀或正在围攻该敌人的宠物酸海鸥立刻记录掉落点以便自动拾取战利品
+			Entity killer = (event.source != null) ? event.source.getEntity() : null;
+			if(killer instanceof com.makentmgreatagain.europa.entity.EntityAcidPetrel) {
+				((com.makentmgreatagain.europa.entity.EntityAcidPetrel) killer).notifyEnemyKilledAt(
+						event.entityLiving.posX, event.entityLiving.posY, event.entityLiving.posZ);
+			}
+			@SuppressWarnings("unchecked")
+			List<com.makentmgreatagain.europa.entity.EntityAcidPetrel> nearGulls = event.entityLiving.worldObj.getEntitiesWithinAABB(
+					com.makentmgreatagain.europa.entity.EntityAcidPetrel.class,
+					event.entityLiving.boundingBox.expand(18.0D, 14.0D, 18.0D));
+			if(nearGulls != null) {
+				for(int i = 0; i < nearGulls.size(); i++) {
+					com.makentmgreatagain.europa.entity.EntityAcidPetrel g = nearGulls.get(i);
+					if(g != killer && g.isTamed() && g.isTrackingTarget(event.entityLiving)) {
+						g.notifyEnemyKilledAt(event.entityLiving.posX, event.entityLiving.posY, event.entityLiving.posZ);
+					}
+				}
+			}
+		}
+	}
+
+	/** 酸海鸥宠物护主联动：当主人攻击任意生物/玩家，或被任意敌方攻击时，附近携带攻击性喙爪的宠物海鸥立即出击。 */
+	@SubscribeEvent
+	@SuppressWarnings("unchecked")
+	public void onPetGullAssistCombat(LivingHurtEvent event) {
+		if(event == null || event.entityLiving == null || event.source == null) return;
+		World world = event.entityLiving.worldObj;
+		if(world == null || world.isRemote) return;
+
+		Entity src = event.source.getEntity();
+		EntityPlayer owner = null;
+		EntityLivingBase foe = null;
+
+		if(src instanceof EntityPlayer && event.entityLiving != src) {
+			owner = (EntityPlayer) src;
+			foe = event.entityLiving;
+		} else if(event.entityLiving instanceof EntityPlayer && src instanceof EntityLivingBase && src != event.entityLiving) {
+			owner = (EntityPlayer) event.entityLiving;
+			foe = (EntityLivingBase) src;
+		}
+		if(owner == null || foe == null || foe == owner) return;
+
+		List<com.makentmgreatagain.europa.entity.EntityAcidPetrel> gulls = world.getEntitiesWithinAABB(
+				com.makentmgreatagain.europa.entity.EntityAcidPetrel.class,
+				owner.boundingBox.expand(24.0D, 16.0D, 24.0D));
+		if(gulls == null || gulls.isEmpty()) return;
+		for(int i = 0; i < gulls.size(); i++) {
+			com.makentmgreatagain.europa.entity.EntityAcidPetrel g = gulls.get(i);
+			if(g.isOwner(owner) && g.hasCombatBeakTalons() && g.isPatrolGuardMode() && !g.isBabyGull()) {
+				g.setCombatTarget(foe);
+			}
+		}
+	}
+
+	/** 区块卸载时暂存超距跟随的宠物酸海鸥，待主人环境安全时瞬移到身旁飞过来。 */
+	@SubscribeEvent
+	@SuppressWarnings("unchecked")
+	public void onChunkUnloadParkPetGulls(ChunkEvent.Unload event) {
+		if(event == null || event.world == null || event.world.isRemote || event.getChunk() == null) return;
+		List<?>[] lists = event.getChunk().entityLists;
+		if(lists == null) return;
+		for(int s = 0; s < lists.length; s++) {
+			List<?> sub = lists[s];
+			if(sub == null || sub.isEmpty()) continue;
+			for(int i = sub.size() - 1; i >= 0; i--) {
+				Object o = sub.get(i);
+				if(o instanceof com.makentmgreatagain.europa.entity.EntityAcidPetrel) {
+					((com.makentmgreatagain.europa.entity.EntityAcidPetrel) o).parkForChunkUnload();
+				}
+			}
 		}
 	}
 

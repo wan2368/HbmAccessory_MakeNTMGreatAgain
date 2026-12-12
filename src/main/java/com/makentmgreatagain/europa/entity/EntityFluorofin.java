@@ -230,4 +230,18 @@ public class EntityFluorofin extends EntityEuropaFish {
 
 		return getCruiseSpeed();
 	}
+
+	@Override
+	protected void dropFewItems(boolean wasRecentlyHit, int lootingModifier) {
+		if(com.makentmgreatagain.init.ModItems.acid_fish_raw != null) {
+			int fishCount = 1 + this.rand.nextInt(2 + Math.max(0, lootingModifier));
+			this.dropItem(this.isBurning() && com.makentmgreatagain.init.ModItems.acid_fish_cooked != null
+					? com.makentmgreatagain.init.ModItems.acid_fish_cooked
+					: com.makentmgreatagain.init.ModItems.acid_fish_raw, fishCount);
+		}
+		if(com.makentmgreatagain.init.ModItems.acid_fish_membrane != null) {
+			int memCount = 1 + (lootingModifier > 0 ? this.rand.nextInt(lootingModifier + 1) : 0);
+			this.dropItem(com.makentmgreatagain.init.ModItems.acid_fish_membrane, memCount);
+		}
+	}
 }

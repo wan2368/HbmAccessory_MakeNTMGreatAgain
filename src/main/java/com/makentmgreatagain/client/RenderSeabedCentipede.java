@@ -5,6 +5,7 @@ import org.lwjgl.opengl.GL12;
 
 import com.makentmgreatagain.MakeNTMGreatAgain;
 import com.makentmgreatagain.europa.entity.EntitySeabedCentipede;
+import com.makentmgreatagain.init.ModBlocks;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -38,10 +39,27 @@ public class RenderSeabedCentipede extends Render {
 		return TEX_BASE;
 	}
 
+	private static boolean isCentipedeHiddenUnderAcidSea(EntitySeabedCentipede cent, float partialTicks) {
+		if(cent == null || cent.worldObj == null || ModBlocks.acid_nuclear_seawater == null) return false;
+		if(RenderEuropaFish.isCameraInAcidSea(partialTicks)) return false;
+		int segCount = cent.getSegmentCount();
+		for(int i = 0; i < segCount; i++) {
+			int bx = MathHelper.floor_double(cent.segX[i]);
+			int by = MathHelper.floor_double(cent.segY[i] + 0.55D);
+			int bz = MathHelper.floor_double(cent.segZ[i]);
+			if(cent.worldObj.getBlock(bx, by, bz) != ModBlocks.acid_nuclear_seawater) {
+				// 只要任意体节探出液面（例如爬岸/爬墙），立即完整渲染
+				return false;
+			}
+		}
+		return true;
+	}
+
 	@Override
 	public void doRender(Entity entity, double x, double y, double z, float entityYaw, float partialTicks) {
 		if(!(entity instanceof EntitySeabedCentipede)) return;
 		EntitySeabedCentipede cent = (EntitySeabedCentipede) entity;
+		if(isCentipedeHiddenUnderAcidSea(cent, partialTicks)) return;
 
 		int segCount = cent.getSegmentCount();
 		double ex = cent.lastTickPosX + (cent.posX - cent.lastTickPosX) * partialTicks;
@@ -96,6 +114,15 @@ public class RenderSeabedCentipede extends Render {
 		}
 	}
 
+	@Override
+	public void doRenderShadowAndFire(Entity entity, double x, double y, double z, float yaw, float partialTicks) {
+		if(entity instanceof EntitySeabedCentipede
+				&& isCentipedeHiddenUnderAcidSea((EntitySeabedCentipede) entity, partialTicks)) {
+			return;
+		}
+		super.doRenderShadowAndFire(entity, x, y, z, yaw, partialTicks);
+	}
+
 	private void renderAllSegments(EntitySeabedCentipede cent, int segCount,
 			double x, double y, double z, double ex, double ey, double ez,
 			float walkPhase, boolean biting, float ageInTicks, float partialTicks, float scale) {
@@ -119,7 +146,7 @@ public class RenderSeabedCentipede extends Render {
 			} else if(i == segCount - 1) {
 				this.model.renderTail(scale, walkPhase, i, ageInTicks);
 			} else {
-				this.model.renderBodySegment(scale, walkPhase, i);
+				this.model.renderBodySegment(scale, walkPhase, i, segCount);
 			}
 			GL11.glPopMatrix();
 		}

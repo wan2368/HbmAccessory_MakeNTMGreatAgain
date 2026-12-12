@@ -230,8 +230,7 @@ public class ClientProxy extends CommonProxy {
                         new com.makentmgreatagain.client.ModelVentChimera(), "vent_chimera", 0.55F, 1.05F));
         cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
                 com.makentmgreatagain.europa.entity.EntityAcidPetrel.class,
-                new com.makentmgreatagain.client.RenderEuropaFlier(
-                        new com.makentmgreatagain.client.ModelAcidPetrel(), "acid_petrel", 0.30F, 0.95F));
+                new com.makentmgreatagain.client.RenderAcidPetrel());
         cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
                 com.makentmgreatagain.europa.entity.EntityCorroShrike.class,
                 new com.makentmgreatagain.client.RenderEuropaFlier(
@@ -1091,5 +1090,12 @@ public class ClientProxy extends CommonProxy {
     @Override
     public void syncEuropaStormClient(int state, float windAngle, float intensity, float pressureKpa, int remainingTicks) {
         com.makentmgreatagain.europa.EuropaClientHandler.setStormState(state, windAngle, intensity, pressureKpa, remainingTicks);
+    }
+
+    @Override
+    public boolean isLocalPlayer(net.minecraft.entity.Entity entity) {
+        if(entity == null) return false;
+        Minecraft mc = Minecraft.getMinecraft();
+        return mc != null && mc.thePlayer != null && entity == mc.thePlayer;
     }
 }

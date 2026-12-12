@@ -183,8 +183,10 @@ public class BlockAcidNuclearSeawater extends BlockFluidClassic {
 			return;
 		}
 
-		// 1. 掉落物落入酸腐核海水后像岩浆一样直接销毁，但不播放任何音效
+		// 1. 掉落物落入酸腐核海水后像岩浆一样直接销毁（无音效），但欧罗巴原生生物的抗酸组织掉落物免疫酸海溶解
 		if(entity instanceof EntityItem) {
+			ItemStack st = ((EntityItem) entity).getEntityItem();
+			if(isAcidProofNativeDrop(st)) return;
 			entity.setDead();
 			return;
 		}
@@ -311,6 +313,23 @@ public class BlockAcidNuclearSeawater extends BlockFluidClassic {
 			msg.getChatStyle().setColor(EnumChatFormatting.RED);
 			player.addChatComponentMessage(msg);
 		}
+	}
+
+	private static boolean isAcidProofNativeDrop(ItemStack stack) {
+		if(stack == null || stack.getItem() == null) return false;
+		net.minecraft.item.Item it = stack.getItem();
+		return it == com.makentmgreatagain.init.ModItems.acid_fish_raw
+				|| it == com.makentmgreatagain.init.ModItems.acid_fish_membrane
+				|| it == com.makentmgreatagain.init.ModItems.sulfur_ray_hide
+				|| it == com.makentmgreatagain.init.ModItems.sulfur_mist_sac
+				|| it == com.makentmgreatagain.init.ModItems.abyssal_eel_fang
+				|| it == com.makentmgreatagain.init.ModItems.nitrosyl_venom_sac
+				|| it == com.makentmgreatagain.init.ModItems.magma_iron_scale
+				|| it == com.makentmgreatagain.init.ModItems.acid_feather
+				|| it == com.makentmgreatagain.init.ModItems.corro_crow_beak
+				|| it == com.makentmgreatagain.init.ModItems.acid_black_feather
+				|| it == com.makentmgreatagain.init.ModItems.centipede_chitin_plate
+				|| it == com.makentmgreatagain.init.ModItems.centipede_venom_gland;
 	}
 
 	@Override

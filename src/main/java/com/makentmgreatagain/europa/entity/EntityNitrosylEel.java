@@ -187,4 +187,17 @@ public class EntityNitrosylEel extends EntityEuropaFish {
 			}
 		}
 	}
+
+	@Override
+	protected void dropFewItems(boolean wasRecentlyHit, int lootingModifier) {
+		if(com.makentmgreatagain.init.ModItems.abyssal_eel_fang != null) {
+			int fangs = 1 + (lootingModifier > 0 ? this.rand.nextInt(lootingModifier + 1) : 0);
+			this.dropItem(com.makentmgreatagain.init.ModItems.abyssal_eel_fang, fangs);
+		}
+		if(com.makentmgreatagain.init.ModItems.nitrosyl_venom_sac != null) {
+			if(this.rand.nextInt(100) < (60 + Math.max(0, lootingModifier) * 15)) {
+				this.dropItem(com.makentmgreatagain.init.ModItems.nitrosyl_venom_sac, 1);
+			}
+		}
+	}
 }

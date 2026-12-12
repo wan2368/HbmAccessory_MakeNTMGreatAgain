@@ -1,27 +1,34 @@
 package com.makentmgreatagain.europa;
 
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import com.hbm.inventory.FluidStack;
 import com.hbm.inventory.OreDictManager;
+import com.hbm.inventory.OreDictManager.DictFrame;
 import com.hbm.inventory.RecipesCommon.AStack;
 import com.hbm.inventory.RecipesCommon.ComparableStack;
 import com.hbm.inventory.RecipesCommon.OreDictStack;
 import com.hbm.inventory.fluid.FluidType;
 import com.hbm.inventory.fluid.Fluids;
 import com.hbm.inventory.recipes.ChemicalPlantRecipes;
+import com.hbm.inventory.recipes.FractionRecipes;
+import com.hbm.inventory.recipes.MixerRecipes;
 import com.hbm.inventory.recipes.PressRecipes;
+import com.hbm.inventory.recipes.RefineryRecipes;
 import com.hbm.inventory.recipes.ShredderRecipes;
 import com.hbm.inventory.recipes.loader.GenericRecipe;
 import com.hbm.inventory.recipes.loader.GenericRecipes;
 import com.hbm.items.ItemEnums.EnumCokeType;
+import com.hbm.items.ItemEnums.EnumTarType;
 import com.hbm.items.ModItems;
+import com.hbm.items.machine.ItemFluidIcon;
 import com.hbm.items.machine.ItemStamp.StampType;
 import com.hbm.util.Tuple.Pair;
 import com.makentmgreatagain.MakeNTMGreatAgain;
@@ -52,16 +59,29 @@ public final class EuropaSaveRecipeController {
 	private static final List<Pair<AStack, StampType>> ADDED_PRESS_KEYS = new ArrayList<Pair<AStack, StampType>>();
 	/** 记录挂载的化工厂配方 ID，卸载时精准移除。 */
 	private static final Set<String> ADDED_CHEM_IDS = new HashSet<String>();
+	/** 记录挂载的炼油厂配方输入流体，卸载时精准移除。 */
+	private static final Set<FluidType> ADDED_REFINERY_KEYS = new HashSet<FluidType>();
+	/** 记录挂载的分馏塔配方输入流体，卸载时精准移除。 */
+	private static final Set<FluidType> ADDED_FRACTION_KEYS = new HashSet<FluidType>();
+	/** 记录挂载的搅拌机配方输出流体，卸载时精准移除。 */
+	private static final Set<FluidType> ADDED_MIXER_KEYS = new HashSet<FluidType>();
 
-	public static final String CHEM_BIORUBBER_VULCANIZE = "mnga.europa.chem.biorubber_vulcanize";
-	public static final String CHEM_ACID_SILT_WASH      = "mnga.europa.chem.acid_silt_wash";
-	public static final String CHEM_EELOO_AIR_CAPTURE   = "mnga.europa.chem.eeloo_air_capture";
-	public static final String CHEM_EELOO_AIR_SI_S      = "mnga.europa.chem.eeloo_air_silicon_sulfur";
-	public static final String CHEM_SIF4_SULFURIC       = "mnga.europa.chem.sif4_sulfuric";
-	public static final String CHEM_HF_LIMESTONE        = "mnga.europa.chem.hf_limestone_fluorite";
-	public static final String CHEM_HF_CALCIUM          = "mnga.europa.chem.hf_calcium_fluorite";
-	public static final String CHEM_POLYMER_WOODOIL     = "mnga.europa.chem.polymer_woodoil";
-	public static final String CHEM_POLYMER_BIOGAS      = "mnga.europa.chem.polymer_biogas";
+	public static final String CHEM_BIORUBBER_VULCANIZE     = "mnga.europa.chem.biorubber_vulcanize";
+	public static final String CHEM_ACID_SILT_WASH          = "mnga.europa.chem.acid_silt_wash";
+	public static final String CHEM_EELOO_AIR_CAPTURE       = "mnga.europa.chem.eeloo_air_capture";
+	public static final String CHEM_EELOO_AIR_SI_S          = "mnga.europa.chem.eeloo_air_silicon_sulfur";
+	public static final String CHEM_SIF4_SULFURIC           = "mnga.europa.chem.sif4_sulfuric";
+	public static final String CHEM_HF_LIMESTONE            = "mnga.europa.chem.hf_limestone_fluorite";
+	public static final String CHEM_HF_CALCIUM              = "mnga.europa.chem.hf_calcium_fluorite";
+	public static final String CHEM_POLYMER_WOODOIL         = "mnga.europa.chem.polymer_woodoil";
+	public static final String CHEM_POLYMER_BIOGAS          = "mnga.europa.chem.polymer_biogas";
+	// 氟油开局线（MNGA-氟油开局-v0.6）
+	public static final String CHEM_FLUORO_CRUDE_SEAWATER   = "mnga.europa.chem.fluoro_crude_seawater";
+	public static final String CHEM_FLUORO_CRUDE_HSO3F      = "mnga.europa.chem.fluoro_crude_hso3f";
+	public static final String CHEM_FLUOROCARBON_EXTRACTANT = "mnga.europa.chem.fluorocarbon_extractant";
+	public static final String CHEM_DESH_FLUORO_EXTRACT     = "mnga.europa.chem.desh_fluoro_extract";
+	public static final String CHEM_NAPHTHENE_POLYMER       = "mnga.europa.chem.naphthene_polymer";
+	public static final String CHEM_HEAVY_OIL_EXTRACT       = "mnga.europa.chem.heavy_oil_extract";
 
 	private EuropaSaveRecipeController() {}
 
@@ -90,6 +110,9 @@ public final class EuropaSaveRecipeController {
 			SHREDDER_BACKUP.clear();
 			ADDED_PRESS_KEYS.clear();
 			ADDED_CHEM_IDS.clear();
+			ADDED_REFINERY_KEYS.clear();
+			ADDED_FRACTION_KEYS.clear();
+			ADDED_MIXER_KEYS.clear();
 			return;
 		}
 		if("ShredderRecipes".equals(recipeClassName)) {
@@ -104,6 +127,18 @@ public final class EuropaSaveRecipeController {
 			ADDED_CHEM_IDS.clear();
 			installChemRecipes();
 			installed = true;
+		} else if("RefineryRecipes".equals(recipeClassName)) {
+			ADDED_REFINERY_KEYS.clear();
+			installRefineryRecipes();
+			installed = true;
+		} else if("FractionRecipes".equals(recipeClassName)) {
+			ADDED_FRACTION_KEYS.clear();
+			installFractionRecipes();
+			installed = true;
+		} else if("MixerRecipes".equals(recipeClassName)) {
+			ADDED_MIXER_KEYS.clear();
+			installMixerRecipes();
+			installed = true;
 		}
 	}
 
@@ -111,6 +146,9 @@ public final class EuropaSaveRecipeController {
 		installShredderRecipes();
 		installPressRecipes();
 		installChemRecipes();
+		installRefineryRecipes();
+		installFractionRecipes();
+		installMixerRecipes();
 		try { com.makentmgreatagain.recipes.LargeChemicalFactoryRecipes.invalidate(); } catch(Throwable ignored) {}
 		installed = true;
 		MakeNTMGreatAgain.LOG.info("[EuropaLost] Activated save-bound Europa exclusive recipes.");
@@ -120,6 +158,9 @@ public final class EuropaSaveRecipeController {
 		uninstallShredderRecipes();
 		uninstallPressRecipes();
 		uninstallChemRecipes();
+		uninstallRefineryRecipes();
+		uninstallFractionRecipes();
+		uninstallMixerRecipes();
 		try { com.makentmgreatagain.recipes.LargeChemicalFactoryRecipes.invalidate(); } catch(Throwable ignored) {}
 		installed = false;
 		MakeNTMGreatAgain.LOG.info("[EuropaLost] Deactivated save-bound Europa exclusive recipes.");
@@ -317,6 +358,228 @@ public final class EuropaSaveRecipeController {
 					.inputFluids(new FluidStack(Fluids.BIOGAS, 1_000))
 					.outputItems(new ItemStack(ModItems.ingot_polymer, 2)));
 		}
+
+		// ---- 3g. 氟油开局线（MNGA-氟油开局-v0.6）----
+		FluidType fluoroCrude = (ModFluids.FLUORO_CRUDE != null && ModFluids.FLUORO_CRUDE.type != null)
+				? ModFluids.FLUORO_CRUDE.type : Fluids.NONE;
+		FluidType acidSea = (ModFluids.ACID_NUCLEAR_SEAWATER != null && ModFluids.ACID_NUCLEAR_SEAWATER.type != null)
+				? ModFluids.ACID_NUCLEAR_SEAWATER.type : Fluids.NONE;
+		FluidType hso3f = (ModFluids.FLUOROSULFURIC_ACID != null && ModFluids.FLUOROSULFURIC_ACID.type != null)
+				? ModFluids.FLUOROSULFURIC_ACID.type : Fluids.NONE;
+		FluidType fNaphtha = (ModFluids.FLUORO_NAPHTHA != null && ModFluids.FLUORO_NAPHTHA.type != null)
+				? ModFluids.FLUORO_NAPHTHA.type : Fluids.NONE;
+		FluidType lightHc = (ModFluids.LIGHT_HC_FRACTION != null && ModFluids.LIGHT_HC_FRACTION.type != null)
+				? ModFluids.LIGHT_HC_FRACTION.type : Fluids.NONE;
+		FluidType naphthene = (ModFluids.NAPHTHENE_FRACTION != null && ModFluids.NAPHTHENE_FRACTION.type != null)
+				? ModFluids.NAPHTHENE_FRACTION.type : Fluids.NONE;
+		FluidType heavyOil = (ModFluids.RESINOUS_HEAVY_OIL != null && ModFluids.RESINOUS_HEAVY_OIL.type != null)
+				? ModFluids.RESINOUS_HEAVY_OIL.type : Fluids.NONE;
+		FluidType extractant = (ModFluids.FLUOROCARBON_EXTRACTANT != null && ModFluids.FLUOROCARBON_EXTRACTANT.type != null)
+				? ModFluids.FLUOROCARBON_EXTRACTANT.type : Fluids.NONE;
+
+		// 1-070 前期低温氟化缩合制氟质原油（基础化工厂 5s/次，零 Desh 起步；搅拌机亦同步提供同配比）：
+		//   档 1（酸海直缩合）：1 酸蚀淤泥 + 500 mB 木馏油 + 500 mB 酸腐核海水 → 500 mB 氟质原油
+		//   档 2（氟磺酸提效）：1 酸蚀淤泥 + 500 mB 木馏油 + 300 mB 氟磺酸     → 700 mB 氟质原油
+		if(fluoroCrude != Fluids.NONE && com.makentmgreatagain.init.ModBlocks.acid_silt != null) {
+			if(acidSea != Fluids.NONE) {
+				registerChem(inst, CHEM_FLUORO_CRUDE_SEAWATER, new GenericRecipe(CHEM_FLUORO_CRUDE_SEAWATER)
+						.setupNamed(100, 150)
+						.setIcon(ItemFluidIcon.make(fluoroCrude, 500))
+						.inputItems(new ComparableStack(com.makentmgreatagain.init.ModBlocks.acid_silt, 1))
+						.inputFluids(
+								new FluidStack(Fluids.WOODOIL, 500),
+								new FluidStack(acidSea, 500))
+						.outputFluids(new FluidStack(fluoroCrude, 500)));
+			}
+			if(hso3f != Fluids.NONE) {
+				registerChem(inst, CHEM_FLUORO_CRUDE_HSO3F, new GenericRecipe(CHEM_FLUORO_CRUDE_HSO3F)
+						.setupNamed(100, 200)
+						.setIcon(ItemFluidIcon.make(fluoroCrude, 700))
+						.inputItems(new ComparableStack(com.makentmgreatagain.init.ModBlocks.acid_silt, 1))
+						.inputFluids(
+								new FluidStack(Fluids.WOODOIL, 500),
+								new FluidStack(hso3f, 300))
+						.outputFluids(new FluidStack(fluoroCrude, 700)));
+			}
+		}
+
+		// 1-07C 制氟烃萃取剂：含氟石脑油 200 + 轻烃馏分 150 → 氟烃萃取剂 300
+		if(fNaphtha != Fluids.NONE && lightHc != Fluids.NONE && extractant != Fluids.NONE) {
+			registerChem(inst, CHEM_FLUOROCARBON_EXTRACTANT, new GenericRecipe(CHEM_FLUOROCARBON_EXTRACTANT)
+					.setupNamed(60, 150)
+					.setIcon(ItemFluidIcon.make(extractant, 300))
+					.inputFluids(
+							new FluidStack(fNaphtha, 200),
+							new FluidStack(lightHc, 150))
+					.outputFluids(new FluidStack(extractant, 300)));
+		}
+
+		// 1-07D Desh萃取与成锭：氟烃萃取剂 300 + 汞 200 + Desh混合粉 ×1 → Desh锭 ×1 + 轻烃馏分 100
+		if(extractant != Fluids.NONE && lightHc != Fluids.NONE
+				&& ModItems.powder_desh_mix != null && ModItems.ingot_desh != null) {
+			registerChem(inst, CHEM_DESH_FLUORO_EXTRACT, new GenericRecipe(CHEM_DESH_FLUORO_EXTRACT)
+					.setupNamed(100, 250)
+					.setIcon(ModItems.ingot_desh)
+					.inputItems(new ComparableStack(ModItems.powder_desh_mix, 1))
+					.inputFluids(
+							new FluidStack(extractant, 300),
+							new FluidStack(Fluids.MERCURY, 200))
+					.outputItems(new ItemStack(ModItems.ingot_desh, 1))
+					.outputFluids(new FluidStack(lightHc, 100)));
+		}
+
+		// 1-25 环烷制聚合物：环烷馏分 1600 + 煤粉 ×2 → 聚合物锭 ×3
+		if(naphthene != Fluids.NONE && ModItems.ingot_polymer != null) {
+			registerChem(inst, CHEM_NAPHTHENE_POLYMER, new GenericRecipe(CHEM_NAPHTHENE_POLYMER)
+					.setupNamed(100, 200)
+					.setIcon(ModItems.ingot_polymer)
+					.inputItems(new OreDictStack(OreDictManager.COAL.dust(), 2))
+					.inputFluids(new FluidStack(naphthene, 1_600))
+					.outputItems(new ItemStack(ModItems.ingot_polymer, 3)));
+		}
+
+		// 2-08 轻烃抽提重油：胶质重油 500 + 轻烃馏分 250 → 环烷馏分 300 + 轻烃馏分 200（净耗轻烃 50）
+		if(heavyOil != Fluids.NONE && lightHc != Fluids.NONE && naphthene != Fluids.NONE) {
+			registerChem(inst, CHEM_HEAVY_OIL_EXTRACT, new GenericRecipe(CHEM_HEAVY_OIL_EXTRACT)
+					.setupNamed(80, 200)
+					.setIcon(ItemFluidIcon.make(naphthene, 300))
+					.inputFluids(
+							new FluidStack(heavyOil, 500),
+							new FluidStack(lightHc, 250))
+					.outputFluids(
+							new FluidStack(naphthene, 300),
+							new FluidStack(lightHc, 200)));
+		}
+	}
+
+	// =========================================================================
+	// 4. 炼油厂：1-07B 热氟质原油 100 → 含氟石脑油 40 + 轻烃馏分 30 + 环烷馏分 20 + 胶质重油 10
+	// =========================================================================
+
+	@SuppressWarnings("unchecked")
+	private static Map<FluidType, Object> getRefineryRecipeMap() {
+		try {
+			Field f = RefineryRecipes.class.getDeclaredField("recipes");
+			f.setAccessible(true);
+			return (Map<FluidType, Object>) f.get(null);
+		} catch(Throwable ex) {
+			MakeNTMGreatAgain.LOG.error("[EuropaLost] Failed to access RefineryRecipes.recipes", ex);
+			return null;
+		}
+	}
+
+	private static void installRefineryRecipes() {
+		FluidType hotCrude = (ModFluids.HOT_FLUORO_CRUDE != null) ? ModFluids.HOT_FLUORO_CRUDE.type : null;
+		FluidType fNaphtha = (ModFluids.FLUORO_NAPHTHA != null) ? ModFluids.FLUORO_NAPHTHA.type : null;
+		FluidType lightHc = (ModFluids.LIGHT_HC_FRACTION != null) ? ModFluids.LIGHT_HC_FRACTION.type : null;
+		FluidType naphthene = (ModFluids.NAPHTHENE_FRACTION != null) ? ModFluids.NAPHTHENE_FRACTION.type : null;
+		FluidType heavyOil = (ModFluids.RESINOUS_HEAVY_OIL != null) ? ModFluids.RESINOUS_HEAVY_OIL.type : null;
+		if(hotCrude == null || fNaphtha == null || lightHc == null || naphthene == null || heavyOil == null) return;
+
+		Map<FluidType, Object> map = getRefineryRecipeMap();
+		if(map == null || map.containsKey(hotCrude)) return;
+
+		try {
+			Class<?> entry = Class.forName("com.hbm.inventory.recipes.RefineryRecipes$RefineryRecipe");
+			Constructor<?> ctor = entry.getConstructors()[0];
+			// 固体槽必须非 null（HBM RefineryRecipeHandler NEI 比较固体时不判空），按原油炼厂惯例给原油焦油（每 20 桶 1 份）
+			ItemStack solidByproduct = (ModItems.oil_tar != null)
+					? DictFrame.fromOne(ModItems.oil_tar, EnumTarType.CRUDE)
+					: new ItemStack(ModItems.sulfur, 1);
+			Object rec = ctor.newInstance(
+					new FluidStack(fNaphtha, 40),
+					new FluidStack(lightHc, 30),
+					new FluidStack(naphthene, 20),
+					new FluidStack(heavyOil, 10),
+					solidByproduct);
+			map.put(hotCrude, rec);
+			ADDED_REFINERY_KEYS.add(hotCrude);
+		} catch(Throwable ex) {
+			MakeNTMGreatAgain.LOG.error("[EuropaLost] Failed to register fluoro crude refinery recipe", ex);
+		}
+	}
+
+	private static void uninstallRefineryRecipes() {
+		if(ADDED_REFINERY_KEYS.isEmpty()) return;
+		Map<FluidType, Object> map = getRefineryRecipeMap();
+		if(map != null) {
+			for(FluidType key : ADDED_REFINERY_KEYS) {
+				map.remove(key);
+			}
+		}
+		ADDED_REFINERY_KEYS.clear();
+	}
+
+	// =========================================================================
+	// 5. 分馏塔：2-20 含氟石脑油 100 → 环烷馏分 40 + 轻烃馏分 60
+	// =========================================================================
+
+	private static void installFractionRecipes() {
+		FluidType fNaphtha = (ModFluids.FLUORO_NAPHTHA != null) ? ModFluids.FLUORO_NAPHTHA.type : null;
+		FluidType naphthene = (ModFluids.NAPHTHENE_FRACTION != null) ? ModFluids.NAPHTHENE_FRACTION.type : null;
+		FluidType lightHc = (ModFluids.LIGHT_HC_FRACTION != null) ? ModFluids.LIGHT_HC_FRACTION.type : null;
+		if(fNaphtha == null || naphthene == null || lightHc == null) return;
+		if(FractionRecipes.fractions.containsKey(fNaphtha)) return;
+
+		FractionRecipes.fractions.put(fNaphtha, new Pair<FluidStack, FluidStack>(
+				new FluidStack(naphthene, 40),
+				new FluidStack(lightHc, 60)));
+		ADDED_FRACTION_KEYS.add(fNaphtha);
+	}
+
+	private static void uninstallFractionRecipes() {
+		if(ADDED_FRACTION_KEYS.isEmpty()) return;
+		for(FluidType key : ADDED_FRACTION_KEYS) {
+			FractionRecipes.fractions.remove(key);
+		}
+		ADDED_FRACTION_KEYS.clear();
+	}
+
+	// =========================================================================
+	// 6. 搅拌机：前期低温氟化缩合制氟质原油（与基础化工厂双机同步，无 Desh 起步）
+	// =========================================================================
+
+	private static final class EuropaMixerRecipe extends MixerRecipes.MixerRecipe {
+		EuropaMixerRecipe(int output, int processTime, FluidStack input1, FluidStack input2, AStack solid) {
+			super(output, processTime);
+			if(input1 != null) this.setStack1(input1);
+			if(input2 != null) this.setStack2(input2);
+			if(solid != null) this.setSolid(solid);
+		}
+	}
+
+	private static void installMixerRecipes() {
+		FluidType fluoroCrude = (ModFluids.FLUORO_CRUDE != null) ? ModFluids.FLUORO_CRUDE.type : null;
+		FluidType acidSea = (ModFluids.ACID_NUCLEAR_SEAWATER != null) ? ModFluids.ACID_NUCLEAR_SEAWATER.type : null;
+		FluidType hso3f = (ModFluids.FLUOROSULFURIC_ACID != null) ? ModFluids.FLUOROSULFURIC_ACID.type : null;
+		if(fluoroCrude == null || com.makentmgreatagain.init.ModBlocks.acid_silt == null) return;
+		if(MixerRecipes.recipes.containsKey(fluoroCrude)) return;
+
+		List<MixerRecipes.MixerRecipe> list = new ArrayList<MixerRecipes.MixerRecipe>();
+		if(acidSea != null) {
+			list.add(new EuropaMixerRecipe(500, 80,
+					new FluidStack(Fluids.WOODOIL, 500),
+					new FluidStack(acidSea, 500),
+					new ComparableStack(com.makentmgreatagain.init.ModBlocks.acid_silt, 1)));
+		}
+		if(hso3f != null) {
+			list.add(new EuropaMixerRecipe(700, 80,
+					new FluidStack(Fluids.WOODOIL, 500),
+					new FluidStack(hso3f, 300),
+					new ComparableStack(com.makentmgreatagain.init.ModBlocks.acid_silt, 1)));
+		}
+		if(!list.isEmpty()) {
+			MixerRecipes.recipes.put(fluoroCrude, list.toArray(new MixerRecipes.MixerRecipe[list.size()]));
+			ADDED_MIXER_KEYS.add(fluoroCrude);
+		}
+	}
+
+	private static void uninstallMixerRecipes() {
+		if(ADDED_MIXER_KEYS.isEmpty()) return;
+		for(FluidType key : ADDED_MIXER_KEYS) {
+			MixerRecipes.recipes.remove(key);
+		}
+		ADDED_MIXER_KEYS.clear();
 	}
 
 	private static void registerChem(ChemicalPlantRecipes inst, String id, GenericRecipe rec) {
