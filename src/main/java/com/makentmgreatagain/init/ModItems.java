@@ -33,11 +33,14 @@ import java.util.List;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.EnumRarity;
 import net.minecraft.item.Item;
+import net.minecraft.item.ItemFood;
 import net.minecraft.item.ItemStack;
 import net.minecraft.potion.Potion;
 import net.minecraft.potion.PotionEffect;
+import net.minecraft.util.DamageSource;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.StatCollector;
+import net.minecraft.world.World;
 
 /**
  * 物品注册表。
@@ -570,7 +573,7 @@ public class ModItems {
 		GameRegistry.registerItem(ingot_helium, "ingot_helium");
 
 		// 气凝胶锭：大型催化化工厂（铂催化剂）合成
-		ingot_aerogel = new ItemWithDesc();
+		ingot_aerogel = new ItemWithDesc().setDescColor(EnumChatFormatting.DARK_GRAY);
 		ingot_aerogel.setUnlocalizedName("ingot_aerogel");
 		ingot_aerogel.setTextureName("makentmgreatagain:ingot_aerogel");
 		ingot_aerogel.setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
@@ -882,8 +885,23 @@ public class ModItems {
 		GameRegistry.registerItem(powder_zinc_isp, "powder_zinc_isp");
 		net.minecraftforge.oredict.OreDictionary.registerOre("dustZinc", powder_zinc_isp);
 
-		// 白砷
-		arsenic_trioxide = new ItemWithDesc();
+		// 白砷（可食用，吃下即刻按 /kill 同款 outOfWorld 暴毙）
+		arsenic_trioxide = new ItemFood(0, 0.0F, false) {
+			@Override
+			protected void onFoodEaten(ItemStack stack, World world, EntityPlayer player) {
+				super.onFoodEaten(stack, world, player);
+				if(!world.isRemote && player != null && !player.isDead) {
+					player.attackEntityFrom(DamageSource.outOfWorld, 1_000_000.0F);
+				}
+			}
+
+			@Override
+			@SideOnly(Side.CLIENT)
+			@SuppressWarnings("unchecked")
+			public void addInformation(ItemStack stack, EntityPlayer player, List list, boolean ext) {
+				list.add(EnumChatFormatting.DARK_GRAY + StatCollector.translateToLocal("item.arsenic_trioxide.desc"));
+			}
+		}.setAlwaysEdible();
 		arsenic_trioxide.setUnlocalizedName("arsenic_trioxide");
 		arsenic_trioxide.setTextureName("makentmgreatagain:arsenic_trioxide");
 		arsenic_trioxide.setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
@@ -1080,7 +1098,7 @@ public class ModItems {
 		GameRegistry.registerItem(powder_cobalt_tungsten_ingot, "powder_cobalt_tungsten_ingot");
 
 		// 正电子胶囊：旧版 HBM 的 particle_aelectron 在 5852 移除，附属补回；空胶囊返还
-		particle_positron = new Item();
+		particle_positron = new ItemWithDesc().setDescColor(EnumChatFormatting.DARK_GRAY);
 		particle_positron.setUnlocalizedName("particle_positron");
 		particle_positron.setTextureName("makentmgreatagain:particle_positron");
 		particle_positron.setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
@@ -1605,7 +1623,14 @@ public class ModItems {
         alloy_pickaxe_reborn.setCreativeTab(ModCreativeTabs.TAB_GEAR);
         GameRegistry.registerItem(alloy_pickaxe_reborn, "alloy_pickaxe_reborn");
 
-        alloy_axe_reborn = new ItemToolAbility(7F, 0, MNGAMaterials.TOOL_ALLOY, EnumToolType.AXE)
+        alloy_axe_reborn = new ItemToolAbility(7F, 0, MNGAMaterials.TOOL_ALLOY, EnumToolType.AXE) {
+            @Override
+            @SideOnly(Side.CLIENT)
+            public void addInformation(ItemStack stack, EntityPlayer player, List list, boolean ext) {
+                super.addInformation(stack, player, list, ext);
+                list.add(EnumChatFormatting.DARK_GRAY + StatCollector.translateToLocal("item.alloy_axe_reborn.desc"));
+            }
+        }
                 .addAbility(IToolAreaAbility.RECURSION, 0)
                 .addAbility(IWeaponAbility.BEHEADER, 0);
         alloy_axe_reborn.setUnlocalizedName("alloy_axe_reborn");
@@ -1986,7 +2011,7 @@ public class ModItems {
 		 * 其余 9/10 概率每 0.5 秒从物品注册表随机抽取一个 ID，显示对应物品名或 {@code ERROR #ID}。
 		 */
 		@Override
-		@SuppressWarnings("rawtypes")
+		@SuppressWarnings({ "rawtypes", "unchecked" })
 		public void addInformation(ItemStack stack, net.minecraft.entity.player.EntityPlayer player, java.util.List list, boolean advanced) {
 			try {
 				if(player != null && player.worldObj != null && player.worldObj.rand.nextInt(10) == 0) {
@@ -1996,19 +2021,20 @@ public class ModItems {
 					int setSize = Item.itemRegistry.getKeys().size();
 					if(setSize <= 0) {
 						list.add(net.minecraft.util.EnumChatFormatting.DARK_RED + "UNDEFINED");
-						return;
-					}
-					int r = rand.nextInt(setSize);
-					Item item = Item.getItemById(r);
-					if(item != null) {
-						list.add(new ItemStack(item).getDisplayName());
 					} else {
-						list.add(net.minecraft.util.EnumChatFormatting.RED + "ERROR #" + r);
+						int r = rand.nextInt(setSize);
+						Item item = Item.getItemById(r);
+						if(item != null) {
+							list.add(new ItemStack(item).getDisplayName());
+						} else {
+							list.add(net.minecraft.util.EnumChatFormatting.RED + "ERROR #" + r);
+						}
 					}
 				}
 			} catch(Exception ex) {
 				list.add(net.minecraft.util.EnumChatFormatting.DARK_RED + "UNDEFINED");
 			}
+			list.add(EnumChatFormatting.DARK_GRAY + StatCollector.translateToLocal("item.crystal_xen_glitch.desc"));
 		}
 
 		@Override
