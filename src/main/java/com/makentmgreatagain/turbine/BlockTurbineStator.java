@@ -124,8 +124,15 @@ public class BlockTurbineStator extends BlockContainer implements ILookOverlay, 
 			core.setSteamType(selected, player);
 			return true;
 		}
+		if(player != null && player.isSneaking()) {
+			if(held != null) return false;
+			if(!world.isRemote && core.formed) {
+				core.disassembleWithFeedback(player);
+			}
+			return core.formed;
+		}
 		if(!world.isRemote) {
-			core.requestRescan();
+			core.tryAssemble(player);
 		}
 		return true;
 	}

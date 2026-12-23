@@ -752,18 +752,19 @@ public final class EuropaStormManager {
 		}
 	}
 
-	/** 判定机器顶面是否被任意挡雨顶棚（含玻璃/台阶/实心方块）完全遮蔽。 */
+	/** 判定机器顶面是否被任意挡雨顶棚（含玻璃/台阶/实心方块）完全遮蔽（不跨未加载区块强制拉取）。 */
 	private static boolean isMachineShieldedFromRain(World world, int minX, int maxX, int maxY, int minZ, int maxZ) {
+		int probeY = Math.max(0, Math.min(255, maxY));
 		int midX = (minX + maxX) >> 1;
 		int midZ = (minZ + maxZ) >> 1;
-		if(world.getPrecipitationHeight(midX, midZ) <= maxY + 1) {
+		if(world.blockExists(midX, probeY, midZ) && world.getPrecipitationHeight(midX, midZ) <= maxY + 1) {
 			return false;
 		}
 		if(maxX > minX || maxZ > minZ) {
-			if(world.getPrecipitationHeight(minX, minZ) <= maxY + 1) return false;
-			if(world.getPrecipitationHeight(maxX, minZ) <= maxY + 1) return false;
-			if(world.getPrecipitationHeight(minX, maxZ) <= maxY + 1) return false;
-			if(world.getPrecipitationHeight(maxX, maxZ) <= maxY + 1) return false;
+			if(world.blockExists(minX, probeY, minZ) && world.getPrecipitationHeight(minX, minZ) <= maxY + 1) return false;
+			if(world.blockExists(maxX, probeY, minZ) && world.getPrecipitationHeight(maxX, minZ) <= maxY + 1) return false;
+			if(world.blockExists(minX, probeY, maxZ) && world.getPrecipitationHeight(minX, maxZ) <= maxY + 1) return false;
+			if(world.blockExists(maxX, probeY, maxZ) && world.getPrecipitationHeight(maxX, maxZ) <= maxY + 1) return false;
 		}
 		return true;
 	}

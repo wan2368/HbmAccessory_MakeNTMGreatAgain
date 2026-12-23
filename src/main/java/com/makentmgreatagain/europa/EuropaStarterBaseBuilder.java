@@ -1330,13 +1330,17 @@ public final class EuropaStarterBaseBuilder {
 			ForgeDirection bDir = ForgeDirection.NORTH; // 占据 X=2..3, Y=67..68, Z=4..5，接口朝北正对大厅
 			fill(w, bx, by, bz, bx + 1, by + 1, bz + 1, Blocks.air, 0);
 
+			boolean prevSafe = BlockDummyable.safeRem;
 			BlockDummyable.safeRem = true;
-			w.setBlock(bx, by, bz, socketBlock, bDir.ordinal() + BlockDummyable.offset, 3);
-			MultiblockHandlerXR.fillSpace(w, bx, by, bz, socketBlock.getDimensions(), socketBlock, bDir);
-			socketBlock.makeExtra(w, bx + 1, by, bz);
-			socketBlock.makeExtra(w, bx,     by, bz + 1);
-			socketBlock.makeExtra(w, bx + 1, by, bz + 1);
-			BlockDummyable.safeRem = false;
+			try {
+				w.setBlock(bx, by, bz, socketBlock, bDir.ordinal() + BlockDummyable.offset, 3);
+				MultiblockHandlerXR.fillSpace(w, bx, by, bz, socketBlock.getDimensions(), socketBlock, bDir);
+				socketBlock.makeExtra(w, bx + 1, by, bz);
+				socketBlock.makeExtra(w, bx,     by, bz + 1);
+				socketBlock.makeExtra(w, bx + 1, by, bz + 1);
+			} finally {
+				BlockDummyable.safeRem = prevSafe;
+			}
 
 			TileEntity bte = w.getTileEntity(bx, by, bz);
 			if(bte instanceof TileEntityBatterySocket && ModItems.battery_pack instanceof ItemBatteryPack) {
@@ -1366,14 +1370,18 @@ public final class EuropaStarterBaseBuilder {
 			int[] rot = MultiblockHandlerXR.rotate(liqBlock.getDimensions(), lDir);
 			fill(w, lx - rot[4], ly - rot[1], lz - rot[2], lx + rot[5], ly + rot[0], lz + rot[3], Blocks.air, 0);
 
+			boolean prevSafe = BlockDummyable.safeRem;
 			BlockDummyable.safeRem = true;
-			w.setBlock(lx, ly, lz, liqBlock, lDir.ordinal() + BlockDummyable.offset, 3);
-			MultiblockHandlerXR.fillSpace(w, lx, ly, lz, liqBlock.getDimensions(), liqBlock, lDir);
-			int[][] lPorts = liqBlock.getAllPorts(lDir);
-			for(int[] p : lPorts) {
-				liqBlock.makeExtra(w, lx + p[0], ly + p[1], lz + p[2]);
+			try {
+				w.setBlock(lx, ly, lz, liqBlock, lDir.ordinal() + BlockDummyable.offset, 3);
+				MultiblockHandlerXR.fillSpace(w, lx, ly, lz, liqBlock.getDimensions(), liqBlock, lDir);
+				int[][] lPorts = liqBlock.getAllPorts(lDir);
+				for(int[] p : lPorts) {
+					liqBlock.makeExtra(w, lx + p[0], ly + p[1], lz + p[2]);
+				}
+			} finally {
+				BlockDummyable.safeRem = prevSafe;
 			}
-			BlockDummyable.safeRem = false;
 		}
 	}
 
@@ -1382,14 +1390,18 @@ public final class EuropaStarterBaseBuilder {
 		int[] rot = MultiblockHandlerXR.rotate(tankBlock.getDimensions(), dir);
 		fill(w, tx - rot[4], ty - rot[1], tz - rot[2], tx + rot[5], ty + rot[0], tz + rot[3], Blocks.air, 0);
 
+		boolean prevSafe = BlockDummyable.safeRem;
 		BlockDummyable.safeRem = true;
-		w.setBlock(tx, ty, tz, tankBlock, dir.ordinal() + BlockDummyable.offset, 3);
-		MultiblockHandlerXR.fillSpace(w, tx, ty, tz, tankBlock.getDimensions(), tankBlock, dir);
-		int[][] ports = tankBlock.getAllPorts(dir);
-		for(int[] p : ports) {
-			tankBlock.makeExtra(w, tx + p[0], ty + p[1], tz + p[2]);
+		try {
+			w.setBlock(tx, ty, tz, tankBlock, dir.ordinal() + BlockDummyable.offset, 3);
+			MultiblockHandlerXR.fillSpace(w, tx, ty, tz, tankBlock.getDimensions(), tankBlock, dir);
+			int[][] ports = tankBlock.getAllPorts(dir);
+			for(int[] p : ports) {
+				tankBlock.makeExtra(w, tx + p[0], ty + p[1], tz + p[2]);
+			}
+		} finally {
+			BlockDummyable.safeRem = prevSafe;
 		}
-		BlockDummyable.safeRem = false;
 
 		TileEntity te = w.getTileEntity(tx, ty, tz);
 		if(te instanceof TileEntityMachineFluidTank) {
@@ -1430,10 +1442,14 @@ public final class EuropaStarterBaseBuilder {
 				}
 			}
 		}
+		boolean prevSafe = BlockDummyable.safeRem;
 		BlockDummyable.safeRem = true;
-		w.setBlock(cx, cy, cz, dummy, dir.ordinal() + BlockDummyable.offset, 3);
-		MultiblockHandlerXR.fillSpace(w, cx, cy, cz, dummy.getDimensions(), dummy, dir);
-		BlockDummyable.safeRem = false;
+		try {
+			w.setBlock(cx, cy, cz, dummy, dir.ordinal() + BlockDummyable.offset, 3);
+			MultiblockHandlerXR.fillSpace(w, cx, cy, cz, dummy.getDimensions(), dummy, dir);
+		} finally {
+			BlockDummyable.safeRem = prevSafe;
+		}
 	}
 
 	private static String loc(String key) {

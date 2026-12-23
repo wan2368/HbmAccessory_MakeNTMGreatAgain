@@ -1,5 +1,8 @@
 package com.makentmgreatagain.core;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import net.minecraft.launchwrapper.IClassTransformer;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
@@ -54,25 +57,42 @@ import org.objectweb.asm.tree.VarInsnNode;
 public class PrismThrexResistanceTransformer implements IClassTransformer {
 
 	private static final String TARGET = "com.hbm.handler.radiation.ChunkRadiationHandlerPRISM$SubChunk";
+	private static final String TARGET_HANDLER = "com.hbm.handler.radiation.ChunkRadiationHandlerPRISM";
+	private static final String TARGET_HANDLER_INTERNAL = "com/hbm/handler/radiation/ChunkRadiationHandlerPRISM";
+	private static final String TARGET_SUBCHUNK_INTERNAL = "com/hbm/handler/radiation/ChunkRadiationHandlerPRISM$SubChunk";
 	private static final String HOOK = "com/makentmgreatagain/hook/ThrexRadResistance";
 	private static final String GET_RESIST = "getExplosionResistance";
 	private static final String REBUILD = "rebuild";
+	private static final String REBUILD_DESC = "(Lnet/minecraft/world/World;III)L" + TARGET_SUBCHUNK_INTERNAL + ";";
 	private static final String GET_RESISTANCE = "getResistanceFromArray";
 
 	@Override
 	public byte[] transform(String name, String transformedName, byte[] basicClass) {
 
 		if(basicClass == null || transformedName == null) return basicClass;
-		if(!transformedName.equals(TARGET)) return basicClass;
 
-		try {
-			return patch(basicClass, transformedName);
-		} catch(Throwable t) {
-			// HBM 换版本、字节码形态对不上时放弃补丁而不是崩启动
-			System.out.println("[MakeNTMGreatAgain] PRISM 阻力补丁跳过（与本版本字节码不匹配）: " + transformedName);
-			t.printStackTrace();
-			return basicClass;
+		if(transformedName.equals(TARGET)) {
+			try {
+				return patch(basicClass, transformedName);
+			} catch(Throwable t) {
+				// HBM 换版本、字节码形态对不上时放弃补丁而不是崩启动
+				System.out.println("[MakeNTMGreatAgain] PRISM 阻力补丁跳过（与本版本字节码不匹配）: " + transformedName);
+				t.printStackTrace();
+				return basicClass;
+			}
 		}
+
+		if(transformedName.equals(TARGET_HANDLER)) {
+			try {
+				return patchPrismHandler(basicClass, transformedName);
+			} catch(Throwable t) {
+				System.out.println("[MakeNTMGreatAgain] PRISM 校验和持久化/限流补丁跳过: " + transformedName);
+				t.printStackTrace();
+				return basicClass;
+			}
+		}
+
+		return basicClass;
 	}
 
 	private byte[] patch(byte[] bytes, String cls) {
@@ -159,6 +179,81 @@ public class PrismThrexResistanceTransformer implements IClassTransformer {
 		}
 
 		System.out.println("[MakeNTMGreatAgain] " + cls + " 已加装 Threx 辐射阻力加权（" + count + " 处）及方向边界补偿");
+
+		ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+		node.accept(writer);
+		return writer.toByteArray();
+	}
+
+	/**
+	 * 修复 HBM PRISM 辐射系统的三项服务端卡死根因（不修改 HBM 本体源码）：
+	 * <ol>
+	 *   <li>{@code receiveChunkSave}：落盘保存每个子区块的 {@code checksum}（及未重建脏标记）；</li>
+	 *   <li>{@code receiveChunkLoad}：加载时还原 {@code checksum}，老存档缺省时仅做纯字节求和，杜绝重载后整批假失配；</li>
+	 *   <li>{@code updateSystem}：将 {@code checksum != sub.checksum} 分支绕过 {@code rebuildAllowance} 的同步重建改为标记 {@code needsRebuild = true}，统一受每 tick 25 子区块预算限流。</li>
+	 * </ol>
+	 * 全程无跳转、无新局部变量、栈净变化为 0，仅需 {@code COMPUTE_MAXS}，100% 栈帧安全。
+	 */
+	private byte[] patchPrismHandler(byte[] bytes, String cls) {
+		ClassReader reader = new ClassReader(bytes);
+		ClassNode node = new ClassNode();
+		reader.accept(node, 0);
+
+		boolean patchedSave = false;
+		boolean patchedLoad = false;
+		boolean patchedUpdate = false;
+
+		for(MethodNode m : node.methods) {
+			if("receiveChunkSave".equals(m.name) && "(Lnet/minecraftforge/event/world/ChunkDataEvent$Save;)V".equals(m.desc)) {
+				for(AbstractInsnNode ins = m.instructions.getFirst(); ins != null; ins = ins.getNext()) {
+					if(ins.getOpcode() != Opcodes.RETURN) continue;
+					InsnList call = new InsnList();
+					call.add(new VarInsnNode(Opcodes.ALOAD, 0));
+					call.add(new VarInsnNode(Opcodes.ALOAD, 1));
+					call.add(new MethodInsnNode(Opcodes.INVOKESTATIC, HOOK, "onPrismChunkSave",
+							"(L" + TARGET_HANDLER_INTERNAL + ";Lnet/minecraftforge/event/world/ChunkDataEvent$Save;)V", false));
+					m.instructions.insertBefore(ins, call);
+					patchedSave = true;
+				}
+			} else if("receiveChunkLoad".equals(m.name) && "(Lnet/minecraftforge/event/world/ChunkDataEvent$Load;)V".equals(m.desc)) {
+				for(AbstractInsnNode ins = m.instructions.getFirst(); ins != null; ins = ins.getNext()) {
+					if(ins.getOpcode() != Opcodes.RETURN) continue;
+					InsnList call = new InsnList();
+					call.add(new VarInsnNode(Opcodes.ALOAD, 0));
+					call.add(new VarInsnNode(Opcodes.ALOAD, 1));
+					call.add(new MethodInsnNode(Opcodes.INVOKESTATIC, HOOK, "onPrismChunkLoad",
+							"(L" + TARGET_HANDLER_INTERNAL + ";Lnet/minecraftforge/event/world/ChunkDataEvent$Load;)V", false));
+					m.instructions.insertBefore(ins, call);
+					patchedLoad = true;
+				}
+			} else if("updateSystem".equals(m.name) && "()V".equals(m.desc)) {
+				List<MethodInsnNode> rebuildCalls = new ArrayList<MethodInsnNode>();
+				for(AbstractInsnNode ins = m.instructions.getFirst(); ins != null; ins = ins.getNext()) {
+					if(ins.getOpcode() == Opcodes.INVOKEVIRTUAL && ins instanceof MethodInsnNode) {
+						MethodInsnNode mi = (MethodInsnNode) ins;
+						if(TARGET_SUBCHUNK_INTERNAL.equals(mi.owner) && REBUILD.equals(mi.name) && REBUILD_DESC.equals(mi.desc)) {
+							rebuildCalls.add(mi);
+						}
+					}
+				}
+				// 第 1 处受 rebuildAllowance 限流；第 2 处位于 checksum != sub.checksum，绕过限流直接同步重建
+				if(rebuildCalls.size() == 2) {
+					MethodInsnNode unbudgeted = rebuildCalls.get(1);
+					m.instructions.set(unbudgeted, new MethodInsnNode(Opcodes.INVOKESTATIC, HOOK,
+							"markForThrottledRebuild",
+							"(L" + TARGET_SUBCHUNK_INTERNAL + ";Lnet/minecraft/world/World;III)L" + TARGET_SUBCHUNK_INTERNAL + ";",
+							false));
+					patchedUpdate = true;
+				}
+			}
+		}
+
+		if(!patchedSave && !patchedLoad && !patchedUpdate) {
+			return bytes;
+		}
+
+		System.out.println("[MakeNTMGreatAgain] " + cls + " 已加装 PRISM 校验和持久化与限流补丁 (save="
+				+ patchedSave + ", load=" + patchedLoad + ", throttle=" + patchedUpdate + ")");
 
 		ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
 		node.accept(writer);

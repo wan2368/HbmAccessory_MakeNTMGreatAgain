@@ -98,6 +98,15 @@ public final class EuropaCleanRoomManager {
 			return count <= 0;
 		}
 
+		/** 返回体素包围盒到给定原点的最大切比雪夫距离（用于航天版 AtmosphereBlob 半径收敛）。 */
+		public int getMaxDistanceFrom(int ox, int oy, int oz) {
+			if(isEmpty()) return 0;
+			int maxDx = Math.max(Math.abs(minX - ox), Math.abs((minX + sizeX - 1) - ox));
+			int maxDy = Math.max(Math.abs(minY - oy), Math.abs((minY + sizeY - 1) - oy));
+			int maxDz = Math.max(Math.abs(minZ - oz), Math.abs((minZ + sizeZ - 1) - oz));
+			return Math.max(maxDx, Math.max(maxDy, maxDz));
+		}
+
 		public boolean contains(int x, int y, int z) {
 			int dx = x - minX;
 			if(dx < 0 || dx >= sizeX) return false;
@@ -173,6 +182,8 @@ public final class EuropaCleanRoomManager {
 		boolean sealed;
 		boolean needsInitialScan;
 		int tickParity;
+		int unloadedSkipCycles;
+		int unloadedBackoff;
 
 		ResidualZone(long key, int seedX, int seedY, int seedZ, CleanCellVolume cells, EuropaRoomAtmosphere atmosphere, boolean needsInitialScan) {
 			this.key = key;
@@ -184,6 +195,8 @@ public final class EuropaCleanRoomManager {
 			this.sealed = true;
 			this.needsInitialScan = needsInitialScan;
 			this.tickParity = 0;
+			this.unloadedSkipCycles = 0;
+			this.unloadedBackoff = 4;
 		}
 	}
 
@@ -435,7 +448,8 @@ public final class EuropaCleanRoomManager {
 			dimMap.put(key, new ResidualZone(key, seedX, seedY, seedZ, cells, copy, false));
 		}
 		if(copy.isCompliantCleanRoom()) {
-			EuropaSpaceCompat.registerResidualAtmosphere(world, key, seedX, seedY, seedZ);
+			int blobRadius = Math.max(4, Math.min(24, cells.getMaxDistanceFrom(seedX, seedY, seedZ) + 2));
+			EuropaSpaceCompat.registerResidualAtmosphere(world, key, seedX, seedY, seedZ, blobRadius);
 		}
 		saveResidualZones(world);
 	}
@@ -458,6 +472,8 @@ public final class EuropaCleanRoomManager {
 		if(oldCells == null || oldCells.isEmpty() || newCells == null || sourceAtmosphere == null) return;
 		if(sourceAtmosphere.getEffectiveHaze() >= 0.95F && !sourceAtmosphere.hasSignificantNonRawGases()) return;
 		if(newCells.size() >= oldCells.size()) return;
+		// 仅减少 1~4 格（例如放置机器/家具或门扇占位）不可能是独立分舱，跳过整盒遍历
+		if((oldCells.size() - newCells.size()) <= 4) return;
 
 		float sourceHaze = sourceAtmosphere.getEffectiveHaze();
 		List<CleanCellVolume> handled = null;
@@ -618,16 +634,32 @@ public final class EuropaCleanRoomManager {
 			ResidualZone rz = snapshot.get(i);
 			if(!world.blockExists(rz.seedX, rz.seedY, rz.seedZ)) continue;
 
-			boolean firstScan = rz.needsInitialScan;
-			rz.needsInitialScan = false;
 			rz.tickParity++;
 			boolean settleSecond = (rz.tickParity % 2 == 0);
+			if(rz.unloadedSkipCycles > 0) {
+				rz.unloadedSkipCycles--;
+				continue;
+			}
+
+			boolean firstScan = rz.needsInitialScan;
+			// 已验证密闭的大型残留舱室降频至每 40 tick 复检一次拓扑，中间周期仅结算被动气池衰减
+			if(!firstScan && rz.sealed && rz.cells != null && rz.cells.size() > 4096 && (rz.tickParity % 4) != 0) {
+				if(settleSecond && rz.atmosphere != null) {
+					rz.atmosphere.tickPassiveSecond();
+				}
+				continue;
+			}
+			rz.needsInitialScan = false;
 
 			CleanCellVolume prevCells = rz.cells;
 			SealResult res = evaluateSealedVolumeFromPoint(world, rz.seedX, rz.seedY, rz.seedZ);
 			if(res.isUnloaded()) {
+				rz.unloadedSkipCycles = rz.unloadedBackoff;
+				rz.unloadedBackoff = Math.min(20, rz.unloadedBackoff * 2);
 				continue;
 			}
+			rz.unloadedBackoff = 4;
+			rz.unloadedSkipCycles = 0;
 			rz.sealed = res.sealed;
 			if(res.sealed) {
 				rz.cells = res.cells;
@@ -644,7 +676,8 @@ public final class EuropaCleanRoomManager {
 					rz.atmosphere.tickPassiveSecond();
 				}
 				if(rz.atmosphere.isCompliantCleanRoom()) {
-					EuropaSpaceCompat.registerResidualAtmosphere(world, rz.key, rz.seedX, rz.seedY, rz.seedZ);
+					int blobRadius = Math.max(4, Math.min(24, res.cells.getMaxDistanceFrom(rz.seedX, rz.seedY, rz.seedZ) + 2));
+					EuropaSpaceCompat.registerResidualAtmosphere(world, rz.key, rz.seedX, rz.seedY, rz.seedZ, blobRadius);
 				} else {
 					EuropaSpaceCompat.unregisterResidualAtmosphere(world, rz.key);
 				}
@@ -786,6 +819,77 @@ public final class EuropaCleanRoomManager {
 		return best;
 	}
 
+	/** 单次加锁查询竖列 y..y+maxDy 所属的洁净室气池，供多方块/高大机器环境检测复用，避免重复加锁遍历。 */
+	public static EuropaRoomAtmosphere getRoomAtmosphereAtColumn(World world, int x, int y, int z, int maxDy) {
+		if(world == null || world.provider == null) return null;
+		int dim = world.provider.dimensionId;
+		int clampedDy = Math.max(0, maxDy);
+		EuropaRoomAtmosphere best = null;
+		synchronized(CLEAN_ZONES) {
+			Map<Long, CleanZone> dimMap = CLEAN_ZONES.get(dim);
+			if(dimMap != null && !dimMap.isEmpty()) {
+				for(CleanZone zone : dimMap.values()) {
+					if(zone.atmosphere == null) continue;
+					boolean hit = false;
+					for(int dy = 0; dy <= clampedDy + 1; dy++) {
+						if(zone.cells.contains(x, y + dy, z)) {
+							hit = true;
+							break;
+						}
+					}
+					if(hit) {
+						if(best == null
+								|| (zone.atmosphere.getStatus() == EuropaRoomAtmosphere.STATUS_SEALED
+										&& best.getStatus() != EuropaRoomAtmosphere.STATUS_SEALED)
+								|| zone.atmosphere.getEffectiveHaze() < best.getEffectiveHaze()) {
+							best = zone.atmosphere;
+						}
+					}
+				}
+			}
+			Map<Long, ResidualZone> resMap = RESIDUAL_ZONES.get(dim);
+			if(resMap != null && !resMap.isEmpty()) {
+				for(ResidualZone rz : resMap.values()) {
+					if(rz.atmosphere == null) continue;
+					boolean hit = false;
+					for(int dy = 0; dy <= clampedDy + 1; dy++) {
+						if(rz.cells.contains(x, y + dy, z)) {
+							hit = true;
+							break;
+						}
+					}
+					if(hit) {
+						if(best == null
+								|| (rz.atmosphere.getStatus() == EuropaRoomAtmosphere.STATUS_SEALED
+										&& best.getStatus() != EuropaRoomAtmosphere.STATUS_SEALED)
+								|| rz.atmosphere.getEffectiveHaze() < best.getEffectiveHaze()) {
+							best = rz.atmosphere;
+						}
+					}
+				}
+			}
+		}
+		if(best != null) return best;
+		if(y >= 0 && y <= 254 && world.blockExists(x, y, z)) {
+			Block b0 = world.getBlock(x, y, z);
+			Block b1 = world.getBlock(x, y + 1, z);
+			if(b0 instanceof BlockAirCurtainField || b1 instanceof BlockAirCurtainField) {
+				for(int d = 0; d < 6; d++) {
+					EuropaRoomAtmosphere adj = findRoomAtmosphereDirect(dim,
+							x + DIRS[d][0], y + DIRS[d][1], z + DIRS[d][2]);
+					if(adj == null) continue;
+					if(best == null
+							|| (adj.getStatus() == EuropaRoomAtmosphere.STATUS_SEALED
+									&& best.getStatus() != EuropaRoomAtmosphere.STATUS_SEALED)
+							|| adj.getEffectiveHaze() < best.getEffectiveHaze()) {
+						best = adj;
+					}
+				}
+			}
+		}
+		return best;
+	}
+
 	/**
 	 * O(1) 查询给定坐标当前的大气雾霾浓度：
 	 * <ul>
@@ -827,6 +931,9 @@ public final class EuropaCleanRoomManager {
 			BlockDoorGeneric doorBlock = (BlockDoorGeneric) b;
 			int[] core = doorBlock.findCore(world, x, y, z);
 			if(core != null) {
+				if(!isChunkLoaded(world, core[0], core[2])) {
+					return true;
+				}
 				TileEntity te = world.getTileEntity(core[0], core[1], core[2]);
 				if(te instanceof TileEntityDoorGeneric) {
 					byte st = ((TileEntityDoorGeneric) te).state;
@@ -1013,6 +1120,9 @@ public final class EuropaCleanRoomManager {
 			BlockDoorGeneric doorBlock = (BlockDoorGeneric) b;
 			int[] core = doorBlock.findCore(world, x, y, z);
 			if(core != null) {
+				if(!isChunkLoaded(world, core[0], core[2])) {
+					return true;
+				}
 				TileEntity te = world.getTileEntity(core[0], core[1], core[2]);
 				if(te instanceof TileEntityDoorGeneric) {
 					byte st = ((TileEntityDoorGeneric) te).state;

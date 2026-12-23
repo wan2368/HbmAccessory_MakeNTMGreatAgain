@@ -694,15 +694,15 @@ public final class AddonStructures {
         if(needBiome) {
             int centerWx = cx * 16 + 8;
             int centerWz = cz * 16 + 8;
-            BiomeGenBase biome = world.getBiomeGenForCoords(centerWx, centerWz);
+            BiomeGenBase biome = world.getWorldChunkManager().getBiomeGenAt(centerWx, centerWz);
             if(biome == null) return false;
             if(!ModConfig.structureAlienHiveAllowOcean) {
                 if(isWaterBiome(biome)) return false;
                 // 大型异虫巢约 31×31 格，抽查周围 12 格四角，避免贴着海岸线半截悬在水面上
-                if(isWaterBiome(world.getBiomeGenForCoords(centerWx - 12, centerWz - 12))) return false;
-                if(isWaterBiome(world.getBiomeGenForCoords(centerWx + 12, centerWz - 12))) return false;
-                if(isWaterBiome(world.getBiomeGenForCoords(centerWx - 12, centerWz + 12))) return false;
-                if(isWaterBiome(world.getBiomeGenForCoords(centerWx + 12, centerWz + 12))) return false;
+                if(isWaterBiome(world.getWorldChunkManager().getBiomeGenAt(centerWx - 12, centerWz - 12))) return false;
+                if(isWaterBiome(world.getWorldChunkManager().getBiomeGenAt(centerWx + 12, centerWz - 12))) return false;
+                if(isWaterBiome(world.getWorldChunkManager().getBiomeGenAt(centerWx - 12, centerWz + 12))) return false;
+                if(isWaterBiome(world.getWorldChunkManager().getBiomeGenAt(centerWx + 12, centerWz + 12))) return false;
             }
             if(biome.heightVariation > ModConfig.structureAlienHiveMaxHeightVariation) return false;
         }
@@ -839,7 +839,7 @@ public final class AddonStructures {
         // 命中落点 ≠ 一定生成：再掷一次骰子。SPAWN_CHANCE_PERCENT = 100 时这里直接放行。
         if(!rollSpawnChance(h)) return false;
 
-        return isValidBiome(pos.world.getBiomeGenForCoords(cx * 16 + 8, cz * 16 + 8));
+        return isValidBiome(pos.world.getWorldChunkManager().getBiomeGenAt(cx * 16 + 8, cz * 16 + 8));
     }
 
     /**
@@ -2463,6 +2463,12 @@ public final class AddonStructures {
     }
 
     private static boolean isDrySurface(World world, int x, int z) {
+        if(world == null) return false;
+        // 规划阶段禁止通过 getTopSolidOrLiquidBlock 触发 ±8 区块连环同步生成，未加载区块改用零开销群系判定
+        if(!world.getChunkProvider().chunkExists(x >> 4, z >> 4)) {
+            BiomeGenBase biome = world.getWorldChunkManager().getBiomeGenAt(x, z);
+            return biome != null && !isWaterBiome(biome);
+        }
         int y = world.getTopSolidOrLiquidBlock(x, z);
         if(y <= 1) return false;
         Block b = world.getBlock(x, y - 1, z);
@@ -2666,7 +2672,7 @@ public final class AddonStructures {
             }
             int cx = (coord.coords.chunkXPos << 4) + 8;
             int cz = (coord.coords.chunkZPos << 4) + 8;
-            return isMesaBiome(coord.world.getBiomeGenForCoords(cx, cz)) && isDrySurface(coord.world, cx, cz);
+            return isMesaBiome(coord.world.getWorldChunkManager().getBiomeGenAt(cx, cz)) && isDrySurface(coord.world, cx, cz);
         };
         spawn.start = data -> new PyramidNuclearStart(data.getW(), data.getX(), spawn, data.getY(), data.getZ());
         NBTStructure.registerStructure(0, spawn);

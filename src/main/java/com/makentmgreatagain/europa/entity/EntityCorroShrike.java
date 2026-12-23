@@ -215,11 +215,17 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 			int bx = MathHelper.floor_double(e.posX);
 			int by = MathHelper.floor_double(e.posY + 1.5D);
 			int bz = MathHelper.floor_double(e.posZ);
-			if(e.worldObj != null && e.worldObj.getBlock(bx, by, bz).getMaterial().isLiquid()) {
+			if(e.worldObj != null && e.worldObj.blockExists(bx, by, bz)
+					&& e.worldObj.getBlock(bx, by, bz).getMaterial().isLiquid()) {
 				return false;
 			}
 		}
-		if(e instanceof EntityAcidPetrel) return true;
+		if(e instanceof EntityAcidPetrel) {
+			// 主人离线的无敌宠物酸海鸥不可作为猎物，避免鸦群在强加载出生点永动俯冲围攻
+			EntityAcidPetrel gull = (EntityAcidPetrel) e;
+			if(gull.isTamed() && gull.getOwnerPlayer() == null) return false;
+			return true;
+		}
 		return (e instanceof IAnimals) || (e instanceof INpc);
 	}
 
@@ -272,10 +278,16 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 				this.targetEntity = nearestPlayer;
 				targetInvalid = false;
 			} else if(targetInvalid) {
-				EntityLivingBase friendly = findClosestFriendlyPrey(64.0D);
-				if(friendly != null) {
-					this.targetEntity = friendly;
-					this.distantApproach = false;
+				if((phaseSlot % 20) == 0 && this.worldObj.playerEntities != null && !this.worldObj.playerEntities.isEmpty()) {
+					EntityLivingBase friendly = findClosestFriendlyPrey(64.0D);
+					if(friendly != null) {
+						this.targetEntity = friendly;
+						this.distantApproach = false;
+					} else {
+						this.targetEntity = null;
+						this.distantApproach = false;
+						this.swarmDiveTicks = 0;
+					}
 				} else {
 					this.targetEntity = null;
 					this.distantApproach = false;
@@ -414,6 +426,7 @@ public class EntityCorroShrike extends EntityEuropaFlier {
 		int nx = MathHelper.floor_double(this.posX + (dx / len) * 0.9D);
 		int ny = MathHelper.floor_double(this.posY + 0.36D + (dy / len) * 0.9D);
 		int nz = MathHelper.floor_double(this.posZ + (dz / len) * 0.9D);
+		if(ny < 1 || ny > 254 || !this.worldObj.blockExists(nx, ny, nz)) return;
 		if(this.worldObj.isAirBlock(nx, ny, nz)) {
 			this.motionX += ((nx + 0.5D) - this.posX) * 0.24D;
 			this.motionY += ((ny + 0.15D) - this.posY) * 0.24D;

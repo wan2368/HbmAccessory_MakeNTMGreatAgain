@@ -63,7 +63,17 @@ public class EntityFluoriteGolem extends EntityMob implements IVomitResistant {
 
 		this.tasks.addTask(1, new EntityAIAttackOnCollide(this, EntityPlayer.class, 1.0D, false));
 		this.tasks.addTask(2, new EntityAIAttackOnCollide(this, EntityLivingBase.class, 1.0D, false));
-		this.tasks.addTask(3, new EntityAIWander(this, 0.60D));
+		this.tasks.addTask(3, new EntityAIWander(this, 0.60D) {
+			@Override
+			public boolean shouldExecute() {
+				if(getGolemState() != STATE_AWAKE) return false;
+				if(worldObj == null || worldObj.playerEntities == null || worldObj.playerEntities.isEmpty()) return false;
+				int bx = MathHelper.floor_double(posX);
+				int bz = MathHelper.floor_double(posZ);
+				if(!worldObj.checkChunksExist(bx - 28, 0, bz - 28, bx + 28, 255, bz + 28)) return false;
+				return super.shouldExecute();
+			}
+		});
 		this.tasks.addTask(4, new EntityAIWatchClosest(this, EntityPlayer.class, 12.0F));
 		this.tasks.addTask(5, new EntityAILookIdle(this));
 
@@ -77,12 +87,23 @@ public class EntityFluoriteGolem extends EntityMob implements IVomitResistant {
 	}
 
 	@Override
+	protected void updateAITasks() {
+		// 休眠伪装态与苏醒动画期完全跳过 AI 寻路，防止 EntityAIWander 按 followRange 强载外圈区块
+		if(getGolemState() != STATE_AWAKE) {
+			++this.entityAge;
+			this.despawnEntity();
+			return;
+		}
+		super.updateAITasks();
+	}
+
+	@Override
 	protected void applyEntityAttributes() {
 		super.applyEntityAttributes();
 		this.getEntityAttribute(SharedMonsterAttributes.maxHealth).setBaseValue(110.0D);
 		this.getEntityAttribute(SharedMonsterAttributes.movementSpeed).setBaseValue(0.24D);
 		this.getEntityAttribute(SharedMonsterAttributes.attackDamage).setBaseValue(10.0D);
-		this.getEntityAttribute(SharedMonsterAttributes.followRange).setBaseValue(28.0D);
+		this.getEntityAttribute(SharedMonsterAttributes.followRange).setBaseValue(20.0D);
 		this.getEntityAttribute(SharedMonsterAttributes.knockbackResistance).setBaseValue(0.85D);
 	}
 

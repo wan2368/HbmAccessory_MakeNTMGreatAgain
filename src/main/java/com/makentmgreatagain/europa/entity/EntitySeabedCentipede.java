@@ -200,7 +200,7 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 		this.getEntityAttribute(SharedMonsterAttributes.maxHealth).setBaseValue(30.0D);
 		this.getEntityAttribute(SharedMonsterAttributes.movementSpeed).setBaseValue(BASE_MOVE_SPEED);
 		this.getEntityAttribute(SharedMonsterAttributes.knockbackResistance).setBaseValue(0.85D);
-		this.getEntityAttribute(SharedMonsterAttributes.followRange).setBaseValue(48.0D);
+		this.getEntityAttribute(SharedMonsterAttributes.followRange).setBaseValue(20.0D);
 	}
 
 	/** 基础生命 30 点；3 个体节以上每增加 1 个体节额外 +20 生命（4 节 = 50，5 节 = 70，…，9 节 = 150）。 */
@@ -825,6 +825,10 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 				int bx = MathHelper.floor_double(rx);
 				int bz = MathHelper.floor_double(rz);
 				int bodyY = MathHelper.floor_double(ringCenterY + 0.25D);
+				if(!this.worldObj.blockExists(bx, bodyY, bz)) {
+					ringAngle += 0.52D;
+					continue;
+				}
 				Block b1 = this.worldObj.getBlock(bx, bodyY, bz);
 				Block b2 = this.worldObj.getBlock(bx, bodyY + 1, bz);
 				if(!b1.getMaterial().isSolid() && !b2.getMaterial().isSolid()) {
@@ -1264,6 +1268,24 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 		this.turnCooldown = 14;
 	}
 
+	/** 校验原生 A* 寻路 ChunkCache 覆盖范围是否全部已加载，防止强加载区边缘生物把外圈未加载区块反复拉起。 */
+	private boolean arePathChunksLoaded(double tx, double tz) {
+		if(this.worldObj == null) return false;
+		if(this.worldObj.playerEntities == null || this.worldObj.playerEntities.isEmpty()) return false;
+		int range = Math.max(16, MathHelper.ceiling_double_int(this.getNavigator().getPathSearchRange())) + 8;
+		int minX = MathHelper.floor_double(this.posX) - range;
+		int maxX = MathHelper.floor_double(this.posX) + range;
+		int minZ = MathHelper.floor_double(this.posZ) - range;
+		int maxZ = MathHelper.floor_double(this.posZ) + range;
+		int tbx = MathHelper.floor_double(tx);
+		int tbz = MathHelper.floor_double(tz);
+		if(tbx < minX) minX = tbx;
+		if(tbx > maxX) maxX = tbx;
+		if(tbz < minZ) minZ = tbz;
+		if(tbz > maxZ) maxZ = tbz;
+		return this.worldObj.checkChunksExist(minX, 0, minZ, maxX, 255, maxZ);
+	}
+
 	/**
 	 * 使用原生 A* 寻路获取绕开墙体与建筑的下一个可行走拐点；
 	 * 仅在路径有效且终结点确实比当前更靠近目标（或可顺畅推进）时返回 {@code true}。
@@ -1271,6 +1293,10 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 	private boolean steerAlongNavPath(double tx, double ty, double tz) {
 		if(this.navRepathCooldown <= 0 || this.activeNavPath == null || this.activeNavPath.isFinished()) {
 			this.navRepathCooldown = 24;
+			if(!arePathChunksLoaded(tx, tz)) {
+				this.activeNavPath = null;
+				return false;
+			}
 			this.activeNavPath = this.getNavigator().getPathToXYZ(tx, ty, tz);
 		}
 		if(this.activeNavPath == null || this.activeNavPath.isFinished()) {
@@ -1405,7 +1431,8 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 			}
 			return;
 		}
-		if(steerAlongNavPath(this.patrolPointX, this.patrolPointY, this.patrolPointZ)) {
+		// 仅在甲板/基地突袭时启用原生 A* 绕障；野生海底巡游直接走轻量走廊评分，杜绝海底大范围寻路强载区块
+		if(deckPatrol && steerAlongNavPath(this.patrolPointX, this.patrolPointY, this.patrolPointZ)) {
 			return;
 		}
 		double d = Math.sqrt(dSq);
@@ -1431,6 +1458,9 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 		int wx = MathHelper.floor_double(this.posX + dx * 0.90D);
 		int wz = MathHelper.floor_double(this.posZ + dz * 0.90D);
 		int baseY = MathHelper.floor_double(this.posY + 0.05D);
+		if(!this.worldObj.blockExists(cx, baseY, cz) || !this.worldObj.blockExists(wx, baseY, wz)) {
+			return false;
+		}
 		for(int h = 1; h <= maxHeight; h++) {
 			int y = baseY + h;
 			if(y > 252) return false;
@@ -1459,6 +1489,12 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 	 */
 	private boolean hasClearAttackRay(double x0, double y0, double z0, double x1, double y1, double z1) {
 		if(this.worldObj == null) return false;
+		int minX = MathHelper.floor_double(Math.min(x0, x1));
+		int maxX = MathHelper.floor_double(Math.max(x0, x1));
+		int minZ = MathHelper.floor_double(Math.min(z0, z1));
+		int maxZ = MathHelper.floor_double(Math.max(z0, z1));
+		if(maxX - minX > 48 || maxZ - minZ > 48) return false;
+		if(!this.worldObj.checkChunksExist(minX, 0, minZ, maxX, 255, maxZ)) return false;
 		// 注意：MC 1.7.10 的 func_147447_a 会原地修改起点 Vec3，两次检测必须各自构造新向量
 		if(this.worldObj.func_147447_a(
 				Vec3.createVectorHelper(x0, y0, z0),
@@ -1581,8 +1617,10 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 				// 正常海床模式：避免爬向海平面以上的陆地/高崖
 				if(EuropaLostMode.isEuropaWorld(this.worldObj) && this.posY >= EuropaLostMode.SEA_LEVEL - 5.0D) {
 					int tx = MathHelper.floor_double(this.posX + dx * 3.0D);
+					int ty = MathHelper.floor_double(this.posY) - 1;
 					int tz = MathHelper.floor_double(this.posZ + dz * 3.0D);
-					if(this.worldObj.getBlock(tx, MathHelper.floor_double(this.posY) - 1, tz) == ModBlocks.acid_nuclear_seawater) {
+					if(this.worldObj.blockExists(tx, ty, tz)
+							&& this.worldObj.getBlock(tx, ty, tz) == ModBlocks.acid_nuclear_seawater) {
 						score += 4.0D;
 					}
 				}
@@ -1660,8 +1698,10 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 				int lz = MathHelper.floor_double(this.posZ + dz * step + perpZ);
 				int rx = MathHelper.floor_double(this.posX + dx * step - perpX);
 				int rz = MathHelper.floor_double(this.posZ + dz * step - perpZ);
-				if(!this.worldObj.getBlock(lx, baseY, lz).getMaterial().isSolid()) score += 0.20D;
-				if(!this.worldObj.getBlock(rx, baseY, rz).getMaterial().isSolid()) score += 0.20D;
+				if(this.worldObj.blockExists(lx, baseY, lz)
+						&& !this.worldObj.getBlock(lx, baseY, lz).getMaterial().isSolid()) score += 0.20D;
+				if(this.worldObj.blockExists(rx, baseY, rz)
+						&& !this.worldObj.getBlock(rx, baseY, rz).getMaterial().isSolid()) score += 0.20D;
 			}
 		}
 		return score;
@@ -2352,9 +2392,8 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 	}
 
 	private static double wrapRadians(double a) {
-		while(a > Math.PI) a -= Math.PI * 2.0D;
-		while(a < -Math.PI) a += Math.PI * 2.0D;
-		return a;
+		if(Double.isNaN(a) || Double.isInfinite(a)) return 0.0D;
+		return Math.IEEEremainder(a, Math.PI * 2.0D);
 	}
 
 	private static float yawFromDir(double fx, double fz) {
@@ -2444,6 +2483,7 @@ public class EntitySeabedCentipede extends EntityCreature implements IEntityMult
 		int bx = MathHelper.floor_double(this.posX);
 		int by = MathHelper.floor_double(this.posY);
 		int bz = MathHelper.floor_double(this.posZ);
+		if(!this.worldObj.blockExists(bx, by, bz)) return false;
 		return this.worldObj.getBlock(bx, by, bz) == ModBlocks.acid_nuclear_seawater
 				&& this.worldObj.getBlock(bx, by - 1, bz).getMaterial().isSolid();
 	}

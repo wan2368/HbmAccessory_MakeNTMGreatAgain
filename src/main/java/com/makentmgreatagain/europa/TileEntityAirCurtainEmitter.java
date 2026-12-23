@@ -32,6 +32,7 @@ public class TileEntityAirCurtainEmitter extends TileEntityLoadedBase implements
 	public int projectedLength = 0;
 
 	private int syncTimer = 0;
+	private int redstoneCheckCooldown = 0;
 	private boolean immediateSync = true;
 	protected PortDef[] cachedPorts;
 
@@ -79,8 +80,17 @@ public class TileEntityAirCurtainEmitter extends TileEntityLoadedBase implements
 		boolean prevActive = this.isActive;
 		boolean prevRedstone = this.redstoneDisabled;
 
-		this.redstoneDisabled = worldObj.isBlockIndirectlyGettingPowered(xCoord, yCoord, zCoord);
-		if(!this.redstoneDisabled && this.power >= POWER_PER_TICK) {
+		if(this.redstoneCheckCooldown <= 0) {
+			this.redstoneCheckCooldown = 4;
+			if(worldObj.checkChunksExist(xCoord - 1, 0, zCoord - 1, xCoord + 1, 255, zCoord + 1)) {
+				this.redstoneDisabled = worldObj.isBlockIndirectlyGettingPowered(xCoord, yCoord, zCoord);
+			}
+		} else {
+			this.redstoneCheckCooldown--;
+		}
+		// 欠压防抖：停机后需攒够 1 秒余量 (200 HE) 才重新投射风幕，避免低电量边缘每 tick 反复开关刷方块更新
+		long requiredPower = prevActive ? POWER_PER_TICK : (POWER_PER_TICK * 20L);
+		if(!this.redstoneDisabled && this.power >= requiredPower) {
 			this.power -= POWER_PER_TICK;
 			this.isActive = true;
 		} else {
@@ -120,7 +130,7 @@ public class TileEntityAirCurtainEmitter extends TileEntityLoadedBase implements
 			int tx = xCoord + dir.offsetX * d;
 			int ty = yCoord + dir.offsetY * d;
 			int tz = zCoord + dir.offsetZ * d;
-			if(ty < 1 || ty > 254 || !worldObj.blockExists(tx, ty, tz)) break;
+			if(ty < 1 || ty > 254 || !worldObj.checkChunksExist(tx - 1, 0, tz - 1, tx + 1, 255, tz + 1)) break;
 
 			Block cur = worldObj.getBlock(tx, ty, tz);
 			if(cur == Blocks.air || cur.isAir(worldObj, tx, ty, tz)) {
@@ -145,7 +155,7 @@ public class TileEntityAirCurtainEmitter extends TileEntityLoadedBase implements
 				int tx = xCoord + dir.offsetX * d;
 				int ty = yCoord + dir.offsetY * d;
 				int tz = zCoord + dir.offsetZ * d;
-				if(ty < 1 || ty > 254 || !worldObj.blockExists(tx, ty, tz)) break;
+				if(ty < 1 || ty > 254 || !worldObj.checkChunksExist(tx - 1, 0, tz - 1, tx + 1, 255, tz + 1)) break;
 				Block cur = worldObj.getBlock(tx, ty, tz);
 				if(cur == ModBlocks.air_curtain_emitter) break;
 				if(cur == ModBlocks.air_curtain_field && (worldObj.getBlockMetadata(tx, ty, tz) & 7) == blowDirOrd) {
@@ -164,7 +174,7 @@ public class TileEntityAirCurtainEmitter extends TileEntityLoadedBase implements
 			int tx = xCoord + dir.offsetX * d;
 			int ty = yCoord + dir.offsetY * d;
 			int tz = zCoord + dir.offsetZ * d;
-			if(ty < 1 || ty > 254 || !worldObj.blockExists(tx, ty, tz)) break;
+			if(ty < 1 || ty > 254 || !worldObj.checkChunksExist(tx - 1, 0, tz - 1, tx + 1, 255, tz + 1)) break;
 			Block cur = worldObj.getBlock(tx, ty, tz);
 			if(cur == ModBlocks.air_curtain_emitter) break;
 			if(cur == ModBlocks.air_curtain_field && (worldObj.getBlockMetadata(tx, ty, tz) & 7) == (blowDirOrd & 7)) {

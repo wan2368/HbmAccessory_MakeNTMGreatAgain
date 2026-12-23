@@ -819,11 +819,11 @@ public class EuropaLostEventHandler {
 		if(event.phase != TickEvent.Phase.END) return;
 		if(EuropaLostMode.isEuropaWorld(world)) {
 			processPendingHaloniterRetrogen(world);
-			guardNonEnvironmentPumps(world);
 			EuropaStormManager.tickWorld(world);
 			EuropaSupplyDropManager.tickWorld(world);
 			EuropaCentipedeTideManager.tickWorld(world);
 			if((world.getTotalWorldTime() % 10L) == 0L) {
+				guardNonEnvironmentPumps(world);
 				EuropaCleanRoomManager.tickResidualZones(world);
 			}
 		}
@@ -1687,6 +1687,7 @@ public class EuropaLostEventHandler {
 		}
 		GUARDED_WORLDS.clear();
 		ChunkProviderEuropaLost.clearAllVolcanoHeartCache();
+		EuropaSpaceCompat.clearAllAtmosphereProxies();
 		EuropaStormManager.clearAllServerState();
 		com.makentmgreatagain.europa.entity.EuropaFishSpawner.clearAllServerState();
 		com.makentmgreatagain.hook.EuropaMachineEnvHook.clearAllServerState();

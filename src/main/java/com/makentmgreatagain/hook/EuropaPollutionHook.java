@@ -133,6 +133,8 @@ public final class EuropaPollutionHook {
 	 */
 	public static boolean shouldSkipEntityPollution(EntityLivingBase entity) {
 		if(entity == null || entity.worldObj == null || entity.worldObj.isRemote) return false;
+		// EntityEffectHandler.handlePollution 仅在 ticksExisted % 60 == 0 时生效，提前短路可削减 60 倍锁争用
+		if((entity.ticksExisted % 60) != 0) return false;
 		if(!EuropaLostMode.isEuropaWorld(entity.worldObj)) return false;
 		int px = MathHelper.floor_double(entity.posX);
 		int py = MathHelper.floor_double(entity.posY + entity.getEyeHeight());

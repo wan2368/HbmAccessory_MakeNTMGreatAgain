@@ -519,7 +519,7 @@ public class EuropaFishSpawner {
 						int fx = sx + rand.nextInt(5) - 2;
 						int fy = MathHelper.clamp_int(sy + rand.nextInt(3) - 1, 46, EuropaLostMode.SEA_LEVEL - 2);
 						int fz = sz + rand.nextInt(5) - 2;
-						if(world.getBlock(fx, fy, fz) == ModBlocks.acid_nuclear_seawater) {
+						if(world.blockExists(fx, fy, fz) && world.getBlock(fx, fy, fz) == ModBlocks.acid_nuclear_seawater) {
 							EntityFluorofin fish = new EntityFluorofin(world);
 							fish.setLocationAndAngles(fx + 0.5D, fy + 0.25D, fz + 0.5D, rand.nextFloat() * 360.0F, 0.0F);
 							if(world.checkNoEntityCollision(fish.boundingBox)) {
@@ -704,6 +704,7 @@ public class EuropaFishSpawner {
 
 		// 1) 钙化骨苇：即使在已加载过的旧区块上，只要连续裸露石灰石面积 >= 5×5，即可低频凭空生长（黑蕨不会凭空再生）
 		if(ModBlocks.calcified_bone_reed != null && com.hbm.blocks.ModBlocks.stone_resource != null
+				&& world.checkChunksExist(sx - 4, 0, sz - 4, sx + 4, 255, sz + 4)
 				&& isLargeLimestonePatch5x5(world, sx, sy - 1, sz)
 				&& ModBlocks.calcified_bone_reed.canPlaceBlockAt(world, sx, sy, sz)) {
 			for(int dx = -4; dx <= 4; dx += 2) {
@@ -776,6 +777,7 @@ public class EuropaFishSpawner {
 	private static boolean isLargeLimestonePatch5x5(World world, int cx, int groundY, int cz) {
 		Block stoneRes = com.hbm.blocks.ModBlocks.stone_resource;
 		if(stoneRes == null) return false;
+		if(!world.checkChunksExist(cx - 2, 0, cz - 2, cx + 2, 255, cz + 2)) return false;
 		int limeMeta = com.hbm.blocks.BlockEnums.EnumStoneType.LIMESTONE.ordinal();
 		// 中心格快速前置短路，非石灰石零循环开销
 		if(world.getBlock(cx, groundY, cz) != stoneRes || world.getBlockMetadata(cx, groundY, cz) != limeMeta) {
@@ -808,7 +810,7 @@ public class EuropaFishSpawner {
 		double dist = 28.0D + rand.nextDouble() * 30.0D;
 		int sx = MathHelper.floor_double(player.posX + Math.cos(angle) * dist);
 		int sz = MathHelper.floor_double(player.posZ + Math.sin(angle) * dist);
-		if(!world.blockExists(sx, 64, sz)) return;
+		if(!world.checkChunksExist(sx - 6, 0, sz - 6, sx + 6, 255, sz + 6)) return;
 
 		int sy = findDryLandSurfaceY(world, sx, sz);
 		if(sy <= EuropaLostMode.SEA_LEVEL + 1) return;
@@ -868,6 +870,7 @@ public class EuropaFishSpawner {
 	}
 
 	private static boolean hasClearHeadroom(World world, int cx, int baseY, int cz, int hr, int height) {
+		if(!world.checkChunksExist(cx - hr, 0, cz - hr, cx + hr, 255, cz + hr)) return false;
 		for(int dx = -hr; dx <= hr; dx++) {
 			for(int dz = -hr; dz <= hr; dz++) {
 				for(int dy = 0; dy < height; dy++) {
@@ -898,6 +901,7 @@ public class EuropaFishSpawner {
 	}
 
 	private static boolean hasOpenSeawater(World world, int cx, int cy, int cz, int hr, int vr) {
+		if(!world.checkChunksExist(cx - hr, 0, cz - hr, cx + hr, 255, cz + hr)) return false;
 		for(int dx = -hr; dx <= hr; dx++) {
 			for(int dy = 0; dy <= vr; dy++) {
 				for(int dz = -hr; dz <= hr; dz++) {
@@ -926,6 +930,7 @@ public class EuropaFishSpawner {
 	}
 
 	public static boolean isNearVolcanicHabitat(World world, int cx, int cy, int cz) {
+		if(!world.checkChunksExist(cx - 8, 0, cz - 8, cx + 8, 255, cz + 8)) return false;
 		for(int dx = -8; dx <= 8; dx += 4) {
 			for(int dy = -6; dy <= 4; dy += 3) {
 				int ty = cy + dy;

@@ -60,6 +60,9 @@ public class TileEntityAcidRainCollector extends TileEntityLoadedBase
 
 	private boolean coreSkyExposed = false;
 	private int scanCooldown = 0;
+	private int envCheckCooldown = 0;
+	private boolean cachedInHeatZone = false;
+	private boolean cachedEuropaStorm = false;
 	private int collectTickCounter = 0;
 	private boolean forceSync = true;
 	protected PortDef[] cachedPorts;
@@ -84,7 +87,7 @@ public class TileEntityAcidRainCollector extends TileEntityLoadedBase
 	}
 
 	public void requestImmediateRescan() {
-		this.scanCooldown = 0;
+		this.scanCooldown = Math.min(this.scanCooldown, 5);
 	}
 
 	@Override
@@ -101,7 +104,7 @@ public class TileEntityAcidRainCollector extends TileEntityLoadedBase
 				: Fluids.WATER;
 		if(this.tank != null && this.tank.getTankType() != expectedFluid && this.tank.getFill() == 0) {
 			this.tank.setTankType(expectedFluid);
-			this.markDirty();
+			this.markChanged();
 		}
 
 		// 每 40 tick 扫描同层相连的导流集雨网板
@@ -112,14 +115,23 @@ public class TileEntityAcidRainCollector extends TileEntityLoadedBase
 			this.scanCooldown--;
 		}
 
-		boolean inHeatZone = isEuropa
-				&& ChunkProviderEuropaLost.isInVolcanoHeatZone(worldObj, xCoord + 0.5D, zCoord + 0.5D);
-		boolean hasAnySky = this.coreSkyExposed || this.exposedPanels > 0;
-		boolean isEuropaStorm = false;
-		if(isEuropa) {
-			EuropaStormManager.StormData data = EuropaStormManager.getData(worldObj);
-			isEuropaStorm = (data != null && data.state == EuropaStormManager.STATE_STORM);
+		if(this.envCheckCooldown <= 0) {
+			this.envCheckCooldown = 20;
+			this.cachedInHeatZone = isEuropa
+					&& ChunkProviderEuropaLost.isInVolcanoHeatZone(worldObj, xCoord + 0.5D, zCoord + 0.5D);
+			if(isEuropa) {
+				EuropaStormManager.StormData data = EuropaStormManager.getData(worldObj);
+				this.cachedEuropaStorm = (data != null && data.state == EuropaStormManager.STATE_STORM);
+			} else {
+				this.cachedEuropaStorm = false;
+			}
+		} else {
+			this.envCheckCooldown--;
 		}
+
+		boolean inHeatZone = this.cachedInHeatZone;
+		boolean hasAnySky = this.coreSkyExposed || this.exposedPanels > 0;
+		boolean isEuropaStorm = this.cachedEuropaStorm;
 
 		// 强风暴期通电：每 tick 消耗 200 HE 维持静电集雾增效（满罐时不浪费电）
 		boolean needFluid = this.tank != null && this.tank.getFill() < this.tank.getMaxFill();
@@ -157,7 +169,7 @@ public class TileEntityAcidRainCollector extends TileEntityLoadedBase
 					if(this.tank != null && rate > 0 && this.tank.getFill() < this.tank.getMaxFill()) {
 						int added = Math.min(rate, this.tank.getMaxFill() - this.tank.getFill());
 						this.tank.setFill(this.tank.getFill() + added);
-						this.markDirty();
+						this.markChanged();
 						if(isEuropa && this.exposedPanels > 0) {
 							ModAchievements.unlockNearby(worldObj, xCoord + 0.5D, yCoord + 0.5D, zCoord + 0.5D,
 									24.0D, ModAchievements.acid_rain_harvest);

@@ -1,11 +1,15 @@
 package com.makentmgreatagain.europa;
 
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Array;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -1277,8 +1281,10 @@ public final class EuropaSpaceCompat {
 	private static boolean isOwnAtmosphereProxy(Object handler) {
 		if(handler == null) return false;
 		if(!Proxy.isProxyClass(handler.getClass())) return false;
-		for(Object p : SCRUBBER_PROXIES.values()) {
-			if(p == handler) return true;
+		synchronized(SCRUBBER_PROXIES) {
+			for(Object p : SCRUBBER_PROXIES.values()) {
+				if(p == handler) return true;
+			}
 		}
 		synchronized(RESIDUAL_PROXIES) {
 			for(Map<Long, Object> dimMap : RESIDUAL_PROXIES.values()) {
@@ -1356,36 +1362,50 @@ public final class EuropaSpaceCompat {
 	}
 
 	/** 航天版下，将正常运转的正压空气洗涤机同步注册为航天版 {@code IAtmosphereProvider}（全星球通用）。 */
-	public static void registerScrubberAtmosphere(final TileEntityPositiveAirScrubber scrubber) {
+	public static void registerScrubberAtmosphere(TileEntityPositiveAirScrubber scrubber) {
 		if(scrubber == null || scrubber.getWorldObj() == null || scrubber.getWorldObj().isRemote) return;
 		if(!isSpaceModLoaded()) return;
 		ensureAtmosphereReflection();
 		if(chunkAtmoProxy == null || mRegisterAtmosphere == null || cIAtmosphereProvider == null) return;
-		if(SCRUBBER_PROXIES.containsKey(scrubber)) return;
 
-		try {
-			final FluidType indoorOxy = Fluids.OXYGEN != null ? Fluids.OXYGEN : Fluids.AIR;
-			Object proxy = Proxy.newProxyInstance(
-					cIAtmosphereProvider.getClassLoader(),
-					new Class<?>[] { cIAtmosphereProvider },
-					new InvocationHandler() {
-						@Override
-						public Object invoke(Object p, Method method, Object[] args) {
-							String name = method.getName();
-							if("getWorld".equals(name)) return scrubber.getWorldObj();
-							if("getMaxBlobRadius".equals(name)) return Integer.valueOf(50);
-							if("getRootPosition".equals(name)) return new ThreeInts(scrubber.xCoord, scrubber.yCoord + 3, scrubber.zCoord);
-							if("getFluidType".equals(name)) return indoorOxy;
-							if("getFluidPressure".equals(name)) return Double.valueOf(0.25D);
-							if("equals".equals(name)) return Boolean.valueOf(p == (args != null && args.length > 0 ? args[0] : null));
-							if("hashCode".equals(name)) return Integer.valueOf(System.identityHashCode(p));
-							if("toString".equals(name)) return "EuropaScrubberAtmoProxy@" + scrubber.xCoord + "," + scrubber.yCoord + "," + scrubber.zCoord;
-							return null;
-						}
-					});
-			mRegisterAtmosphere.invoke(chunkAtmoProxy, proxy);
-			SCRUBBER_PROXIES.put(scrubber, proxy);
-		} catch(Throwable ignored) {}
+		synchronized(SCRUBBER_PROXIES) {
+			if(SCRUBBER_PROXIES.containsKey(scrubber)) return;
+			try {
+				final FluidType indoorOxy = Fluids.OXYGEN != null ? Fluids.OXYGEN : Fluids.AIR;
+				final WeakReference<TileEntityPositiveAirScrubber> scrubberRef =
+						new WeakReference<TileEntityPositiveAirScrubber>(scrubber);
+				final int sx = scrubber.xCoord;
+				final int sy = scrubber.yCoord;
+				final int sz = scrubber.zCoord;
+				Object proxy = Proxy.newProxyInstance(
+						cIAtmosphereProvider.getClassLoader(),
+						new Class<?>[] { cIAtmosphereProvider },
+						new InvocationHandler() {
+							@Override
+							public Object invoke(Object p, Method method, Object[] args) {
+								String name = method.getName();
+								TileEntityPositiveAirScrubber s = scrubberRef.get();
+								if("getWorld".equals(name)) return s != null ? s.getWorldObj() : null;
+								if("getMaxBlobRadius".equals(name)) {
+									return Integer.valueOf(s != null ? s.getBoundedSpaceBlobRadius() : 0);
+								}
+								if("getRootPosition".equals(name)) {
+									return s != null
+											? new ThreeInts(s.xCoord, s.yCoord + 3, s.zCoord)
+											: new ThreeInts(sx, sy + 3, sz);
+								}
+								if("getFluidType".equals(name)) return indoorOxy;
+								if("getFluidPressure".equals(name)) return Double.valueOf(0.25D);
+								if("equals".equals(name)) return Boolean.valueOf(p == (args != null && args.length > 0 ? args[0] : null));
+								if("hashCode".equals(name)) return Integer.valueOf(System.identityHashCode(p));
+								if("toString".equals(name)) return "EuropaScrubberAtmoProxy@" + sx + "," + sy + "," + sz;
+								return null;
+							}
+						});
+				mRegisterAtmosphere.invoke(chunkAtmoProxy, proxy);
+				SCRUBBER_PROXIES.put(scrubber, proxy);
+			} catch(Throwable ignored) {}
+		}
 	}
 
 	/**
@@ -1423,20 +1443,30 @@ public final class EuropaSpaceCompat {
 	/** 洗涤机停机、漏气或卸载时同步从航天版 {@code ChunkAtmosphereManager} 注销。 */
 	public static void unregisterScrubberAtmosphere(TileEntityPositiveAirScrubber scrubber) {
 		if(scrubber == null || !isSpaceModLoaded()) return;
-		Object proxy = SCRUBBER_PROXIES.remove(scrubber);
+		Object proxy;
+		synchronized(SCRUBBER_PROXIES) {
+			proxy = SCRUBBER_PROXIES.remove(scrubber);
+		}
 		if(proxy == null || chunkAtmoProxy == null || mUnregisterAtmosphere == null) return;
 		try {
 			mUnregisterAtmosphere.invoke(chunkAtmoProxy, proxy);
 		} catch(Throwable ignored) {}
 	}
 
-	/** 航天版下，为「已拆洗涤机但仍保持严密气密的洁净室」维持 IAtmosphereProvider，防止密闭室内变成 Eeloo大气。 */
-	public static void registerResidualAtmosphere(final World world, long zoneKey, final int rootX, final int rootY, final int rootZ) {
+	/** 航天版下，为「已拆洗涤机但仍保持严密气密的洁净室」维持 IAtmosphereProvider（默认半径 12 格）。 */
+	public static void registerResidualAtmosphere(World world, long zoneKey, int rootX, int rootY, int rootZ) {
+		registerResidualAtmosphere(world, zoneKey, rootX, rootY, rootZ, 12);
+	}
+
+	/** 航天版下，为「已拆洗涤机但仍保持严密气密的洁净室」维持收敛半径的 IAtmosphereProvider，避免 50 格洪泛卡服。 */
+	public static void registerResidualAtmosphere(World world, long zoneKey, final int rootX, final int rootY, final int rootZ, int maxBlobRadius) {
 		if(world == null || world.isRemote || world.provider == null || !isSpaceModLoaded()) return;
 		ensureAtmosphereReflection();
 		if(chunkAtmoProxy == null || mRegisterAtmosphere == null || cIAtmosphereProvider == null) return;
 
 		int dim = world.provider.dimensionId;
+		final int clampedRadius = Math.max(4, Math.min(24, maxBlobRadius));
+		final WeakReference<World> worldRef = new WeakReference<World>(world);
 		synchronized(RESIDUAL_PROXIES) {
 			Map<Long, Object> dimMap = RESIDUAL_PROXIES.get(Integer.valueOf(dim));
 			if(dimMap != null && dimMap.containsKey(Long.valueOf(zoneKey))) return;
@@ -1449,8 +1479,8 @@ public final class EuropaSpaceCompat {
 							@Override
 							public Object invoke(Object p, Method method, Object[] args) {
 								String name = method.getName();
-								if("getWorld".equals(name)) return world;
-								if("getMaxBlobRadius".equals(name)) return Integer.valueOf(50);
+								if("getWorld".equals(name)) return worldRef.get();
+								if("getMaxBlobRadius".equals(name)) return Integer.valueOf(clampedRadius);
 								if("getRootPosition".equals(name)) return new ThreeInts(rootX, rootY, rootZ);
 								if("getFluidType".equals(name)) return indoorOxy;
 								if("getFluidPressure".equals(name)) return Double.valueOf(0.25D);
@@ -1487,10 +1517,57 @@ public final class EuropaSpaceCompat {
 		}
 	}
 
-	/** 维度卸载时清空残留大气代理映射。 */
+	/** 维度卸载时从航天版 ChunkAtmosphereManager 彻底注销并清空该维度的洗涤机与残留大气代理，防止孤儿 AtmosphereBlob 泄漏。 */
 	public static void clearResidualAtmospheres(int dim) {
+		List<Object> toUnregister = new ArrayList<Object>();
 		synchronized(RESIDUAL_PROXIES) {
-			RESIDUAL_PROXIES.remove(Integer.valueOf(dim));
+			Map<Long, Object> removed = RESIDUAL_PROXIES.remove(Integer.valueOf(dim));
+			if(removed != null) {
+				toUnregister.addAll(removed.values());
+			}
+		}
+		synchronized(SCRUBBER_PROXIES) {
+			Iterator<Map.Entry<TileEntityPositiveAirScrubber, Object>> it = SCRUBBER_PROXIES.entrySet().iterator();
+			while(it.hasNext()) {
+				Map.Entry<TileEntityPositiveAirScrubber, Object> entry = it.next();
+				TileEntityPositiveAirScrubber sc = entry.getKey();
+				World w = sc != null ? sc.getWorldObj() : null;
+				if(sc == null || sc.isInvalid() || w == null || w.provider == null || w.provider.dimensionId == dim) {
+					if(entry.getValue() != null) {
+						toUnregister.add(entry.getValue());
+					}
+					it.remove();
+				}
+			}
+		}
+		if(!toUnregister.isEmpty() && chunkAtmoProxy != null && mUnregisterAtmosphere != null) {
+			for(int i = 0; i < toUnregister.size(); i++) {
+				try {
+					mUnregisterAtmosphere.invoke(chunkAtmoProxy, toUnregister.get(i));
+				} catch(Throwable ignored) {}
+			}
+		}
+	}
+
+	/** 停服时注销并清空所有维度的航天版大气代理缓存。 */
+	public static void clearAllAtmosphereProxies() {
+		List<Object> toUnregister = new ArrayList<Object>();
+		synchronized(RESIDUAL_PROXIES) {
+			for(Map<Long, Object> dimMap : RESIDUAL_PROXIES.values()) {
+				if(dimMap != null) toUnregister.addAll(dimMap.values());
+			}
+			RESIDUAL_PROXIES.clear();
+		}
+		synchronized(SCRUBBER_PROXIES) {
+			toUnregister.addAll(SCRUBBER_PROXIES.values());
+			SCRUBBER_PROXIES.clear();
+		}
+		if(!toUnregister.isEmpty() && chunkAtmoProxy != null && mUnregisterAtmosphere != null) {
+			for(int i = 0; i < toUnregister.size(); i++) {
+				try {
+					mUnregisterAtmosphere.invoke(chunkAtmoProxy, toUnregister.get(i));
+				} catch(Throwable ignored) {}
+			}
 		}
 	}
 }

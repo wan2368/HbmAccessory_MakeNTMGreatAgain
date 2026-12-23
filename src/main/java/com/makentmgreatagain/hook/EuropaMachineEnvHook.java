@@ -155,8 +155,8 @@ public final class EuropaMachineEnvHook {
 		if(te == null || te.getWorldObj() == null || te.getWorldObj().isRemote) return true;
 		World world = te.getWorldObj();
 		if(!EuropaLostMode.isEuropaWorld(world)) return true;
-		return EuropaCleanRoomManager.isInCompliantCleanRoom(world, te.xCoord, te.yCoord, te.zCoord)
-				|| EuropaCleanRoomManager.isInCompliantCleanRoom(world, te.xCoord, te.yCoord + 1, te.zCoord);
+		EuropaRoomAtmosphere room = EuropaCleanRoomManager.getRoomAtmosphereAtColumn(world, te.xCoord, te.yCoord, te.zCoord, 1);
+		return room != null && room.isCompliantCleanRoom();
 	}
 
 	/** 由 ASM 注入 {@link ModuleMachineBase#canProcess}：统一门控装配机、装配工厂、化工厂、大型化工厂、精密装配机与 PUREX。 */
@@ -321,11 +321,7 @@ public final class EuropaMachineEnvHook {
 	}
 
 	private static EuropaRoomAtmosphere findRoomAtMachine(World world, int x, int y, int z) {
-		EuropaRoomAtmosphere room = EuropaCleanRoomManager.getRoomAtmosphereAt(world, x, y, z);
-		if(room != null) return room;
-		room = EuropaCleanRoomManager.getRoomAtmosphereAt(world, x, y + 1, z);
-		if(room != null) return room;
-		return EuropaCleanRoomManager.getRoomAtmosphereAt(world, x, y + 2, z);
+		return EuropaCleanRoomManager.getRoomAtmosphereAtColumn(world, x, y, z, 2);
 	}
 
 	// ---- 4. 玩家右键受限机器时的清晰原因提示（绝不破坏机器本体，也不阻止打开 GUI 取物） ----

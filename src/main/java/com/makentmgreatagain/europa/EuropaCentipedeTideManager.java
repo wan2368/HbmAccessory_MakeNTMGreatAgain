@@ -183,9 +183,24 @@ public final class EuropaCentipedeTideManager {
 	/** 每服务端 tick 由 {@link EuropaLostEventHandler} 调用。 */
 	public static void tickWorld(World world) {
 		if(world == null || world.isRemote || !EuropaLostMode.isEuropaWorld(world)) return;
-		if(world.playerEntities == null || world.playerEntities.isEmpty()) return;
-
+		boolean noPlayers = (world.playerEntities == null || world.playerEntities.isEmpty());
 		TideData data = get(world);
+		if(noPlayers) {
+			// 服务器无人在线时暂停新波次触发，但若强加载区内仍有进行中的旧渊潮则照常推进超时清理，避免永久滞留
+			if(data.tideActive) {
+				data.waveElapsedTicks++;
+				if(data.waveElapsedTicks >= WAVE_TIMEOUT_TICKS) {
+					cleanupTrackedCentipedes(world, data);
+					data.tideActive = false;
+					data.currentWave = 0;
+					data.waveElapsedTicks = 0;
+					data.interWaveDelayTicks = 0;
+					data.deferredSpawnTicks = 0;
+					data.markDirty();
+				}
+			}
+			return;
+		}
 		boolean acidWeather = world.isRaining() || EuropaStormManager.isStormActive(world);
 
 		if(!data.tideActive) {
@@ -882,10 +897,13 @@ public final class EuropaCentipedeTideManager {
 				}
 			}
 		}
-		// 未加载区块里的个体无法当场删除，转入持久待清理名单；它们载入时会立刻自行消失
+		// 未加载区块里的个体无法当场删除，转入持久待清理名单；上限 256 条防止长期运行 NBT 无限膨胀
 		for(int i = 0; i < data.trackedUuids.size(); i++) {
 			String uid = data.trackedUuids.get(i);
 			if(!foundLoaded.contains(uid) && !data.pendingCleanupUuids.contains(uid)) {
+				if(data.pendingCleanupUuids.size() >= 256) {
+					data.pendingCleanupUuids.remove(0);
+				}
 				data.pendingCleanupUuids.add(uid);
 			}
 		}

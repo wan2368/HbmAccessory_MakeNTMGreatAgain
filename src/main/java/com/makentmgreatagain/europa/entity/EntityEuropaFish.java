@@ -391,12 +391,13 @@ public abstract class EntityEuropaFish extends EntityWaterMob implements IVomitR
 	protected void applyObstacleAndDepthAvoidance() {
 		if(this.worldObj == null) return;
 
-		// 1. 前方探测避障（探测 1.3 与 2.4 格前方）
+		// 1. 前方探测避障（探测 1.3 与 2.4 格前方；未加载区块视为边界折返，绝不偷载强加载区外圈海区块）
 		double probeDist = Math.max(1.2D, this.width + 0.7D);
 		int fx = MathHelper.floor_double(this.posX + this.swimDirX * probeDist);
 		int fy = MathHelper.floor_double(this.posY + this.height * 0.5D + this.swimDirY * probeDist);
 		int fz = MathHelper.floor_double(this.posZ + this.swimDirZ * probeDist);
-		if(!isSwimmableLiquid(this.worldObj.getBlock(fx, fy, fz)) || this.isCollidedHorizontally) {
+		if(fy < 1 || fy > 254 || !this.worldObj.blockExists(fx, fy, fz)
+				|| !isSwimmableLiquid(this.worldObj.getBlock(fx, fy, fz)) || this.isCollidedHorizontally) {
 			// 向左/右偏转并略微反向
 			double oldX = this.swimDirX;
 			double oldZ = this.swimDirZ;

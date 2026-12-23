@@ -91,14 +91,14 @@ public class TileEntityVolcanoHeart extends TileEntity {
 			if(dx * dx + dz * dz > rad * rad) continue;
 			int wx = this.xCoord + dx;
 			int wz = this.zCoord + dz;
-			if(!this.worldObj.blockExists(wx, 64, wz)) continue;
+			if(!this.worldObj.checkChunksExist(wx - 1, 0, wz - 1, wx + 1, 255, wz + 1)) continue;
 			int topY = this.worldObj.getHeightValue(wx, wz);
 			if(topY > 1 && topY < 255) {
 				if(this.worldObj.getBlock(wx, topY, wz) == Blocks.snow_layer) {
-					this.worldObj.setBlockToAir(wx, topY, wz);
+					this.worldObj.setBlock(wx, topY, wz, Blocks.air, 0, 2);
 				}
 				if(this.worldObj.getBlock(wx, topY - 1, wz) == Blocks.snow_layer) {
-					this.worldObj.setBlockToAir(wx, topY - 1, wz);
+					this.worldObj.setBlock(wx, topY - 1, wz, Blocks.air, 0, 2);
 				}
 			}
 		}
@@ -175,8 +175,17 @@ public class TileEntityVolcanoHeart extends TileEntity {
 				this.xCoord + 36, 255, this.zCoord + 36);
 	}
 
+	/** 确认火山口熔岩盆地 (±8 格) 周边区块均已加载，防止熔岩回涌/凝矿偷载外圈未加载区块。 */
+	private boolean areBasinChunksLoaded() {
+		int pad = BASIN_RADIUS + 2;
+		return this.worldObj.checkChunksExist(
+				this.xCoord - pad, 0, this.zCoord - pad,
+				this.xCoord + pad, 255, this.zCoord + pad);
+	}
+
 	/** 维持火山口熔岩盆地的源岩浆：仅补填被采空/舀走的空气或流动岩浆，不冲破已凝固的凝晶矿盖层。 */
 	private void upwellMagma(int targetLavaY) {
+		if(!areBasinChunksLoaded()) return;
 		Random rand = this.worldObj.rand;
 
 		for(int y = this.yCoord + 1; y <= targetLavaY; y++) {
@@ -214,7 +223,7 @@ public class TileEntityVolcanoHeart extends TileEntity {
 	/** 从外缘向中心逐步将火山口底部熔岩湖凝固为火山凝晶矿，直至整个湖面彻底封盖。 */
 	private void solidifyOneOre(int targetLavaY) {
 		Block ore = ModBlocks.ore_volcanic_sinter;
-		if(ore == null) return;
+		if(ore == null || !areBasinChunksLoaded()) return;
 
 		List<int[]> rimCandidates = new ArrayList<int[]>();
 		List<int[]> innerCandidates = new ArrayList<int[]>();
@@ -571,7 +580,7 @@ public class TileEntityVolcanoHeart extends TileEntity {
 			if(imp.ticksLeft > 0) continue;
 			it.remove();
 
-			if(!this.worldObj.blockExists(imp.tx, imp.ty, imp.tz)) continue;
+			if(!this.worldObj.checkChunksExist(imp.tx - 1, 0, imp.tz - 1, imp.tx + 1, 255, imp.tz + 1)) continue;
 			Block cur = this.worldObj.getBlock(imp.tx, imp.ty, imp.tz);
 			// 1) 先在目标位嵌入火山喷发矿（火山凝晶矿 / 星辉凝核矿）
 			if(isReplaceableVolcanoWall(cur) || cur == Blocks.air) {
@@ -603,6 +612,7 @@ public class TileEntityVolcanoHeart extends TileEntity {
 	}
 
 	private boolean isLava(int x, int y, int z) {
+		if(!this.worldObj.blockExists(x, y, z)) return false;
 		Block b = this.worldObj.getBlock(x, y, z);
 		return b == Blocks.lava || b == Blocks.flowing_lava;
 	}
@@ -613,6 +623,7 @@ public class TileEntityVolcanoHeart extends TileEntity {
 	}
 
 	private boolean isSolidRim(int x, int y, int z) {
+		if(!this.worldObj.blockExists(x, y, z)) return false;
 		Block b = this.worldObj.getBlock(x, y, z);
 		return b != null && b != Blocks.air && !b.getMaterial().isLiquid();
 	}

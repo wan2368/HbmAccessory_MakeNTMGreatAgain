@@ -2034,18 +2034,31 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 
 	// ---- 幼鸟逻辑：严格只跟随父母 ----
 
+	private int babyParentLookupCooldown = 0;
+	private EntityAcidPetrel cachedBabyParent = null;
+
 	private void updateBabyBehavior() {
-		Entity parent = findEntityByUUID(this.worldObj, this.parentAUUID);
-		if(!(parent instanceof EntityAcidPetrel) || !parent.isEntityAlive()) {
-			parent = findEntityByUUID(this.worldObj, this.parentBUUID);
+		if(this.babyParentLookupCooldown > 0) this.babyParentLookupCooldown--;
+		if(this.cachedBabyParent == null || !this.cachedBabyParent.isEntityAlive() || this.cachedBabyParent.isDead) {
+			this.cachedBabyParent = null;
+			if(this.babyParentLookupCooldown <= 0) {
+				this.babyParentLookupCooldown = 20;
+				Entity parent = findEntityByUUID(this.worldObj, this.parentAUUID);
+				if(!(parent instanceof EntityAcidPetrel) || !parent.isEntityAlive()) {
+					parent = findEntityByUUID(this.worldObj, this.parentBUUID);
+				}
+				if(parent instanceof EntityAcidPetrel && parent.isEntityAlive()) {
+					this.cachedBabyParent = (EntityAcidPetrel) parent;
+				}
+			}
 		}
-		if(!(parent instanceof EntityAcidPetrel) || !parent.isEntityAlive()) {
+		if(this.cachedBabyParent == null) {
 			// 父母失联时在原地低空盘旋
 			updateWildBehavior();
 			return;
 		}
 
-		EntityAcidPetrel mom = (EntityAcidPetrel) parent;
+		EntityAcidPetrel mom = this.cachedBabyParent;
 		double distSq = this.getDistanceSqToEntity(mom);
 
 		if(mom.isPerched() && !mom.isShoulderPerched()) {
@@ -2414,7 +2427,7 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 							this.hasStayPerch = true;
 							this.stayHoverPending = false;
 						} else {
-							this.stayHoverIdleTicks = 160; // 若正下方是大片酸海无陆地，每 2 秒复查一次
+							this.stayHoverIdleTicks = 120; // 若正下方是大片酸海无陆地，每 4 秒复查一次
 						}
 					}
 				} else if(findStayPerchNearSelf()) {
@@ -2997,7 +3010,11 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		if(this.worldObj == null) return false;
 		AxisAlignedBB scan = AxisAlignedBB.getBoundingBox(px - 10.0D, py - 6.0D, pz - 10.0D, px + 10.0D, py + 6.0D, pz + 10.0D);
 		List<EntityAcidPetrel> peers = this.worldObj.getEntitiesWithinAABB(EntityAcidPetrel.class, scan);
-		if(peers == null) return false;
+		return isPerchSpotOccupiedByPeers(px, py, pz, peers);
+	}
+
+	private boolean isPerchSpotOccupiedByPeers(double px, double py, double pz, List<EntityAcidPetrel> peers) {
+		if(peers == null || peers.isEmpty()) return false;
 		for(int i = 0; i < peers.size(); i++) {
 			EntityAcidPetrel g = peers.get(i);
 			if(g == this || !g.isEntityAlive() || g.isShoulderPerched()) continue;
@@ -3042,6 +3059,13 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		return pt;
 	}
 
+	private double[] resolveAvailablePerchPoint(int x, int y, int z, List<EntityAcidPetrel> peers) {
+		double[] pt = resolveValidPerchPoint(x, y, z);
+		if(pt == null) return null;
+		if(isPerchSpotOccupiedByPeers(pt[0], pt[1], pt[2], peers)) return null;
+		return pt;
+	}
+
 	private boolean findImmediatePerchUnderSelf(int maxDepth) {
 		int cx = MathHelper.floor_double(this.posX);
 		int cy = MathHelper.floor_double(this.posY);
@@ -3063,16 +3087,22 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 	}
 
 	/** 空中停留 10 秒后自动向下搜索最多 maxDepth 格（若脚下是液体或被同伴占用则扩搜周边 horizRadius 格安全地面）并降落。 */
+	@SuppressWarnings("unchecked")
 	private boolean findGroundStayPerchBelow(int maxDepth, int horizRadius) {
 		int cx = MathHelper.floor_double(this.posX);
 		int cy = MathHelper.floor_double(this.posY);
 		int cz = MathHelper.floor_double(this.posZ);
+		// 单次预查周边同伴列表，避免在内层三维循环中重复执行上千次 AABB 搜索
+		AxisAlignedBB peerBox = AxisAlignedBB.getBoundingBox(
+				cx - horizRadius - 10.0D, Math.max(1.0D, cy - maxDepth - 6.0D), cz - horizRadius - 10.0D,
+				cx + horizRadius + 10.0D, cy + 8.0D, cz + horizRadius + 10.0D);
+		List<EntityAcidPetrel> peers = this.worldObj.getEntitiesWithinAABB(EntityAcidPetrel.class, peerBox);
 
 		// 优先正下方垂直找空闲地面
 		for(int dy = 0; dy >= -maxDepth; dy--) {
 			int y = cy + dy;
 			if(y < 2) break;
-			double[] pt = resolveAvailablePerchPoint(cx, y, cz);
+			double[] pt = resolveAvailablePerchPoint(cx, y, cz, peers);
 			if(pt != null) {
 				this.stayPerchX = cx;
 				this.stayPerchY = y;
@@ -3099,7 +3129,7 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 				for(int dy = 1; dy >= -maxDepth; dy--) {
 					int y = cy + dy;
 					if(y < 2) break;
-					double[] pt = resolveAvailablePerchPoint(x, y, z);
+					double[] pt = resolveAvailablePerchPoint(x, y, z, peers);
 					if(pt != null) {
 						double sc = dx * dx + dz * dz + Math.abs(dy) * 0.15D;
 						if(sc < bestScore) {
@@ -3433,7 +3463,7 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 				this.offlineCollideTicks = 0;
 				this.offlineRelocateTimer = 400 + this.rand.nextInt(500);
 			} else {
-				this.offlineSearchCooldown = 40;
+				this.offlineSearchCooldown = 100;
 			}
 		}
 
@@ -3491,7 +3521,7 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 						this.hasOfflinePerch = true;
 						this.offlineRelocateTimer = 360 + this.rand.nextInt(360);
 					} else {
-						this.offlineSearchCooldown = 25;
+						this.offlineSearchCooldown = 80;
 					}
 				} else {
 					setFlightFlag(1, false);
@@ -3521,10 +3551,15 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 	}
 
 	/** 就近正下方及周边 2 格内寻找可直接垂降的实心落脚点（室内防卡兜底）。 */
+	@SuppressWarnings("unchecked")
 	private boolean findDirectGroundOfflinePerch() {
 		int cx = MathHelper.floor_double(this.posX);
 		int cy = MathHelper.floor_double(this.posY);
 		int cz = MathHelper.floor_double(this.posZ);
+		AxisAlignedBB peerBox = AxisAlignedBB.getBoundingBox(
+				cx - 12.0D, Math.max(1.0D, cy - 14.0D), cz - 12.0D,
+				cx + 12.0D, cy + 6.0D, cz + 12.0D);
+		List<EntityAcidPetrel> peers = this.worldObj.getEntitiesWithinAABB(EntityAcidPetrel.class, peerBox);
 		for(int r = 0; r <= 2; r++) {
 			for(int dx = -r; dx <= r; dx++) {
 				for(int dz = -r; dz <= r; dz++) {
@@ -3535,7 +3570,7 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 					for(int dy = 0; dy >= -8; dy--) {
 						int y = cy + dy;
 						if(y < 2) break;
-						double[] pt = resolveAvailablePerchPoint(x, y, z);
+						double[] pt = resolveAvailablePerchPoint(x, y, z, peers);
 						if(pt == null) continue;
 						if(!hasClearFlightLine(this.posX, this.posY + 0.25D, this.posZ, pt[0], pt[1] + 0.30D, pt[2])) {
 							continue;
@@ -3556,10 +3591,17 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 	}
 
 	/** 在留守锚点 9 格范围内搜寻视线直达、无天花板阻隔的角落/靠墙/台面停栖点。 */
+	@SuppressWarnings("unchecked")
 	private boolean findOfflineCornerPerch(boolean preferDifferent) {
 		int hx = MathHelper.floor_double(this.offlineHomeX);
 		int hy = MathHelper.floor_double(this.offlineHomeY);
 		int hz = MathHelper.floor_double(this.offlineHomeZ);
+
+		// 一次查出周边全部同伴，消除内层循环数百次 20×12×20 AABB 重复扫描
+		AxisAlignedBB peerBox = AxisAlignedBB.getBoundingBox(
+				hx - 19.0D, Math.max(1.0D, hy - 10.0D), hz - 19.0D,
+				hx + 19.0D, hy + 10.0D, hz + 19.0D);
+		List<EntityAcidPetrel> peers = this.worldObj.getEntitiesWithinAABB(EntityAcidPetrel.class, peerBox);
 
 		double bestScore = -1.0E9D;
 		int bestX = 0, bestY = 0, bestZ = 0;
@@ -3584,7 +3626,7 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 							&& x == this.offlinePerchX && y == this.offlinePerchY && z == this.offlinePerchZ) {
 						continue;
 					}
-					double[] pt = resolveAvailablePerchPoint(x, y, z);
+					double[] pt = resolveAvailablePerchPoint(x, y, z, peers);
 					if(pt == null) continue;
 
 					// 必须与当前位置之间直线无实心墙体/天花板阻挡，杜绝试图穿墙/顶天花板去屋顶
@@ -3646,6 +3688,7 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 	}
 
 	private boolean isCornerWallBlock(int x, int y, int z) {
+		if(this.worldObj == null || !this.worldObj.blockExists(x, y, z)) return false;
 		Block b = this.worldObj.getBlock(x, y, z);
 		if(b == null || b == Blocks.air) return false;
 		Material m = b.getMaterial();
@@ -3877,7 +3920,7 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 	@SuppressWarnings("unchecked")
 	private boolean isShoulderSideFree(EntityPlayer owner, int side) {
 		List<EntityAcidPetrel> peers = this.worldObj.getEntitiesWithinAABB(
-				EntityAcidPetrel.class, owner.boundingBox.expand(64.0D, 48.0D, 64.0D));
+				EntityAcidPetrel.class, owner.boundingBox.expand(24.0D, 16.0D, 24.0D));
 		if(peers != null) {
 			for(int i = 0; i < peers.size(); i++) {
 				EntityAcidPetrel g = peers.get(i);
@@ -3894,7 +3937,7 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 		boolean leftTaken = false;
 		boolean rightTaken = false;
 		List<EntityAcidPetrel> peers = this.worldObj.getEntitiesWithinAABB(
-				EntityAcidPetrel.class, owner.boundingBox.expand(64.0D, 48.0D, 64.0D));
+				EntityAcidPetrel.class, owner.boundingBox.expand(24.0D, 16.0D, 24.0D));
 		if(peers != null) {
 			for(int i = 0; i < peers.size(); i++) {
 				EntityAcidPetrel g = peers.get(i);
@@ -4116,7 +4159,10 @@ public class EntityAcidPetrel extends EntityEuropaFlier {
 
 		double halfW = Math.max(0.32D, this.width * 0.52D);
 		double h = Math.max(0.58D, this.height + 0.12D);
-		// 从顶面略上方 0.02 格开始检测上方与四周空间是否完全净空、无阻挡无液体
+		// 从顶面略上方 0.02 格开始检测上方与四周空间是否完全净空、无阻挡无液体（严格校验周边 1 格已加载，绝不跨区块强载）
+		if(!this.worldObj.checkChunksExist(x - 1, Math.max(0, y), z - 1, x + 1, Math.min(255, y + 2), z + 1)) {
+			return null;
+		}
 		AxisAlignedBB standBox = AxisAlignedBB.getBoundingBox(
 				cx - halfW, topY + 0.02D, cz - halfW,
 				cx + halfW, topY + 0.02D + h, cz + halfW);

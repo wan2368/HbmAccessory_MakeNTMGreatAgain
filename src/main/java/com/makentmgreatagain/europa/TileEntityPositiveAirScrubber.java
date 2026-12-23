@@ -88,6 +88,8 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase
 	private EuropaCleanRoomManager.CleanCellVolume lastRoomCells = null;
 	private EuropaRoomAtmosphere roomAtmosphere = null;
 	private NBTTagCompound pendingAtmosphereNbt = null;
+	/** 命中未加载区块边界时的退避重试间隔（60 -> 120 -> 200 tick），防止强加载边缘每秒反复满范围 BFS。 */
+	private int unloadedBackoffTicks = 0;
 	private AudioWrapper audio;
 
 	protected ModulePortManFluidAdaptive moduleFluidPorts;
@@ -123,21 +125,25 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase
 			this.moduleFluidPorts.update(ports);
 			this.modulePowerPorts.update(ports);
 
-			// 定期重测气密状态（中小舱室每 10 tick 响应气闸开关门；大型厂房或室外未密封时放缓以节省服务器开销）
+			// 定期重测气密状态（中小舱室每 10 tick 响应气闸开关门；大型厂房或触及未加载边界时退避以节省服务器开销）
 			if(sealCheckTimer <= 0) {
 				recheckSeal();
 				if(pendingChunkReload) {
-					sealCheckTimer = 20;
-				} else if(!isSealed) {
-					sealCheckTimer = 40;
-				} else if(sealedVolume > 65536) {
-					sealCheckTimer = 60;
-				} else if(sealedVolume > 16384) {
-					sealCheckTimer = 40;
-				} else if(sealedVolume > 4096) {
-					sealCheckTimer = 20;
+					unloadedBackoffTicks = (unloadedBackoffTicks <= 0) ? 60 : Math.min(200, unloadedBackoffTicks * 2);
+					sealCheckTimer = unloadedBackoffTicks;
 				} else {
-					sealCheckTimer = 10;
+					unloadedBackoffTicks = 0;
+					if(!isSealed) {
+						sealCheckTimer = 40;
+					} else if(sealedVolume > 65536) {
+						sealCheckTimer = 60;
+					} else if(sealedVolume > 16384) {
+						sealCheckTimer = 40;
+					} else if(sealedVolume > 4096) {
+						sealCheckTimer = 20;
+					} else {
+						sealCheckTimer = 10;
+					}
 				}
 			} else {
 				sealCheckTimer--;
@@ -166,8 +172,8 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase
 					roomAtmosphere.setStatus(EuropaRoomAtmosphere.STATUS_SEALED, 0);
 					if(settleGas) {
 						roomAtmosphere.tickScrubberSecond(wetBoost);
+						syncFieldsFromAtmosphere();
 					}
-					syncFieldsFromAtmosphere();
 					this.roomAtmosphere = EuropaCleanRoomManager.updateRoomAtmosphere(
 							worldObj, xCoord, yCoord, zCoord, lastRoomCells, roomAtmosphere);
 					if(roomAtmosphere.isCompliantCleanRoom()) {
@@ -183,8 +189,8 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase
 					roomAtmosphere.setStatus(EuropaRoomAtmosphere.STATUS_SEALED, 0);
 					if(settleGas) {
 						roomAtmosphere.tickPassiveSecond();
+						syncFieldsFromAtmosphere();
 					}
-					syncFieldsFromAtmosphere();
 					this.roomAtmosphere = EuropaCleanRoomManager.updateRoomAtmosphere(
 							worldObj, xCoord, yCoord, zCoord, lastRoomCells, roomAtmosphere);
 					if(roomAtmosphere.isCompliantCleanRoom()) {
@@ -202,8 +208,8 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase
 					if(settleGas) {
 						float[] ventedPoll = roomAtmosphere.tickDepressurizeSecond(lastBreachCount);
 						EuropaCleanRoomManager.emitVentedPollutionOutdoors(worldObj, leakX, leakY, leakZ, ventedPoll);
+						syncFieldsFromAtmosphere();
 					}
-					syncFieldsFromAtmosphere();
 					if(roomAtmosphere.getRawAirRatio() >= 0.99F && !roomAtmosphere.hasSignificantNonRawGases()) {
 						roomAtmosphere.setStatus(
 								sealFailReason == EuropaCleanRoomManager.SealResult.FAIL_OVERSIZED
@@ -285,6 +291,7 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase
 		for(PortDef def : getPorts()) {
 			if(def == null || def.portConnections == null) continue;
 			for(DirPos con : def.portConnections) {
+				if(!worldObj.blockExists(con.getX(), con.getY(), con.getZ())) continue;
 				TileEntity te = worldObj.getTileEntity(con.getX(), con.getY(), con.getZ());
 				if(te instanceof TileEntityPipeBaseNT) {
 					FluidType pipeType = ((TileEntityPipeBaseNT) te).getType();
@@ -403,9 +410,16 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase
 		return this.roomAtmosphere;
 	}
 
+	/** 返回当前实测密闭房间所需的安全航天版大气泛洪半径（避免写死 50 格冲出强加载边界）。 */
+	public int getBoundedSpaceBlobRadius() {
+		if(!this.isSealed || this.lastRoomCells == null || this.lastRoomCells.isEmpty()) return 0;
+		return Math.max(4, Math.min(24, this.lastRoomCells.getMaxDistanceFrom(xCoord, yCoord + 3, zCoord) + 2));
+	}
+
 	/** 右键洗涤机时立即复检气密：若处于未密闭状态，递增高亮序号并立即同步至客户端标红漏气方块 7 秒。 */
 	public boolean triggerLeakHighlightOnClick() {
 		if(worldObj == null || worldObj.isRemote) return false;
+		this.unloadedBackoffTicks = 0;
 		recheckSeal();
 		if(this.pendingChunkReload) {
 			networkPackNT(100);

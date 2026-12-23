@@ -1,6 +1,13 @@
 package com.makentmgreatagain.hook;
 
+import com.hbm.handler.radiation.ChunkRadiationHandlerPRISM;
+
 import net.minecraft.block.Block;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.world.World;
+import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
+import net.minecraftforge.event.world.ChunkDataEvent;
 
 /**
  * PRISM 辐射阻力的材质加权。
@@ -138,5 +145,88 @@ public final class ThrexRadResistance {
 		float edge = resistance[boundary];
 		if(edge < 26_000F) return calculated;
 		return calculated + edge / 15F;
+	}
+
+	private static final String NBT_KEY_PRISM_CHECKSUM = "mnga_prism_cs_";
+	private static final String NBT_KEY_PRISM_DIRTY = "mnga_prism_dirty_";
+
+	/**
+	 * 由 ASM 注入 {@link ChunkRadiationHandlerPRISM#receiveChunkSave} 出口：
+	 * 持久化保存每个子区块的 {@code checksum}（以及尚未完成重建的脏标记），避免重启或区块重载后丢失校验和。
+	 */
+	public static void onPrismChunkSave(ChunkRadiationHandlerPRISM handler, ChunkDataEvent.Save event) {
+		if(handler == null || event == null || event.world == null || event.world.isRemote) return;
+		Chunk mcChunk = event.getChunk();
+		if(mcChunk == null) return;
+		ChunkRadiationHandlerPRISM.RadPerWorld radWorld = handler.perWorld.get(event.world);
+		if(radWorld == null) return;
+		ChunkRadiationHandlerPRISM.SubChunk[] chunk = radWorld.radiation.get(mcChunk.getChunkCoordIntPair());
+		if(chunk == null) return;
+		NBTTagCompound data = event.getData();
+		for(int i = 0; i < 16; i++) {
+			ChunkRadiationHandlerPRISM.SubChunk sub = chunk[i];
+			if(sub == null) continue;
+			if(sub.needsRebuild) {
+				data.setBoolean(NBT_KEY_PRISM_DIRTY + i, true);
+			} else {
+				data.setInteger(NBT_KEY_PRISM_CHECKSUM + i, sub.checksum);
+			}
+		}
+	}
+
+	/**
+	 * 由 ASM 注入 {@link ChunkRadiationHandlerPRISM#receiveChunkLoad} 出口：
+	 * 还原保存的 {@code checksum}；对尚未写入新标签的旧存档，直接按当前区块 LSB 数组求和初始化校验和，
+	 * 彻底阻止 HBM 在首次 {@code % 5} 轮询时对所有刚加载区块触发全量同步 {@code rebuild()}。
+	 */
+	public static void onPrismChunkLoad(ChunkRadiationHandlerPRISM handler, ChunkDataEvent.Load event) {
+		if(handler == null || event == null || event.world == null || event.world.isRemote) return;
+		Chunk mcChunk = event.getChunk();
+		if(mcChunk == null) return;
+		ChunkRadiationHandlerPRISM.RadPerWorld radWorld = handler.perWorld.get(event.world);
+		if(radWorld == null) return;
+		ChunkRadiationHandlerPRISM.SubChunk[] subChunks = radWorld.radiation.get(mcChunk.getChunkCoordIntPair());
+		if(subChunks == null) return;
+		NBTTagCompound data = event.getData();
+		ExtendedBlockStorage[] xbs = mcChunk.getBlockStorageArray();
+		for(int i = 0; i < 16; i++) {
+			ChunkRadiationHandlerPRISM.SubChunk sub = subChunks[i];
+			if(sub == null || sub.needsRebuild) continue;
+			if(data.getBoolean(NBT_KEY_PRISM_DIRTY + i)) {
+				sub.needsRebuild = true;
+				continue;
+			}
+			String csKey = NBT_KEY_PRISM_CHECKSUM + i;
+			if(data.hasKey(csKey)) {
+				sub.checksum = data.getInteger(csKey);
+			} else if(data.getBoolean("hfr_prism_exists_" + i)) {
+				ExtendedBlockStorage ebs = (xbs != null && i < xbs.length) ? xbs[i] : null;
+				sub.checksum = computePrismLsbChecksum(ebs);
+			}
+		}
+	}
+
+	/**
+	 * 由 ASM 替换 {@link ChunkRadiationHandlerPRISM#updateSystem} 中绕过 {@code rebuildAllowance} 的校验和失配重建：
+	 * 改为打上 {@code needsRebuild = true}，交由原有每 tick 25 子区块预算队列平滑消化，杜绝单 tick 卡死。
+	 */
+	public static ChunkRadiationHandlerPRISM.SubChunk markForThrottledRebuild(
+			ChunkRadiationHandlerPRISM.SubChunk sub, World world, int x, int y, int z) {
+		if(sub != null) {
+			sub.needsRebuild = true;
+		}
+		return sub;
+	}
+
+	private static int computePrismLsbChecksum(ExtendedBlockStorage ebs) {
+		if(ebs == null) return 0;
+		byte[] lsb = ebs.getBlockLSBArray();
+		if(lsb == null) return 0;
+		int sum = 0;
+		int len = Math.min(4096, lsb.length);
+		for(int idx = 0; idx < len; idx++) {
+			sum += lsb[idx];
+		}
+		return sum;
 	}
 }

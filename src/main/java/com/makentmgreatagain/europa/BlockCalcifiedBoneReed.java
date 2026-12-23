@@ -118,6 +118,10 @@ public class BlockCalcifiedBoneReed extends Block {
 
 	@Override
 	public boolean canPlaceBlockAt(World world, int x, int y, int z) {
+		return checkCanExist(world, x, y, z, false);
+	}
+
+	private boolean checkCanExist(World world, int x, int y, int z, boolean keepIfBorderUnloaded) {
 		Block below = world.getBlock(x, y - 1, z);
 		if(below == this) return true;
 		if(!isValidSubstrate(below)) return false;
@@ -126,17 +130,24 @@ public class BlockCalcifiedBoneReed extends Block {
 		if(EuropaLostMode.isEuropaWorld(world) && world.canBlockSeeTheSky(x, y, z)) {
 			return true;
 		}
+		boolean sawUnloaded = false;
 		for(int dx = -2; dx <= 2; dx++) {
 			for(int dz = -2; dz <= 2; dz++) {
 				if(dx == 0 && dz == 0) continue;
-				Block n1 = world.getBlock(x + dx, y - 1, z + dz);
-				Block n2 = world.getBlock(x + dx, y, z + dz);
+				int nx = x + dx;
+				int nz = z + dz;
+				if(!world.blockExists(nx, y, nz)) {
+					sawUnloaded = true;
+					continue;
+				}
+				Block n1 = world.getBlock(nx, y - 1, nz);
+				Block n2 = world.getBlock(nx, y, nz);
 				if(isHydrationBlock(n1) || isHydrationBlock(n2)) {
 					return true;
 				}
 			}
 		}
-		return false;
+		return keepIfBorderUnloaded && sawUnloaded;
 	}
 
 	public static boolean isValidSubstrate(Block b) {
@@ -158,7 +169,7 @@ public class BlockCalcifiedBoneReed extends Block {
 
 	@Override
 	public boolean canBlockStay(World world, int x, int y, int z) {
-		return canPlaceBlockAt(world, x, y, z);
+		return checkCanExist(world, x, y, z, true);
 	}
 
 	@Override

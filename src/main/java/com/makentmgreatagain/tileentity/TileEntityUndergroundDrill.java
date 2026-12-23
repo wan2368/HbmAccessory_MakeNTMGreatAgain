@@ -9,6 +9,7 @@ import com.hbm.inventory.UpgradeManagerNT;
 import com.hbm.inventory.fluid.FluidType;
 import com.hbm.inventory.fluid.Fluids;
 import com.hbm.inventory.fluid.tank.FluidTank;
+import com.hbm.items.machine.IItemFluidIdentifier;
 import com.hbm.items.machine.ItemMachineUpgrade;
 import com.hbm.items.machine.ItemMachineUpgrade.UpgradeType;
 import com.hbm.lib.Library;
@@ -225,9 +226,37 @@ public class TileEntityUndergroundDrill extends TileEntityMachineBase
 		ensureTankTypes();
 	}
 
+	/** 读取 GUI 槽位 7 中的流体识别码，动态切换并锁定左侧输入流体与右侧联动输出储罐。 */
+	private void updateFluidIdentifierSlot() {
+		ItemStack idStack = slots[7];
+		if(idStack != null && idStack.getItem() instanceof IItemFluidIdentifier) {
+			FluidType selected = ((IItemFluidIdentifier) idStack.getItem()).getType(worldObj, xCoord, yCoord, zCoord, idStack);
+			if(selected == null || selected == Fluids.NONE) {
+				if(this.fluidLocked) {
+					unlockFluidMode();
+				}
+			} else {
+				DrillRecipe rec = UndergroundDrillRecipes.matchByInputFluid(selected);
+				if(rec != null) {
+					boolean changed = (tanks[2].getTankType() != rec.inputFluid)
+							|| (tanks[0].getTankType() != rec.outputFluid0)
+							|| (tanks[1].getTankType() != rec.outputFluid1)
+							|| !this.fluidLocked;
+					if(changed) {
+						applyRecipeTanks(rec);
+						this.fluidLocked = true;
+						resetTargetCache();
+						this.markDirty();
+					}
+				}
+			}
+		}
+	}
+
 	@Override
 	public void updateEntity() {
 		if(!worldObj.isRemote) {
+			updateFluidIdentifierSlot();
 			ensureTankTypes();
 			this.setupAllPorts(getPorts());
 			this.updatePortPIFIFO();

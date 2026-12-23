@@ -66,7 +66,7 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 	// ---- 结构状态（同步至客户端供 HUD 显示）----
 	public boolean formed = false;
 	public byte status = STATUS_INCOMPLETE;
-	public String failKey = "mnga.mturbine.err.no_shell";
+	public String failKey = "mnga.mturbine.err.not_assembled";
 	public int diameter = 0;
 	public int length = 0;
 	public int stageCount = 0;
@@ -106,6 +106,8 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 	private double flywheelEnergy = 0.0D;
 	private double flywheelMaxEnergy = 1.0e7D;
 	private double casingEffBonus = 0.0D;
+	/** 默认不自动成型；仅当玩家右键定子成型成功（或从已成型存档读回）后才保持成型与周期完整性校验。 */
+	private boolean assembled = false;
 	private int scanCooldown = 0;
 	private boolean needsPortRebuild = true;
 	private int lastSyncTick = 0;
@@ -155,7 +157,111 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 	}
 
 	public void requestRescan() {
-		this.scanCooldown = 0;
+		if(this.assembled) {
+			this.scanCooldown = 0;
+		}
+	}
+
+	/** 玩家右键定子手动触发检测与成型（已成型时复检完整性）。 */
+	public void tryAssemble(EntityPlayer player) {
+		if(worldObj == null || worldObj.isRemote) return;
+		rescanStructure();
+		if(this.formed) {
+			this.assembled = true;
+			this.scanCooldown = 60;
+			if(this.needsPortRebuild) {
+				rebuildPorts();
+				this.needsPortRebuild = false;
+			}
+			this.markDirty();
+			this.networkPackNT(80);
+			worldObj.playSoundEffect(xCoord + 0.5D, yCoord + 0.5D, zCoord + 0.5D, "tile.piston.out", 0.6F, 0.9F);
+			if(player != null) {
+				ChatComponentTranslation msg = new ChatComponentTranslation(
+						"mnga.mturbine.msg.assembled",
+						Integer.valueOf(this.diameter),
+						Integer.valueOf(this.diameter),
+						Integer.valueOf(this.length),
+						Integer.valueOf(this.stageCount));
+				msg.getChatStyle().setColor(EnumChatFormatting.GREEN);
+				player.addChatComponentMessage(msg);
+			}
+		} else {
+			this.assembled = false;
+			if(this.needsPortRebuild) {
+				rebuildPorts();
+				this.needsPortRebuild = false;
+			}
+			this.markDirty();
+			this.networkPackNT(80);
+			if(player != null) {
+				String key = (this.failKey != null && !this.failKey.isEmpty())
+						? this.failKey : "mnga.mturbine.err.no_shell";
+				ChatComponentTranslation msg = new ChatComponentTranslation(
+						"mnga.mturbine.msg.assemble_failed",
+						new ChatComponentTranslation(key));
+				msg.getChatStyle().setColor(EnumChatFormatting.RED);
+				player.addChatComponentMessage(msg);
+			}
+		}
+	}
+
+	/** 玩家潜行空手右键已成型定子时主动解体，便于内部改装。 */
+	public void disassembleWithFeedback(EntityPlayer player) {
+		if(worldObj == null || worldObj.isRemote) return;
+		disassemble("mnga.mturbine.err.not_assembled");
+		worldObj.playSoundEffect(xCoord + 0.5D, yCoord + 0.5D, zCoord + 0.5D, "tile.piston.in", 0.6F, 0.9F);
+		if(player != null) {
+			ChatComponentTranslation msg = new ChatComponentTranslation("mnga.mturbine.msg.disassembled");
+			msg.getChatStyle().setColor(EnumChatFormatting.YELLOW);
+			player.addChatComponentMessage(msg);
+		}
+	}
+
+	public void disassemble(String reasonKey) {
+		boolean wasFormed = this.formed;
+		List<PortDef> oldIn = wasFormed ? new ArrayList<PortDef>(this.cachedInPorts) : Collections.<PortDef>emptyList();
+		List<PortDef> oldOut = wasFormed ? new ArrayList<PortDef>(this.cachedOutPorts) : Collections.<PortDef>emptyList();
+		List<PortDef> oldPwr = wasFormed ? new ArrayList<PortDef>(this.cachedPowerPorts) : Collections.<PortDef>emptyList();
+
+		this.assembled = false;
+		this.formed = false;
+		this.status = STATUS_INCOMPLETE;
+		this.failKey = (reasonKey != null && !reasonKey.isEmpty()) ? reasonKey : "mnga.mturbine.err.not_assembled";
+		this.spin = 0.0D;
+		this.flywheelEnergy = 0.0D;
+		this.efficiency = 0.0D;
+		this.lastOutputHe = 0L;
+		this.lastSteamUsed = 0;
+		this.lastExhaustOut = 0;
+		this.powerBuffer = 0L;
+		this.warningMask = 0;
+		this.diameter = 0;
+		this.length = 0;
+		this.negLen = 0;
+		this.posLen = 0;
+		this.stageCount = 0;
+		this.sliceMats = new byte[0];
+		this.sliceOuterR = new byte[0];
+		this.sliceBladeR = new byte[0];
+		this.cachedSliceSpecs = new ModularTurbineMath.SliceSpec[0];
+		this.windowCoords = new byte[0];
+		this.portCoords = new byte[0];
+		this.metrics = new ModularTurbineMath.TurbineMetrics();
+		for(int i = 0; i < this.bladeCounts.length; i++) this.bladeCounts[i] = 0;
+		this.cachedInPorts.clear();
+		this.cachedOutPorts.clear();
+		this.cachedPowerPorts.clear();
+
+		if(wasFormed) {
+			rebuildPorts();
+			this.needsPortRebuild = false;
+			syncPortList(oldIn);
+			syncPortList(oldOut);
+			syncPortList(oldPwr);
+		}
+		this.markDirty();
+		this.networkPackNT(80);
 	}
 
 	public boolean containsBlock(int x, int y, int z) {
@@ -216,9 +322,18 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 			this.tanks[1].setTankType(ex);
 			this.tanks[1].setFill(0);
 			this.needsPortRebuild = true;
-			this.scanCooldown = 0;
+			if(this.assembled) {
+				rescanStructure();
+				if(!this.formed) {
+					this.assembled = false;
+				}
+				rebuildPorts();
+				this.needsPortRebuild = false;
+				this.scanCooldown = 60;
+			}
 			this.markDirty();
 			this.syncPortBlocks();
+			this.networkPackNT(80);
 		}
 		if(player != null && !worldObj.isRemote) {
 			ChatComponentTranslation msg = new ChatComponentTranslation(
@@ -255,11 +370,20 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 			return;
 		}
 
-		if(this.scanCooldown <= 0) {
-			rescanStructure();
-			this.scanCooldown = 60;
-		} else {
-			this.scanCooldown--;
+		if(this.assembled) {
+			if(this.scanCooldown <= 0) {
+				rescanStructure();
+				if(!this.formed) {
+					// 已成型结构若被破坏则解散，需重新右键定子成型
+					this.assembled = false;
+					this.markDirty();
+				}
+				this.scanCooldown = 60;
+			} else {
+				this.scanCooldown--;
+			}
+		} else if(this.formed) {
+			disassemble("mnga.mturbine.err.not_assembled");
 		}
 
 		int statorMeta = getStatorMeta();
@@ -398,8 +522,12 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 		int oldInCount = this.cachedInPorts.size();
 		int oldOutCount = this.cachedOutPorts.size();
 		int oldPwrCount = this.cachedPowerPorts.size();
+		List<PortDef> oldIn = wasFormed ? new ArrayList<PortDef>(this.cachedInPorts) : Collections.<PortDef>emptyList();
+		List<PortDef> oldOut = wasFormed ? new ArrayList<PortDef>(this.cachedOutPorts) : Collections.<PortDef>emptyList();
+		List<PortDef> oldPwr = wasFormed ? new ArrayList<PortDef>(this.cachedPowerPorts) : Collections.<PortDef>emptyList();
 
 		this.formed = false;
+		this.failKey = "";
 		this.cachedInPorts.clear();
 		this.cachedOutPorts.clear();
 		this.cachedPowerPorts.clear();
@@ -428,7 +556,7 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 			this.formed = true;
 			this.metrics = ModularTurbineMath.evaluateSlices(
 					this.cachedSliceSpecs, getStatorMeta(), this.tanks[0].getTankType());
-			this.metrics.efficiency *= (1.0D + this.casingEffBonus);
+			this.metrics.efficiency = Math.min(ModularTurbineMath.MAX_EFFICIENCY, this.metrics.efficiency * (1.0D + this.casingEffBonus));
 			this.efficiency = this.metrics.efficiency;
 			this.warningMask = this.metrics.warnings;
 			this.profileType = (byte) this.metrics.profileType;
@@ -436,15 +564,27 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 			this.exitD = (byte) this.metrics.exitD;
 			this.cavityCount = (byte) this.metrics.cavityCount;
 
-			int bore = Math.max(1, this.diameter - 2);
-			int scale = Math.max(1, bore * bore);
-			int targetIn = Math.min(8_000_000, Math.max(BASE_IN_TANK, 16_000 * scale));
-			int targetOut = Math.min(40_000_000, Math.max(BASE_OUT_TANK, targetIn * 4));
+			FT_Coolable trait = this.tanks[0].getTankType().getTrait(FT_Coolable.class);
+			long reqPerTick = (trait != null && this.metrics.maxOpsPerTick > 0)
+					? (long) this.metrics.maxOpsPerTick * (long) trait.amountReq : 0L;
+			long outPerTick = (trait != null && this.metrics.maxOpsPerTick > 0)
+					? (long) this.metrics.maxOpsPerTick * (long) trait.amountProduced : 0L;
+			// 严格对齐原版工业汽轮机 5t 进汽缓冲（每 tick 最多消耗 20%）与 10t 排汽缓冲，随 4 档蒸汽 10:1 精准缩放
+			int targetIn = (int) Math.min(16_000_000L, Math.max(1_000L, reqPerTick * 5L));
+			int targetOut = (int) Math.min(40_000_000L, Math.max(4_000L, outPerTick * 10L));
 			this.tanks[0].changeTankSize(targetIn);
 			this.tanks[1].changeTankSize(targetOut);
 		} else {
+			if(this.failKey == null || this.failKey.isEmpty()) {
+				this.failKey = "mnga.mturbine.err.no_shell";
+			}
 			this.metrics = new ModularTurbineMath.TurbineMetrics();
 			this.efficiency = 0.0D;
+			if(wasFormed) {
+				syncPortList(oldIn);
+				syncPortList(oldOut);
+				syncPortList(oldPwr);
+			}
 		}
 
 		if(wasFormed != this.formed || oldDiameter != this.diameter || oldLength != this.length
@@ -452,6 +592,9 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 				|| oldOutCount != this.cachedOutPorts.size() || oldPwrCount != this.cachedPowerPorts.size()) {
 			this.needsPortRebuild = true;
 			this.lastSyncTick = 10;
+			if(wasFormed != this.formed) {
+				this.networkPackNT(80);
+			}
 		}
 	}
 
@@ -461,7 +604,9 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 		// 1. 从定子核心探测端墙半径 r0（奇数截面 3..15）
 		int r0 = detectEndWallRadius(xCoord, yCoord, zCoord, perp);
 		if(r0 < 1 || r0 > 7 || !isFullShellWall(xCoord, yCoord, zCoord, perp, r0)) {
-			this.failKey = "mnga.mturbine.err.no_shell";
+			if(this.failKey == null || this.failKey.isEmpty()) {
+				this.failKey = "mnga.mturbine.err.no_shell";
+			}
 			return false;
 		}
 
@@ -515,7 +660,9 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 		}
 
 		if(oppDist < 2) {
-			if(this.failKey == null || this.failKey.isEmpty()) this.failKey = "mnga.mturbine.err.open_shell";
+			if(this.failKey == null || this.failKey.isEmpty() || "mnga.mturbine.err.no_shell".equals(this.failKey)) {
+				this.failKey = "mnga.mturbine.err.open_shell";
+			}
 			return false;
 		}
 		int totalLen = oppDist + 1;
@@ -831,6 +978,7 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 		String profKey = "mnga.mturbine.profile.uniform";
 		if(this.profileType == ModularTurbineMath.PROFILE_DIVERGING) profKey = "mnga.mturbine.profile.diverging";
 		else if(this.profileType == ModularTurbineMath.PROFILE_CONVERGING) profKey = "mnga.mturbine.profile.converging";
+		else if(this.profileType == ModularTurbineMath.PROFILE_LAVAL) profKey = "mnga.mturbine.profile.laval";
 		else if(this.profileType == ModularTurbineMath.PROFILE_MIXED) profKey = "mnga.mturbine.profile.mixed";
 		text.add(EnumChatFormatting.DARK_AQUA + I18nUtil.resolveKey("mnga.mturbine.hud.profile",
 				I18nUtil.resolveKey(profKey),
@@ -1085,6 +1233,14 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 		this.tanks[0].readFromNBT(nbt, "tankIn");
 		this.tanks[1].readFromNBT(nbt, "tankOut");
 		this.flywheelEnergy = nbt.getDouble("flywheel");
+		if(nbt.hasKey("assembled")) {
+			this.assembled = nbt.getBoolean("assembled");
+		} else {
+			this.assembled = (this.flywheelEnergy > 0.0D
+					|| this.tanks[0].getFill() > 0
+					|| this.tanks[1].getFill() > 0);
+		}
+		this.failKey = this.assembled ? "mnga.mturbine.err.no_shell" : "mnga.mturbine.err.not_assembled";
 		this.scanCooldown = 0;
 		this.needsPortRebuild = true;
 	}
@@ -1095,6 +1251,7 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 		this.tanks[0].writeToNBT(nbt, "tankIn");
 		this.tanks[1].writeToNBT(nbt, "tankOut");
 		nbt.setDouble("flywheel", this.flywheelEnergy);
+		nbt.setBoolean("assembled", this.assembled && this.formed);
 	}
 
 	@Override

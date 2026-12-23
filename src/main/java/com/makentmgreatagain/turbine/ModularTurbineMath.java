@@ -36,6 +36,10 @@ public final class ModularTurbineMath {
 	public static final int PROFILE_DIVERGING = 1;
 	public static final int PROFILE_CONVERGING = 2;
 	public static final int PROFILE_MIXED = 3;
+	public static final int PROFILE_LAVAL = 4;
+
+	/** 最高允许热力学效率上限（优异渐扩/拉瓦尔构型配高阶叶片与强化机壳可突破 100%，最高 125%）。 */
+	public static final double MAX_EFFICIENCY = 1.25D;
 
 	public static int getSteamTier(FluidType type) {
 		if(type == null) return -1;
@@ -119,8 +123,8 @@ public final class ModularTurbineMath {
 
 	public static final StatorSpec[] STATORS = new StatorSpec[] {
 		new StatorSpec(0, "copper",    250_000L, 0.92D),
-		new StatorSpec(1, "gold",    2_500_000L, 0.97D),
-		new StatorSpec(2, "bscco",  50_000_000L, 1.00D)
+		new StatorSpec(1, "gold",      900_000L, 0.97D),
+		new StatorSpec(2, "bscco",   3_000_000L, 1.00D)
 	};
 
 	public static StatorSpec getStator(int meta) {
@@ -130,19 +134,19 @@ public final class ModularTurbineMath {
 
 	public static int getIdealStagesMin(int tier) {
 		switch(tier) {
-		case TIER_HOT:      return 3;
+		case TIER_HOT:      return 4;
 		case TIER_SUPERHOT: return 5;
-		case TIER_ULTRAHOT: return 7;
-		default:            return 2;
+		case TIER_ULTRAHOT: return 6;
+		default:            return 3;
 		}
 	}
 
 	public static int getIdealStagesMax(int tier) {
 		switch(tier) {
-		case TIER_HOT:      return 6;
-		case TIER_SUPERHOT: return 9;
+		case TIER_HOT:      return 9;
+		case TIER_SUPERHOT: return 10;
 		case TIER_ULTRAHOT: return 12;
-		default:            return 4;
+		default:            return 8;
 		}
 	}
 
@@ -164,32 +168,41 @@ public final class ModularTurbineMath {
 		}
 	}
 
-	/** 理想渐扩比区间（出口内腔面积 / 入口内腔面积） */
+	/**
+	 * 有效气动流通截面积（按连续环形截面 {@code (outerD - 1)²} 折算：3→4、5→16、7→36、9→64…），
+	 * 消除方块离散尺寸下 {@code 3×3 (1²)} 跳到 {@code 5×5 (3²)} 出现 9 倍面积断崖的反直觉误判。
+	 */
+	public static double getEffectiveFlowArea(int outerD) {
+		double effD = Math.max(1.0D, outerD - 1.0D);
+		return effD * effD;
+	}
+
+	/** 理想渐扩比区间（按有效气动截面积 {@link #getEffectiveFlowArea} 计：3→5 为 4.0，5→7 为 2.25，3→7 为 9.0）。 */
 	public static double getIdealExpansionMin(int tier) {
 		switch(tier) {
 		case TIER_HOT:      return 1.5D;
-		case TIER_SUPERHOT: return 2.2D;
-		case TIER_ULTRAHOT: return 3.0D;
-		default:            return 1.0D;
+		case TIER_SUPERHOT: return 2.0D;
+		case TIER_ULTRAHOT: return 2.5D;
+		default:            return 1.2D;
 		}
 	}
 
 	public static double getIdealExpansionMax(int tier) {
 		switch(tier) {
-		case TIER_HOT:      return 3.5D;
-		case TIER_SUPERHOT: return 6.0D;
-		case TIER_ULTRAHOT: return 9.0D;
-		default:            return 2.5D;
+		case TIER_HOT:      return 5.5D;
+		case TIER_SUPERHOT: return 9.5D;
+		case TIER_ULTRAHOT: return 16.0D;
+		default:            return 4.2D;
 		}
 	}
 
-	/** 单格内腔每 tick 基准冷却配方次数 */
+	/** 单格内腔每 tick 基准冷却配方次数（严格对齐 HBM 工业汽轮机 1000:100:10:1 蒸汽级联比） */
 	public static double getBaseOpsPerBore(int tier) {
 		switch(tier) {
-		case TIER_HOT:      return 2000.0D;
-		case TIER_SUPERHOT: return 1000.0D;
-		case TIER_ULTRAHOT: return 1000.0D;
-		default:            return 20.0D;
+		case TIER_HOT:      return 900.0D;
+		case TIER_SUPERHOT: return 90.0D;
+		case TIER_ULTRAHOT: return 9.0D;
+		default:            return 90.0D;
 		}
 	}
 
@@ -326,8 +339,37 @@ public final class ModularTurbineMath {
 		m.cavityCount = cavityCount;
 		if(activeStages <= 0) return m;
 
+		// 判定构型：等径 / 单调渐扩 / 单调渐缩 / 拉瓦尔缩放 (中→小喉部→中/大) / 杂乱变径
+		int throatFirst = -1;
+		int throatLast = -1;
+		for(int i = 0; i < slices.length; i++) {
+			if(slices[i].getOuterD() == minOuterD) {
+				if(throatFirst < 0) throatFirst = i;
+				throatLast = i;
+			}
+		}
+		boolean isLavalProfile = false;
+		if(incSteps > 0 && decSteps > 0 && firstOuterD > minOuterD && lastOuterD > minOuterD
+				&& lastOuterD >= firstOuterD && throatFirst > 0 && throatLast < slices.length - 1) {
+			boolean ok = true;
+			// 喉部区间内必须保持最小截面，排除多峰波浪形 (如 5-3-5-3-5)
+			for(int i = throatFirst; i <= throatLast; i++) {
+				if(slices[i].getOuterD() != minOuterD) { ok = false; break; }
+			}
+			// 喉部前段单调收敛 (中→小)
+			for(int i = 1; ok && i <= throatFirst; i++) {
+				if(slices[i].getOuterD() > slices[i - 1].getOuterD()) ok = false;
+			}
+			// 喉部后段单调扩张 (小→中→大)
+			for(int i = throatLast + 1; ok && i < slices.length; i++) {
+				if(slices[i].getOuterD() < slices[i - 1].getOuterD()) ok = false;
+			}
+			isLavalProfile = ok;
+		}
+
 		if(incSteps > 0 && decSteps == 0) m.profileType = PROFILE_DIVERGING;
 		else if(decSteps > 0 && incSteps == 0) m.profileType = PROFILE_CONVERGING;
+		else if(isLavalProfile) m.profileType = PROFILE_LAVAL;
 		else if(incSteps > 0 && decSteps > 0) m.profileType = PROFILE_MIXED;
 		else m.profileType = PROFILE_UNIFORM;
 
@@ -391,13 +433,14 @@ public final class ModularTurbineMath {
 		m.tipSealFactor = tipPenaltyWeight > 0.0D ? (weightedTipEff / tipPenaltyWeight) : 1.0D;
 		if(anyTipLeak) m.warnings |= WARN_TIP_LEAKAGE;
 
-		// ---- 2. 膨胀比 / 渐扩加成 / 渐缩背压壅塞 ----
-		double inletArea = slices[0].getBoreArea();
-		double exitArea = slices[slices.length - 1].getBoreArea();
-		double expRatio = exitArea / Math.max(1.0D, inletArea);
+		// ---- 2. 膨胀比 / 渐扩热效加成 / 拉瓦尔缩放冲动爆发 / 渐缩背压壅塞 ----
+		double inletEffArea = getEffectiveFlowArea(firstOuterD);
+		double exitEffArea = getEffectiveFlowArea(lastOuterD);
+		double expRatio = exitEffArea / Math.max(1.0D, inletEffArea);
 		double idealExpMin = getIdealExpansionMin(tier);
 		double idealExpMax = getIdealExpansionMax(tier);
 		double expFactor = 1.0D;
+		double profileFlowMult = 1.0D;
 
 		if(m.profileType == PROFILE_CONVERGING) {
 			// 前宽后窄：严重背压壅塞
@@ -405,9 +448,10 @@ public final class ModularTurbineMath {
 			expFactor = Math.max(0.42D, 1.0D - shrink * 0.72D);
 			m.warnings |= WARN_CONVERGING;
 		} else if(m.profileType == PROFILE_DIVERGING) {
+			// 单调渐扩：极致热效率流（省蒸汽，最高 +18% 绝热膨胀加成）
 			if(expRatio >= idealExpMin && expRatio <= idealExpMax) {
 				double progress = Math.min(1.0D, (expRatio - 1.0D) / Math.max(0.5D, idealExpMax - 1.0D));
-				expFactor = 1.06D + progress * 0.12D; // 最高 +18% 真实绝热膨胀加成
+				expFactor = 1.06D + progress * 0.12D;
 			} else if(expRatio > idealExpMax) {
 				double over = Math.min(1.0D, (expRatio - idealExpMax) / Math.max(2.0D, idealExpMax));
 				expFactor = Math.max(0.84D, 1.12D - over * 0.28D);
@@ -415,8 +459,42 @@ public final class ModularTurbineMath {
 			} else {
 				expFactor = 1.04D + Math.min(0.06D, (expRatio - 1.0D) * 0.05D);
 			}
+		} else if(m.profileType == PROFILE_LAVAL) {
+			// 拉瓦尔缩放（中→小喉部→中/大）：超音速冲动加速流，小幅让渡峰值热效换取 +15%~+35% 单机高吞吐
+			boolean throatHasCavity = false;
+			for(int i = Math.max(0, throatFirst - 1); i <= Math.min(slices.length - 1, throatLast + 1); i++) {
+				if(slices[i].bladeR < 0 || slices[i].totalBlades <= 0) {
+					throatHasCavity = true;
+					break;
+				}
+			}
+			double nozzleRatio = exitEffArea / Math.max(1.0D, getEffectiveFlowArea(minOuterD));
+			if(lastOuterD > firstOuterD) {
+				// 真正缩放扩张（中→小→大 / 中→小→中→大）：最高 +35% 吞吐 + 适度效率增益
+				profileFlowMult = 1.25D + (throatHasCavity ? (tier >= TIER_HOT ? 0.10D : 0.05D) : 0.0D);
+				if(nozzleRatio >= idealExpMin && nozzleRatio <= idealExpMax) {
+					double progress = Math.min(1.0D, (nozzleRatio - 1.0D) / Math.max(0.5D, idealExpMax - 1.0D));
+					expFactor = 1.04D + progress * 0.06D; // +4% ~ +10%
+				} else if(nozzleRatio > idealExpMax) {
+					double over = Math.min(1.0D, (nozzleRatio - idealExpMax) / Math.max(2.0D, idealExpMax));
+					expFactor = Math.max(0.86D, 1.08D - over * 0.22D);
+					m.warnings |= WARN_OVER_EXPAND;
+				} else {
+					expFactor = 1.02D + Math.min(0.04D, (nozzleRatio - 1.0D) * 0.03D);
+				}
+			} else {
+				// 对称缩喉（中→小→中）：中性效率 +15%~+20% 冲动吞吐
+				profileFlowMult = 1.15D + (throatHasCavity ? 0.05D : 0.0D);
+				if(nozzleRatio > idealExpMax * 1.25D) {
+					double over = Math.min(1.0D, (nozzleRatio - idealExpMax * 1.25D) / Math.max(2.0D, idealExpMax));
+					expFactor = Math.max(0.88D, 1.00D - over * 0.12D);
+					m.warnings |= WARN_OVER_EXPAND;
+				} else {
+					expFactor = 1.00D;
+				}
+			}
 		} else if(m.profileType == PROFILE_MIXED) {
-			// 凹凸混合：轻微流动损失
+			// 无序凹凸混合：轻微流动损失
 			expFactor = 0.90D;
 			if(lastOuterD < firstOuterD) m.warnings |= WARN_CONVERGING;
 		} else {
@@ -425,7 +503,7 @@ public final class ModularTurbineMath {
 		}
 		m.expansionFactor = expFactor;
 
-		// ---- 3. 突扩湍流与空腔均压室补偿 ----
+		// ---- 3. 突扩湍流与空腔均压室补偿（允许轴向任意间隔留空，不再因多段空腔扣效） ----
 		double cavFactor = 1.0D;
 		int unbuffered = abruptSteps - bufferedAbrupt;
 		if(unbuffered > 0) {
@@ -435,12 +513,6 @@ public final class ModularTurbineMath {
 		if(bufferedAbrupt > 0) {
 			// 空腔充当均流扩压室：大幅挽回突扩损失（净损仅 -2%）
 			cavFactor -= bufferedAbrupt * 0.02D;
-		}
-		int maxFreeCavities = Math.max(1, neededCavities);
-		if(cavityCount > maxFreeCavities) {
-			int excess = cavityCount - maxFreeCavities;
-			cavFactor -= excess * 0.035D;
-			m.warnings |= WARN_EXCESS_CAVITY;
 		}
 		m.cavityFactor = Math.max(0.55D, cavFactor);
 
@@ -472,14 +544,36 @@ public final class ModularTurbineMath {
 		m.diameterFactor = diamFactor;
 
 		StatorSpec stator = getStator(statorMeta);
-		m.efficiency = Math.max(0.12D, baseBladeEff * stageFactor * diamFactor
-				* m.expansionFactor * m.cavityFactor * m.tipSealFactor * m.materialFactor * stator.effMult);
+		m.efficiency = Math.min(MAX_EFFICIENCY, Math.max(0.12D, baseBladeEff * stageFactor * diamFactor
+				* m.expansionFactor * m.cavityFactor * m.tipSealFactor * m.materialFactor * stator.effMult));
 
-		// ---- 6. 吞吐上限：受最小流通喉部截面积限制（真实可压缩流连续性瓶颈） ----
+		// ---- 6. 吞吐上限：高压进汽段蒸汽密度高，渐扩/拉瓦尔构型不再被最细喉部死卡，而是按入口加权平均叶片扫掠面积平滑通流 ----
 		double avgBladeArea = (double) sumBladeArea / (double) activeStages;
-		double effectiveArea = Math.min(avgBladeArea * 1.15D, minBoreArea * (1.0D + (avgBladeArea > minBoreArea ? 0.35D : 0.0D)));
-		double stageFlowBonus = 0.70D + 0.30D * Math.min(1.0D, (double) activeStages / (double) sMin);
-		m.maxOpsPerTick = Math.max(1, (int) Math.round(getBaseOpsPerBore(tier) * Math.max(1.0D, effectiveArea) * m.avgThroughputMult * stageFlowBonus));
+		double inletBoreArea = slices[0].getBoreArea();
+		double effectiveArea;
+		if(m.profileType == PROFILE_DIVERGING || m.profileType == PROFILE_LAVAL) {
+			double inletFlowCap = (inletBoreArea + 2.0D) * 2.5D;
+			effectiveArea = (avgBladeArea <= inletFlowCap)
+					? avgBladeArea
+					: (inletFlowCap + (avgBladeArea - inletFlowCap) * 0.35D);
+		} else if(m.profileType == PROFILE_CONVERGING) {
+			effectiveArea = Math.min(avgBladeArea, minBoreArea * 1.15D);
+		} else if(m.profileType == PROFILE_MIXED) {
+			effectiveArea = Math.min(avgBladeArea, minBoreArea * 1.60D + 2.0D);
+		} else {
+			effectiveArea = avgBladeArea;
+		}
+		double stageFlowBonus;
+		if(activeStages < sMin) {
+			stageFlowBonus = 0.55D + 0.25D * ((double) activeStages / (double) Math.max(1, sMin));
+		} else if(activeStages <= sMax) {
+			double t = (sMax > sMin) ? ((double) (activeStages - sMin) / (double) (sMax - sMin)) : 1.0D;
+			stageFlowBonus = 0.80D + 0.40D * t;
+		} else {
+			stageFlowBonus = 1.20D;
+		}
+		m.maxOpsPerTick = Math.max(1, (int) Math.round(getBaseOpsPerBore(tier) * Math.max(1.0D, effectiveArea)
+				* m.avgThroughputMult * stageFlowBonus * profileFlowMult));
 		return m;
 	}
 }

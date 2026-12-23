@@ -1,6 +1,7 @@
 package com.makentmgreatagain.container;
 
 import com.hbm.inventory.SlotTakeOnly;
+import com.hbm.items.machine.IItemFluidIdentifier;
 import com.hbm.items.machine.ItemMachineUpgrade;
 import com.makentmgreatagain.tileentity.TileEntityUndergroundDrill;
 
@@ -11,7 +12,7 @@ import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
 
 /**
- * 地下开采钻容器（对齐 202×189 新版 GUI 贴图：左电槽 + 左蒸汽槽 + 右可燃冰混合物输出槽（左列）+ 右水输出槽（右列）+ 双升级槽）。
+ * 地下开采钻容器（对齐 202×189 新版 GUI 贴图：左电池槽 + 左流体识别码槽 + 右主产物/副产物输出槽 + 双升级槽）。
  */
 public class ContainerUndergroundDrill extends Container {
 
@@ -22,15 +23,22 @@ public class ContainerUndergroundDrill extends Container {
 
 		// 0: 电池槽
 		this.addSlotToContainer(new Slot(te, 0, 8, 54));
-		// 1~2: 水储罐导出容器输入 / 输出（显示在右列，槽位号保持不变以兼容旧存档）
+		// 1~2: 右列副产物储罐导出容器输入 / 输出（槽位号保持不变以兼容旧存档）
 		this.addSlotToContainer(new Slot(te, 1, 148, 18));
 		this.addSlotToContainer(new SlotTakeOnly(te, 2, 148, 54));
-		// 3~4: 可燃冰混合物储罐导出容器输入 / 输出（显示在左列，主产物放左边）
+		// 3~4: 左列主产物储罐导出容器输入 / 输出
 		this.addSlotToContainer(new Slot(te, 3, 112, 18));
 		this.addSlotToContainer(new SlotTakeOnly(te, 4, 112, 54));
 		// 5~6: 升级槽
 		this.addSlotToContainer(new Slot(te, 5, 174, 32));
 		this.addSlotToContainer(new Slot(te, 6, 174, 50));
+		// 7: 左侧输入流体识别码槽
+		this.addSlotToContainer(new Slot(te, 7, 26, 54) {
+			@Override
+			public boolean isItemValid(ItemStack stack) {
+				return stack != null && stack.getItem() instanceof IItemFluidIdentifier;
+			}
+		});
 
 		// 玩家背包（3×9）
 		for(int i = 0; i < 3; i++) {
@@ -54,12 +62,16 @@ public class ContainerUndergroundDrill extends Container {
 			ItemStack stack = slot.getStack();
 			copy = stack.copy();
 
-			if(index <= 6) {
-				if(!this.mergeItemStack(stack, 7, this.inventorySlots.size(), true)) {
+			if(index <= 7) {
+				if(!this.mergeItemStack(stack, 8, this.inventorySlots.size(), true)) {
 					return null;
 				}
 			} else {
-				if(stack.getItem() instanceof ItemMachineUpgrade) {
+				if(stack.getItem() instanceof IItemFluidIdentifier) {
+					if(!this.mergeItemStack(stack, 7, 8, false)) {
+						return null;
+					}
+				} else if(stack.getItem() instanceof ItemMachineUpgrade) {
 					if(!this.mergeItemStack(stack, 5, 7, true)) {
 						return null;
 					}

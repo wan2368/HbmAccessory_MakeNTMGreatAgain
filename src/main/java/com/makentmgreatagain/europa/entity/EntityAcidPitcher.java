@@ -670,12 +670,15 @@ public class EntityAcidPitcher extends EntityMob implements IVomitResistant {
 
 	/** 检查目标是否已被周边其他捕酸笼锁定或正在吞食，彻底避免多株抢锁同一目标。 */
 	@SuppressWarnings("unchecked")
-	private boolean isTargetClaimedByOtherPitcher(Entity target) {
-		if(target == null) return true;
-		int tid = target.getEntityId();
-		List<EntityAcidPitcher> others = this.worldObj.getEntitiesWithinAABB(
+	private List<EntityAcidPitcher> getNearbyPitchers() {
+		return this.worldObj.getEntitiesWithinAABB(
 				EntityAcidPitcher.class, this.boundingBox.expand(24.0D, 16.0D, 24.0D));
-		if(others == null) return false;
+	}
+
+	private boolean isTargetClaimedByList(Entity target, List<EntityAcidPitcher> others) {
+		if(target == null) return true;
+		if(others == null || others.isEmpty()) return false;
+		int tid = target.getEntityId();
 		for(int i = 0; i < others.size(); i++) {
 			EntityAcidPitcher o = others.get(i);
 			if(o == null || o == this || !o.isEntityAlive()) continue;
@@ -691,6 +694,7 @@ public class EntityAcidPitcher extends EntityMob implements IVomitResistant {
 		List<EntityPlayer> list = this.worldObj.getEntitiesWithinAABB(
 				EntityPlayer.class, this.boundingBox.expand(1.5D, 0.8D, 1.5D));
 		if(list == null || list.isEmpty()) return null;
+		List<EntityAcidPitcher> others = getNearbyPitchers();
 
 		EntityPlayer best = null;
 		double bestDist = WILD_GRAB_RANGE * WILD_GRAB_RANGE;
@@ -698,7 +702,7 @@ public class EntityAcidPitcher extends EntityMob implements IVomitResistant {
 			EntityPlayer p = list.get(i);
 			if(p == null || !p.isEntityAlive() || p.capabilities.isCreativeMode) continue;
 			if(p.ridingEntity != null) continue;
-			if(isTargetClaimedByOtherPitcher(p)) continue;
+			if(isTargetClaimedByList(p, others)) continue;
 			double dx = p.posX - this.posX;
 			double dz = p.posZ - this.posZ;
 			double dy = Math.abs(p.posY - this.posY);
@@ -718,6 +722,7 @@ public class EntityAcidPitcher extends EntityMob implements IVomitResistant {
 				EntityCorroShrike.class,
 				this.boundingBox.expand(TONGUE_CROW_RANGE, TONGUE_CROW_RANGE, TONGUE_CROW_RANGE));
 		if(crows == null || crows.isEmpty()) return null;
+		List<EntityAcidPitcher> others = getNearbyPitchers();
 
 		EntityCorroShrike best = null;
 		double bestDist = TONGUE_CROW_RANGE * TONGUE_CROW_RANGE;
@@ -725,7 +730,7 @@ public class EntityAcidPitcher extends EntityMob implements IVomitResistant {
 			EntityCorroShrike c = crows.get(i);
 			if(c == null || !c.isEntityAlive()) continue;
 			if(c.posY < this.posY - 1.5D || c.posY > this.posY + 12.5D) continue;
-			if(isTargetClaimedByOtherPitcher(c)) continue;
+			if(isTargetClaimedByList(c, others)) continue;
 			double dSq = this.getDistanceSqToEntity(c);
 			if(dSq <= bestDist && this.canEntityBeSeen(c)) {
 				bestDist = dSq;
@@ -740,13 +745,14 @@ public class EntityAcidPitcher extends EntityMob implements IVomitResistant {
 		List<EntityLivingBase> list = this.worldObj.getEntitiesWithinAABB(
 				EntityLivingBase.class, this.boundingBox.expand(2.2D, 1.4D, 2.2D));
 		if(list == null || list.isEmpty()) return null;
+		List<EntityAcidPitcher> others = getNearbyPitchers();
 
 		EntityLivingBase best = null;
 		double bestDist = TAMED_CLOSE_RANGE * TAMED_CLOSE_RANGE;
 		for(int i = 0; i < list.size(); i++) {
 			EntityLivingBase e = list.get(i);
 			if(!isEdibleMobForTamed(e)) continue;
-			if(isTargetClaimedByOtherPitcher(e)) continue;
+			if(isTargetClaimedByList(e, others)) continue;
 			double dx = e.posX - this.posX;
 			double dz = e.posZ - this.posZ;
 			double dSq = dx * dx + dz * dz;

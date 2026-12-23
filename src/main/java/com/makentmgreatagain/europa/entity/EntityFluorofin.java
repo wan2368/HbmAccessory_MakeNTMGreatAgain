@@ -80,7 +80,8 @@ public class EntityFluorofin extends EntityEuropaFish {
 		int surfY = EuropaLostMode.SEA_LEVEL - 1;
 		for(int dx = -3; dx <= 3; dx += 3) {
 			for(int dz = -3; dz <= 3; dz += 3) {
-				if(!isAcidSeawater(this.worldObj.getBlock(bx + dx, surfY, bz + dz))) {
+				if(!this.worldObj.blockExists(bx + dx, surfY, bz + dz)
+						|| !isAcidSeawater(this.worldObj.getBlock(bx + dx, surfY, bz + dz))) {
 					return false;
 				}
 			}
@@ -224,7 +225,7 @@ public class EntityFluorofin extends EntityEuropaFish {
 				int rx = bx + this.rand.nextInt(15) - 7;
 				int ry = by + this.rand.nextInt(7) - 3;
 				int rz = bz + this.rand.nextInt(15) - 7;
-				if(ry < 5 || ry > 250) continue;
+				if(ry < 5 || ry > 250 || !this.worldObj.blockExists(rx, ry, rz)) continue;
 				int lv = this.worldObj.getBlock(rx, ry, rz).getLightValue(this.worldObj, rx, ry, rz);
 				if(lv > bestLight) {
 					bestLight = lv;

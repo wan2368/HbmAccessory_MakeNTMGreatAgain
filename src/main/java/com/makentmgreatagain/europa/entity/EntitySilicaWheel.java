@@ -95,6 +95,13 @@ public class EntitySilicaWheel extends EntityMob implements IVomitResistant {
 	}
 
 	@Override
+	protected void updateEntityActionState() {
+		// 禁用原版地面 EntityCreature.updateWanderPath() 与 EntityMob 寻路，防止深海废路径 A* 强载外圈 5×5 区块
+		++this.entityAge;
+		this.despawnEntity();
+	}
+
+	@Override
 	protected void applyEntityAttributes() {
 		super.applyEntityAttributes();
 		this.getEntityAttribute(SharedMonsterAttributes.maxHealth).setBaseValue(250.0D);
