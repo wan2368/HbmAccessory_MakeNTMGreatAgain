@@ -18,6 +18,11 @@ public class TileEntityDeepSeaNodule extends TileEntity {
 	public int uses = MAX_USES;
 
 	@Override
+	public boolean canUpdate() {
+		return false;
+	}
+
+	@Override
 	public void readFromNBT(NBTTagCompound nbt) {
 		super.readFromNBT(nbt);
 		if(nbt.hasKey("uses")) this.uses = nbt.getInteger("uses");

@@ -143,8 +143,14 @@ public class BlockAdjustableVent extends BlockContainer implements ILookOverlay,
 					Integer.valueOf(vent.flowRate * 20)));
 		}
 
-		String kpaStr = String.format(Locale.US, "%.1f", Float.valueOf(vent.syncedPressureKpa));
-		String atmStr = String.format(Locale.US, "%.2f", Float.valueOf(vent.syncedPressureAtm));
+		float dispKpa = vent.syncedPressureKpa;
+		float dispAtm = vent.syncedPressureAtm;
+		if(dispKpa > 1.0F && com.makentmgreatagain.europa.EuropaLostMode.isEuropaWorld(world)) {
+			dispKpa = Math.max(0.0F, dispKpa + com.makentmgreatagain.europa.EuropaStormManager.computePressureRipple(world.getTotalWorldTime()));
+			dispAtm = dispKpa / 101.325F;
+		}
+		String kpaStr = String.format(Locale.US, "%.1f", Float.valueOf(dispKpa));
+		String atmStr = String.format(Locale.US, "%.2f", Float.valueOf(dispAtm));
 		text.add(EnumChatFormatting.WHITE + StatCollector.translateToLocalFormatted(
 				"mnga.vent.hud.pressure", kpaStr, atmStr));
 

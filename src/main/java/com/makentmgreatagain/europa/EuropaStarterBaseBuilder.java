@@ -1305,7 +1305,7 @@ public final class EuropaStarterBaseBuilder {
 			placeFullFluidTank(w, tankBlock, 13, INSIDE_Y,  1, ForgeDirection.WEST, Fluids.OXYGEN, createPreferredOxyPinwheel());
 		}
 
-		// 4) 主舱东南角警示机位 (X = 6..7, Y = 67..69, Z = 3..4)：预装 1 台满电且带 8,000 mB 淡水的「正压空气洗涤机」
+		// 4) 主舱东南角警示机位 (X = 6..7, Y = 67..69, Z = 3..4)：预装 1 台满电「正压空气洗涤机」
 		if(com.makentmgreatagain.init.ModBlocks.positive_air_scrubber instanceof BlockPositiveAirScrubber) {
 			BlockPositiveAirScrubber scrubberBlock =
 					(BlockPositiveAirScrubber) com.makentmgreatagain.init.ModBlocks.positive_air_scrubber;
@@ -1316,9 +1316,7 @@ public final class EuropaStarterBaseBuilder {
 			if(ste instanceof TileEntityPositiveAirScrubber) {
 				TileEntityPositiveAirScrubber sc = (TileEntityPositiveAirScrubber) ste;
 				sc.power = TileEntityPositiveAirScrubber.MAX_POWER;
-				sc.tank.setTankType(Fluids.WATER);
-				sc.tank.setFill(8_000);
-				sc.hazeLevel = 0.0F; // 初始密闭孤台开局已完成空气净化
+				sc.hazeLevel = 0.0F; // 初始密闭孤台开局预充 25 kPa 氧气、0 CO2
 				sc.markDirty();
 			}
 		}
@@ -1538,6 +1536,9 @@ public final class EuropaStarterBaseBuilder {
 			com.makentmgreatagain.init.ModBlocks.machine_selective_intake != null
 					? new ItemStack(com.makentmgreatagain.init.ModBlocks.machine_selective_intake, 1)
 					: (ModBlocks.machine_intake != null ? new ItemStack(ModBlocks.machine_intake, 1) : null),
+			com.makentmgreatagain.init.ModBlocks.machine_adjustable_vent != null
+					? new ItemStack(com.makentmgreatagain.init.ModBlocks.machine_adjustable_vent, 1)
+					: null,
 			ModBlocks.machine_drain != null ? new ItemStack(ModBlocks.machine_drain, 1) : null,
 			ModBlocks.fluid_duct_neo != null ? new ItemStack(ModBlocks.fluid_duct_neo, 16) : null
 		});

@@ -37,6 +37,17 @@ public class EuropaAtmosphereSyncPacket implements IMessage {
 	/** bit 0 = toxic, bit 1 = corrosive, bit 2 = flammable */
 	public byte[] otherGasFlags = new byte[0];
 
+	/** 服务端权威计算的室内气体可视化与生理反馈（仅欧罗巴室内有效，非欧罗巴恒为 0）。 */
+	public int gasFogColor = 0xBAB572;
+	public float gasFogDensity = 0.0F;
+	/** -1 = 贴地沉降（氯气/光气/芥子气等），0 = 中性，1 = 上浮（蒸汽/氨/氚等）。 */
+	public byte gasBuoyancy = 0;
+	/** 服务端结合玩家面具/PLSS/防化服后算出的主观生理晕影强度 [0..1]（戴齐防护时恒为 0）。 */
+	public float gasVignetteStrength = 0.0F;
+	public int gasVignetteColor = 0xA8C832;
+	/** bit 0 = 吸入毒气呛咳，bit 1 = 腐蚀气酸蚀嘶嘶声，bit 2 = 放射性气体盖革咔哒声。 */
+	public byte gasAudioFlags = 0;
+
 	public EuropaAtmosphereSyncPacket() {}
 
 	public EuropaAtmosphereSyncPacket(float hazeLevel) {
@@ -111,6 +122,21 @@ public class EuropaAtmosphereSyncPacket implements IMessage {
 			this.otherGasRatios = new float[0];
 			this.otherGasFlags = new byte[0];
 		}
+		if(buf.isReadable()) {
+			this.gasFogColor = buf.readInt();
+			this.gasFogDensity = buf.readFloat();
+			this.gasBuoyancy = buf.readByte();
+			this.gasVignetteStrength = buf.readFloat();
+			this.gasVignetteColor = buf.readInt();
+			this.gasAudioFlags = buf.readByte();
+		} else {
+			this.gasFogColor = 0xBAB572;
+			this.gasFogDensity = 0.0F;
+			this.gasBuoyancy = 0;
+			this.gasVignetteStrength = 0.0F;
+			this.gasVignetteColor = 0xA8C832;
+			this.gasAudioFlags = 0;
+		}
 	}
 
 	@Override
@@ -139,6 +165,12 @@ public class EuropaAtmosphereSyncPacket implements IMessage {
 				buf.writeByte(this.otherGasFlags != null && i < this.otherGasFlags.length ? this.otherGasFlags[i] : 0);
 			}
 		}
+		buf.writeInt(this.gasFogColor);
+		buf.writeFloat(this.gasFogDensity);
+		buf.writeByte(this.gasBuoyancy);
+		buf.writeFloat(this.gasVignetteStrength);
+		buf.writeInt(this.gasVignetteColor);
+		buf.writeByte(this.gasAudioFlags);
 	}
 
 	public static class Handler implements IMessageHandler<EuropaAtmosphereSyncPacket, IMessage> {
@@ -149,6 +181,10 @@ public class EuropaAtmosphereSyncPacket implements IMessage {
 						message.hazeLevel, message.inEuropaWorld, message.dimensionId,
 						message.roomStatus, message.roomO2Ratio, message.roomCO2Ratio,
 						message.roomOtherRatio, message.roomHazardFlags);
+				MakeNTMGreatAgain.proxy.setEuropaGasVisualState(
+						message.inEuropaWorld, message.dimensionId,
+						message.gasFogColor, message.gasFogDensity, message.gasBuoyancy,
+						message.gasVignetteStrength, message.gasVignetteColor, message.gasAudioFlags);
 				if(message.hasDetectorDetail) {
 					MakeNTMGreatAgain.proxy.setEuropaDetectorDetail(
 							message.pressureKpa, message.roomVolume,

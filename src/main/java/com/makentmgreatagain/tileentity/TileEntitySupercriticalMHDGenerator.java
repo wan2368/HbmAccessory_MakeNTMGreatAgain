@@ -160,7 +160,7 @@ public class TileEntitySupercriticalMHDGenerator extends TileEntityMachineBase
 			tanks[1].setFill(tanks[1].getFill() + ops * WATER_PER_MB);
 			this.powerBuffer = (long) ops * HE_PER_MB;
 			this.operational = true;
-			this.markDirty();
+			this.markChanged();
 		}
 
 		this.networkPackNT(150);

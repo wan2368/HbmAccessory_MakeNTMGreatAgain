@@ -8,8 +8,14 @@ import java.util.UUID;
 import java.util.WeakHashMap;
 
 import com.hbm.blocks.BlockDummyable;
+import com.hbm.inventory.fluid.trait.FT_Combustible;
+import com.hbm.inventory.fluid.trait.FT_Combustible.FuelGrade;
+import com.hbm.inventory.fluid.trait.FT_Flammable;
+import com.hbm.items.ModItems;
 import com.hbm.module.machine.ModuleMachineBase;
+import com.hbm.saveddata.satellites.SatelliteBase;
 import com.hbm.tileentity.TileEntityMachineBase;
+import com.hbm.tileentity.bomb.TileEntityLaunchPadBase;
 import com.hbm.tileentity.machine.TileEntityCondenser;
 import com.hbm.tileentity.machine.TileEntityDiFurnace;
 import com.hbm.tileentity.machine.TileEntityElectrolyser;
@@ -17,6 +23,7 @@ import com.hbm.tileentity.machine.TileEntityFireboxBase;
 import com.hbm.tileentity.machine.TileEntityFurnaceBrick;
 import com.hbm.tileentity.machine.TileEntityFurnaceIron;
 import com.hbm.tileentity.machine.TileEntityHeaterOilburner;
+import com.hbm.tileentity.machine.TileEntityLaunchpadSoyuz;
 import com.hbm.tileentity.machine.TileEntityMachineArcWelder;
 import com.hbm.tileentity.machine.TileEntityMachineAssemblyFactory;
 import com.hbm.tileentity.machine.TileEntityMachineAssemblyMachine;
@@ -28,21 +35,33 @@ import com.hbm.tileentity.machine.TileEntityMachineCombustionEngine;
 import com.hbm.tileentity.machine.TileEntityMachineCrystallizer;
 import com.hbm.tileentity.machine.TileEntityMachineDiesel;
 import com.hbm.tileentity.machine.TileEntityMachineGasCent;
+import com.hbm.tileentity.machine.TileEntityMachineIntake;
 import com.hbm.tileentity.machine.TileEntityMachineMixer;
 import com.hbm.tileentity.machine.TileEntityMachinePUREX;
 import com.hbm.tileentity.machine.TileEntityMachinePrecAss;
+import com.hbm.tileentity.machine.TileEntityMachineRadarNT;
 import com.hbm.tileentity.machine.TileEntityMachineRotaryFurnace;
+import com.hbm.tileentity.machine.TileEntityMachineSatDock;
+import com.hbm.tileentity.machine.TileEntityMachineSatLink;
 import com.hbm.tileentity.machine.TileEntityMachineSolderingStation;
 import com.hbm.tileentity.machine.TileEntityMachineSuperComputer;
+import com.hbm.tileentity.machine.TileEntityMachineTrackingRadar;
 import com.hbm.tileentity.machine.TileEntityMachineTurbineGas;
 import com.hbm.tileentity.machine.TileEntityMachineTurbofan;
 import com.hbm.tileentity.machine.TileEntityMachineWoodBurner;
+import com.hbm.tileentity.machine.TileEntitySolarBoiler;
+import com.hbm.tileentity.machine.TileEntitySolarMirror;
+import com.hbm.tileentity.machine.TileEntitySoyuzLauncher;
 import com.hbm.tileentity.machine.TileEntityTowerLarge;
 import com.hbm.tileentity.machine.TileEntityTowerSmall;
 import com.hbm.tileentity.machine.oil.TileEntityMachineGasFlare;
+import com.hbm.tileentity.network.TileEntityDroneCrate;
+import com.hbm.tileentity.network.TileEntityDroneDock;
 import com.makentmgreatagain.europa.EuropaCleanRoomManager;
 import com.makentmgreatagain.europa.EuropaLostMode;
 import com.makentmgreatagain.europa.EuropaRoomAtmosphere;
+import com.makentmgreatagain.europa.EuropaSpaceCompat;
+import com.makentmgreatagain.europa.EuropaStormManager;
 import com.makentmgreatagain.tileentity.TileEntityAdvancedAutocrafter;
 import com.makentmgreatagain.tileentity.TileEntityElectrolyzerReborn;
 import com.makentmgreatagain.tileentity.TileEntityHybridCatalyticFractionTower;
@@ -52,6 +71,7 @@ import com.makentmgreatagain.tileentity.TileEntityIndustrialGasTurbine;
 import com.makentmgreatagain.tileentity.TileEntityLargeCatalyticChemicalFactory;
 import com.makentmgreatagain.tileentity.TileEntityLargeCentrifuge;
 import com.makentmgreatagain.tileentity.TileEntityLargeThermalPowerStation;
+import com.makentmgreatagain.tileentity.TileEntitySelectiveIntake;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -65,6 +85,7 @@ import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
+import net.minecraftforge.common.util.ForgeDirection;
 
 /**
  * 欧罗巴维度机器准入与环境限制统一 Hook：
@@ -93,6 +114,9 @@ public final class EuropaMachineEnvHook {
 	/** 按 TE 实例记录上次扣氧的世界 tick，防止同一 tick 内多次调用 breatheAir 造成双倍扣氧。 */
 	private static final Map<TileEntity, Long> LAST_BURN_O2_TICK =
 			Collections.synchronizedMap(new WeakHashMap<TileEntity, Long>());
+	/** 暂存原版火箱（加热炉/燃烧室）因缺氧窒息前的 burnHeat，待氧气恢复时无损恢复产热速率。 */
+	private static final Map<TileEntityFireboxBase, Integer> SAVED_FIREBOX_HEAT =
+			Collections.synchronizedMap(new WeakHashMap<TileEntityFireboxBase, Integer>());
 
 	private EuropaMachineEnvHook() {}
 
@@ -100,6 +124,7 @@ public final class EuropaMachineEnvHook {
 	public static void clearAllServerState() {
 		INTERACT_HINT_COOLDOWN.clear();
 		LAST_BURN_O2_TICK.clear();
+		SAVED_FIREBOX_HEAT.clear();
 	}
 
 	public static void clearPlayer(UUID uid) {
@@ -150,13 +175,16 @@ public final class EuropaMachineEnvHook {
 				|| te instanceof TileEntityIndustrialBrewer;
 	}
 
-	/** 检查精密/化工机器当前是否处于允许运行的环境（非欧罗巴恒为 true；欧罗巴内必须位于达标正压洁净室）。 */
+	/** 检查精密/化工机器当前是否处于允许运行的环境（非欧罗巴恒为 true；欧罗巴内需处于达标洁净室或航天版原生可呼吸室内）。 */
 	public static boolean canOperatePrecisionOrChem(TileEntity te) {
 		if(te == null || te.getWorldObj() == null || te.getWorldObj().isRemote) return true;
 		World world = te.getWorldObj();
 		if(!EuropaLostMode.isEuropaWorld(world)) return true;
 		EuropaRoomAtmosphere room = EuropaCleanRoomManager.getRoomAtmosphereAtColumn(world, te.xCoord, te.yCoord, te.zCoord, 1);
-		return room != null && room.isCompliantCleanRoom();
+		if(room != null) {
+			return room.isCompliantCleanRoom();
+		}
+		return com.makentmgreatagain.europa.EuropaSpaceCompat.isBreathableBySpaceModAt(world, te.xCoord, te.yCoord + 1, te.zCoord);
 	}
 
 	/** 由 ASM 注入 {@link ModuleMachineBase#canProcess}：统一门控装配机、装配工厂、化工厂、大型化工厂、精密装配机与 PUREX。 */
@@ -195,7 +223,7 @@ public final class EuropaMachineEnvHook {
 	}
 
 	/** 按机组规模返回燃烧设备每秒消耗氧气量（140–650 mB/s，产出等量 CO2）：
-	 *  保证 1–3 台常见燃烧炉（复式炼焦炉/加热炉/高炉）能在单台洗涤机房间中正常运行，但会缓慢掉氧无法长期稳态挂机。 */
+	 *  保证 1–3 台常见燃烧炉（加热炉/燃烧室/高炉）能在洁净室中正常运行，但会持续掉氧并积累二氧化碳。 */
 	public static float getCombustionO2PerSecond(TileEntity te) {
 		if(te == null) return 180.0F;
 		if(te instanceof TileEntityLargeThermalPowerStation) return 650.0F;
@@ -212,29 +240,42 @@ public final class EuropaMachineEnvHook {
 				|| te instanceof TileEntityMachineGasFlare) {
 			return 240.0F;
 		}
-		return 140.0F; // 复式炼焦炉、木炭发电机、砖炉、铁炉、原版熔炉等中小型燃烧炉
+		return 140.0F; // 高炉（遗留）、火力发电机、砖砌炉、铁炉、原版熔炉等中小型燃烧炉
 	}
 
 	/**
 	 * 航天版专用统一入口：由 ASM 注入 {@code TileEntityMachineBase.breatheAir(World, int, int, int, int)}。
-	 * 返回值编码：{@code -1} = 非欧罗巴维度（继续执行航天版原逻辑）；{@code 0} = 欧罗巴缺氧拒行；{@code 1} = 欧罗巴达标洁净室准行并已扣氧。
+	 * 返回值编码：{@code -1} = 交回航天版原逻辑；{@code 0} = 缺氧/高 CO2 拒行；{@code 1} = 达标密闭室准行并已扣氧产 CO2。
 	 */
 	public static int interceptSpaceBreatheAir(World world, int x, int y, int z, int amount) {
-		if(world == null || !EuropaLostMode.isEuropaWorld(world)) return -1;
-		if(world.isRemote) return 1;
+		if(world == null || world.provider == null) return -1;
+		boolean isEuropa = EuropaLostMode.isEuropaWorld(world);
+		if(!isEuropa && !EuropaCleanRoomManager.hasAnyRoomsInDimension(world.provider.dimensionId)) return -1;
+		if(world.isRemote) return isEuropa ? 1 : -1;
 
 		EuropaRoomAtmosphere room = findRoomAtMachine(world, x, y, z);
-		if(room == null || !room.isCompliantCleanRoom()) {
+		if(room == null) {
+			if(!isEuropa) return -1;
+			// 纯航天版原生空气泵房间（未放置本附属洗涤机）交回航天版原生 breatheAir 结算
+			if(com.makentmgreatagain.europa.EuropaSpaceCompat.isBreathableBySpaceModAt(world, x, y + 1, z)) {
+				return -1;
+			}
 			return 0;
 		}
-		if(room.getO2Ratio() < 0.05F || room.getOxygenMb() < 5.0F) {
+		if(!room.isCompliantCleanRoom()) {
 			return 0;
 		}
-		if(amount <= 0) {
-			return 1;
+		if(room.getO2Kpa() < EuropaRoomAtmosphere.O2_MILD_LOW_KPA
+				|| room.getCO2Kpa() >= EuropaRoomAtmosphere.CO2_SEVERE_KPA
+				|| room.getOxygenMb() < 5.0F) {
+			return 0;
 		}
 		TileEntity te = world.blockExists(x, y, z) ? world.getTileEntity(x, y, z) : null;
-		float perTick = getCombustionO2PerSecond(te) / 20.0F;
+		boolean shouldConsume = (amount > 0) || shouldSpaceZeroAmountConsumeO2(te);
+		if(!shouldConsume) {
+			return 1;
+		}
+		float perTick = (getCombustionO2PerSecond(te) * room.getCombustionO2Multiplier()) / 20.0F;
 		if(te != null) {
 			long now = world.getTotalWorldTime();
 			Long prev = LAST_BURN_O2_TICK.get(te);
@@ -247,64 +288,225 @@ public final class EuropaMachineEnvHook {
 	}
 
 	/**
+	 * 航天版中部分燃烧设备会固定传 {@code breatheAir(0)} 或每 5 tick 才传 1 次正值（其余 4 tick 传 0）；
+	 * 此处区分「正在实际燃烧的 0 参数调用」与「待机/满热/点火预检的 0 参数调用」，避免少扣或空扣氧气。
+	 */
+	private static boolean shouldSpaceZeroAmountConsumeO2(TileEntity te) {
+		if(te == null) return false;
+		if(te instanceof TileEntityFireboxBase) {
+			TileEntityFireboxBase fb = (TileEntityFireboxBase) te;
+			return fb.burnTime > 0 && fb.heatEnergy < fb.getMaxHeat();
+		}
+		if(te instanceof TileEntityDiFurnace) {
+			return ((TileEntityDiFurnace) te).canProcess();
+		}
+		if(te instanceof TileEntityFurnaceBrick) {
+			return ((TileEntityFurnaceBrick) te).burnTime > 0;
+		}
+		if(te instanceof TileEntityFurnaceIron || te instanceof TileEntityMachineCombustionEngine) {
+			// 航天版仅在 canSmelt() / 实际烧油分支内调用 breatheAir，每 5 tick 传正值、其余 4 tick 传 0
+			return true;
+		}
+		if(te instanceof TileEntityMachineTurbineGas) {
+			// startup() 阶段 state == -1 不耗氧；online 阶段 state == 1 低油门向下取整为 0 时仍正常耗氧
+			return ((TileEntityMachineTurbineGas) te).state == 1;
+		}
+		return false;
+	}
+
+	/**
+	 * 原版 HBM（无 breatheAir）燃烧机器布尔判定的返回值过滤：
+	 * 仅在原方法已确认「具备原料/燃料/空间可运行（返回 true）」后才进行需氧门控与扣氧，彻底杜绝空机待机偷耗室内氧气。
+	 */
+	public static boolean filterBaseCombustionReturn(TileEntity te, boolean originalResult) {
+		if(!originalResult || HAS_SPACE_BREATHE_AIR) return originalResult;
+		if(te instanceof TileEntityFurnaceBrick) {
+			return consumeCombustionOxygen(te, ((TileEntityFurnaceBrick) te).burnTime > 0);
+		}
+		if(te instanceof TileEntityMachineTurbineGas) {
+			TileEntityMachineTurbineGas tg = (TileEntityMachineTurbineGas) te;
+			if(tg.state == 0) return true;
+			boolean running = (tg.state == 1 && tg.tanks != null && tg.tanks.length >= 2
+					&& tg.tanks[0].getFill() > 0 && tg.tanks[1].getFill() > 0);
+			return consumeCombustionOxygen(te, running);
+		}
+		return consumeCombustionOxygen(te, true);
+	}
+
+	/**
 	 * 原版 HBM（无 breatheAir）燃烧机器统一门控与扣氧入口（航天版运行时自动跳过，防止与 breatheAir 双扣氧）。
 	 * @param consumeNow 本 tick 是否实际处于燃烧耗氧状态（为 false 时仅校验是否可点火）
 	 */
 	public static boolean checkBaseHbmCombustion(TileEntity te, boolean consumeNow) {
 		if(HAS_SPACE_BREATHE_AIR) return true;
+		if(te instanceof TileEntityMachineDiesel) {
+			TileEntityMachineDiesel d = (TileEntityMachineDiesel) te;
+			if(!d.isOn || d.tank == null || d.tank.getFill() <= 0 || !d.hasAcceptableFuel()
+					|| (d.getWorldObj() != null && d.getWorldObj().isBlockIndirectlyGettingPowered(d.xCoord, d.yCoord, d.zCoord))) {
+				return true;
+			}
+		}
 		return consumeCombustionOxygen(te, consumeNow);
 	}
 
-	/** 供原版 HBM ASM 过滤燃烧机器布尔开关字段（如 isOn / doesBurn），不修改原字段值且无栈帧变动。 */
+	/** 供原版 HBM ASM 过滤燃烧机器布尔开关字段（如 isOn / doesBurn），仅在实际烧燃料时扣氧，避免空箱/满热/红石停机时白扣氧气。 */
 	public static boolean filterBaseCombustionFlag(TileEntity te, boolean flag) {
 		if(!flag || HAS_SPACE_BREATHE_AIR) return flag;
-		return consumeCombustionOxygen(te, true);
+		if(te == null || te.getWorldObj() == null || te.getWorldObj().isRemote) return flag;
+		if(!EuropaLostMode.isEuropaWorld(te.getWorldObj())) return flag;
+
+		boolean consumeNow = true;
+		if(te instanceof TileEntityHeaterOilburner) {
+			TileEntityHeaterOilburner ob = (TileEntityHeaterOilburner) te;
+			consumeNow = ob.heatEnergy < ob.maxHeatEnergy
+					&& ob.tank != null && ob.tank.getFill() > 0
+					&& ob.tank.getTankType() != null
+					&& ob.tank.getTankType().hasTrait(FT_Flammable.class);
+		} else if(te instanceof TileEntityMachineCombustionEngine) {
+			TileEntityMachineCombustionEngine ce = (TileEntityMachineCombustionEngine) te;
+			int fill = (ce.tank != null ? ce.tank.getFill() * 10 : 0) + ce.tenth;
+			consumeNow = ce.setting > 0 && fill > 0
+					&& ce.slots != null && ce.slots.length > 2 && ce.slots[2] != null
+					&& ce.slots[2].getItem() == ModItems.piston_set
+					&& ce.tank.getTankType() != null
+					&& ce.tank.getTankType().hasTrait(FT_Combustible.class);
+		} else if(te instanceof TileEntityMachineWoodBurner) {
+			TileEntityMachineWoodBurner wb = (TileEntityMachineWoodBurner) te;
+			if(!wb.liquidBurn) {
+				consumeNow = wb.burnTime > 0 && wb.power < TileEntityMachineWoodBurner.maxPower;
+			} else {
+				consumeNow = wb.power < TileEntityMachineWoodBurner.maxPower
+						&& wb.tank != null && wb.tank.getFill() > 0
+						&& wb.tank.getTankType() != null
+						&& wb.tank.getTankType().hasTrait(FT_Flammable.class);
+			}
+		} else if(te instanceof TileEntityMachineGasFlare) {
+			TileEntityMachineGasFlare gf = (TileEntityMachineGasFlare) te;
+			consumeNow = gf.isOn && !gf.tilted
+					&& gf.tank != null && gf.tank.getFill() > 0
+					&& gf.tank.getTankType() != null
+					&& gf.tank.getTankType().hasTrait(FT_Flammable.class);
+		}
+		return consumeCombustionOxygen(te, consumeNow);
 	}
 
 	/** 供原版 HBM ASM 过滤涡扇发动机（TileEntityMachineTurbofan）的燃烧量 amountToBurn。 */
 	public static int filterBaseTurbofanBurn(TileEntity te, int amountToBurn) {
 		if(amountToBurn <= 0 || HAS_SPACE_BREATHE_AIR) return amountToBurn;
+		if(te instanceof TileEntityMachineTurbofan) {
+			TileEntityMachineTurbofan tf = (TileEntityMachineTurbofan) te;
+			if(tf.tank == null || tf.tank.getTankType() == null
+					|| !tf.tank.getTankType().hasTrait(FT_Combustible.class)
+					|| tf.tank.getTankType().getTrait(FT_Combustible.class).getGrade() != FuelGrade.AERO) {
+				return amountToBurn;
+			}
+			World w = tf.getWorldObj();
+			if(w != null && !w.isRemote) {
+				ForgeDirection dir = ForgeDirection.getOrientation(tf.getBlockMetadata() - 10).getRotation(ForgeDirection.UP);
+				ForgeDirection rot = dir.getRotation(ForgeDirection.DOWN);
+				int[][] con = new int[][] {
+					{ tf.xCoord + rot.offsetX, tf.yCoord, tf.zCoord + rot.offsetZ },
+					{ tf.xCoord + rot.offsetX - dir.offsetX, tf.yCoord, tf.zCoord + rot.offsetZ - dir.offsetZ },
+					{ tf.xCoord - rot.offsetX, tf.yCoord, tf.zCoord - rot.offsetZ },
+					{ tf.xCoord - rot.offsetX - dir.offsetX, tf.yCoord, tf.zCoord - rot.offsetZ - dir.offsetZ }
+				};
+				for(int i = 0; i < con.length; i++) {
+					if(w.blockExists(con[i][0], con[i][1], con[i][2])
+							&& w.isBlockIndirectlyGettingPowered(con[i][0], con[i][1], con[i][2])) {
+						return amountToBurn;
+					}
+				}
+			}
+		}
 		return consumeCombustionOxygen(te, true) ? amountToBurn : 0;
 	}
 
-	/** 供原版 HBM ASM 过滤火箱/木炭发电机燃料点火时长（未在达标洁净室或无氧时拒绝消耗新燃料）。 */
+	/** 供原版 HBM ASM 过滤火箱/火力发电机燃料点火时长（未在达标洁净室或无氧时拒绝消耗新燃料）。 */
 	public static int filterBaseFuelIgniteTime(TileEntity te, int burnTime) {
 		if(burnTime <= 0 || HAS_SPACE_BREATHE_AIR) return burnTime;
 		return consumeCombustionOxygen(te, false) ? burnTime : 0;
 	}
 
-	/** 供原版 HBM ASM 过滤火箱（TileEntityFireboxBase）运行状态：无氧时暂停产热并返还当 tick 燃烧时间。 */
+	/**
+	 * 供原版 HBM ASM 过滤火箱（燃烧室/加热炉 {@link TileEntityFireboxBase}）运行状态：
+	 * <ul>
+	 *   <li>满热保温（{@code heatEnergy >= getMaxHeat()}）时不消耗氧气；</li>
+	 *   <li>实际燃烧产热时消耗氧气，若缺氧/高 CO2 则熄火冷却、退还当 tick 燃烧时长并暂存 {@code burnHeat} 以便氧气恢复后续烧。</li>
+	 * </ul>
+	 */
 	public static boolean filterBaseFireboxWasOn(TileEntityFireboxBase te, boolean wasOn) {
-		if(!wasOn || HAS_SPACE_BREATHE_AIR) return wasOn;
-		if(consumeCombustionOxygen(te, true)) return true;
-		if(te != null && te.burnTime >= 0 && te.burnTime < te.maxBurnTime) {
+		if(!wasOn || HAS_SPACE_BREATHE_AIR || te == null || te.getWorldObj() == null || te.getWorldObj().isRemote) {
+			return wasOn;
+		}
+		if(!EuropaLostMode.isEuropaWorld(te.getWorldObj())) {
+			return wasOn;
+		}
+		boolean activelyBurning = te.heatEnergy < te.getMaxHeat();
+		if(consumeCombustionOxygen(te, activelyBurning)) {
+			if(te.burnHeat <= 0 && te.burnTime > 0) {
+				Integer saved = SAVED_FIREBOX_HEAT.remove(te);
+				te.burnHeat = (saved != null && saved.intValue() > 0)
+						? saved.intValue()
+						: Math.max(100, te.getBaseHeat());
+			} else {
+				SAVED_FIREBOX_HEAT.remove(te);
+			}
+			return true;
+		}
+		if(te.burnHeat > 0) {
+			SAVED_FIREBOX_HEAT.put(te, Integer.valueOf(te.burnHeat));
+		}
+		if(activelyBurning && te.burnTime >= 0 && te.burnTime < te.maxBurnTime) {
 			te.burnTime++;
 		}
+		te.wasOn = false;
 		return false;
 	}
 
-	/** 原版熔炉（TileEntityFurnace）在欧罗巴的需氧检查（岩浆桶与航天版一致免氧，其余燃料需室内氧气）。 */
-	public static boolean checkVanillaFurnaceCombustion(TileEntityFurnace furnace, boolean consumeNow) {
+	/**
+	 * 原版熔炉及航天版 {@code TileEntityFurnaceSpace} 的 {@code canSmelt()} 返回值过滤：
+	 * 岩浆桶免氧；仅在具备可烧配方且处于燃烧态（{@code furnaceBurnTime > 0}）时持续耗氧，点火前仅做需氧门控。
+	 */
+	public static boolean filterVanillaFurnaceCanSmelt(TileEntityFurnace furnace, boolean canSmelt) {
+		if(!canSmelt) return false;
 		if(furnace == null || furnace.getWorldObj() == null || furnace.getWorldObj().isRemote) return true;
-		if(!EuropaLostMode.isEuropaWorld(furnace.getWorldObj())) return true;
-		// 兼容航天版 TileEntityFurnaceSpace（它自己已调 breatheAir）
-		if(HAS_SPACE_BREATHE_AIR && "TileEntityFurnaceSpace".equals(furnace.getClass().getSimpleName())) return true;
+		World world = furnace.getWorldObj();
+		boolean isEuropa = EuropaLostMode.isEuropaWorld(world);
+		if(!isEuropa && (!EuropaSpaceCompat.isSpaceModLoaded()
+				|| world.provider == null
+				|| !EuropaCleanRoomManager.hasAnyRoomsInDimension(world.provider.dimensionId))) {
+			return true;
+		}
 		ItemStack fuel = furnace.getStackInSlot(1);
 		if(fuel != null && fuel.getItem() == Items.lava_bucket) return true;
-		return consumeCombustionOxygen(furnace, consumeNow);
+		if(furnace.currentItemBurnTime == 20000 && (fuel == null || fuel.getItem() == Items.bucket)) return true;
+		boolean burningNow = furnace.furnaceBurnTime > 0;
+		return consumeCombustionOxygen(furnace, burningNow);
 	}
 
 	/** 供附属自有燃烧机器（大型火力发电站、工业燃气轮机）及原版燃烧 Hook 统一调用的耗氧/产 CO2 接口。 */
 	public static boolean consumeCombustionOxygen(TileEntity te, boolean consumeNow) {
 		if(te == null || te.getWorldObj() == null || te.getWorldObj().isRemote) return true;
 		World world = te.getWorldObj();
-		if(!EuropaLostMode.isEuropaWorld(world)) return true;
+		boolean isEuropa = EuropaLostMode.isEuropaWorld(world);
+		if(!isEuropa && (!EuropaSpaceCompat.isSpaceModLoaded()
+				|| world.provider == null
+				|| !EuropaCleanRoomManager.hasAnyRoomsInDimension(world.provider.dimensionId))) {
+			return true;
+		}
 
 		EuropaRoomAtmosphere room = findRoomAtMachine(world, te.xCoord, te.yCoord, te.zCoord);
-		if(room == null || !room.isCompliantCleanRoom()) {
+		if(room == null) {
+			if(!isEuropa) return true;
+			// 纯航天版原生空气泵房间（未放置本附属洗涤机）兼容放行
+			return com.makentmgreatagain.europa.EuropaSpaceCompat.isBreathableBySpaceModAt(world, te.xCoord, te.yCoord + 1, te.zCoord);
+		}
+		if(!room.isCompliantCleanRoom()) {
 			return false;
 		}
-		if(room.getO2Ratio() < 0.05F || room.getOxygenMb() < 5.0F) {
+		if(room.getO2Kpa() < EuropaRoomAtmosphere.O2_MILD_LOW_KPA
+				|| room.getCO2Kpa() >= EuropaRoomAtmosphere.CO2_SEVERE_KPA
+				|| room.getOxygenMb() < 5.0F) {
 			return false;
 		}
 		if(!consumeNow) {
@@ -316,7 +518,7 @@ public final class EuropaMachineEnvHook {
 			return true;
 		}
 		LAST_BURN_O2_TICK.put(te, Long.valueOf(now));
-		float perTick = getCombustionO2PerSecond(te) / 20.0F;
+		float perTick = (getCombustionO2PerSecond(te) * room.getCombustionO2Multiplier()) / 20.0F;
 		return room.consumeOxygenProduceCO2(perTick, true);
 	}
 
@@ -324,7 +526,162 @@ public final class EuropaMachineEnvHook {
 		return EuropaCleanRoomManager.getRoomAtmosphereAtColumn(world, x, y, z, 2);
 	}
 
-	// ---- 4. 玩家右键受限机器时的清晰原因提示（绝不破坏机器本体，也不阻止打开 GUI 取物） ----
+	// ---- 4. 欧罗巴强风酸雾暴设备运行限制（A 发射/起降、B 光学/戴森云、C 雷达/卫星/无人机、D 室外进气/液化效率 -75%） ----
+
+	/** 服务端判定指定世界是否正处于欧罗巴强风暴爆发期。 */
+	public static boolean isEuropaStormActive(World world) {
+		return world != null && !world.isRemote
+				&& EuropaLostMode.isEuropaWorld(world)
+				&& EuropaStormManager.isStormActive(world);
+	}
+
+	/** 服务端判定指定机器所在欧罗巴维度是否正处于强风暴爆发期。 */
+	public static boolean isEuropaStormActiveAt(TileEntity te) {
+		return te != null && isEuropaStormActive(te.getWorldObj());
+	}
+
+	/** 服务端判定指定机器是否暴露于欧罗巴室外强风暴中（处于达标正压洁净室或航天版密闭供气室内返回 false）。 */
+	public static boolean isExposedToOutdoorEuropaStorm(TileEntity te) {
+		if(te == null || !isEuropaStormActive(te.getWorldObj())) return false;
+		World world = te.getWorldObj();
+		EuropaRoomAtmosphere room = EuropaCleanRoomManager.getRoomAtmosphereAtColumn(world, te.xCoord, te.yCoord, te.zCoord, 1);
+		if(room != null && room.isCompliantCleanRoom()) {
+			return false;
+		}
+		if(room == null && EuropaSpaceCompat.isBreathableBySpaceModAt(world, te.xCoord, te.yCoord + 1, te.zCoord)) {
+			return false;
+		}
+		return true;
+	}
+
+	/** A 类：暴风期禁止导弹/火箭/联盟号/大气采集火箭发射。 */
+	public static boolean isStormBlockedLaunch(TileEntity te) {
+		return isEuropaStormActiveAt(te);
+	}
+
+	/** A 类（航天版火箭发射台）：暴风期拦截发射并向触发玩家输出清晰原因（不消耗燃料与火箭）。 */
+	public static boolean blockRocketLaunchWithMsg(TileEntity te, EntityPlayer player) {
+		if(!isEuropaStormActiveAt(te)) return false;
+		if(player != null) {
+			sendRateLimitedMsg(player, "mnga.europa.machine.storm_launch_blocked", EnumChatFormatting.RED);
+		}
+		return true;
+	}
+
+	/** A 类（航天版火箭发射台 GUI 问题列表）：双端安全在暴风期追加红色停飞提示。 */
+	@SuppressWarnings({ "rawtypes", "unchecked" })
+	public static void appendRocketStormIssue(TileEntity te, List issues) {
+		if(te == null || issues == null) return;
+		World world = te.getWorldObj();
+		if(EuropaStormManager.isStormActiveEitherSide(world)) {
+			issues.add(EnumChatFormatting.RED + StatCollector.translateToLocal("mnga.europa.machine.storm_launch_hud"));
+		}
+	}
+
+	/** A 类（航天版火箭运输平台）：出发端或到达端任一侧处于欧罗巴暴风期时暂停自动发车。 */
+	public static boolean isStormBlockedTransporter(TileEntity self, TileEntity linked) {
+		return isEuropaStormActiveAt(self) || isEuropaStormActiveAt(linked);
+	}
+
+	/** A 类（卫星卸货平台）：暴风期屏蔽卫星补给舱空投请求。 */
+	public static SatelliteBase filterSatDockTarget(TileEntity te, SatelliteBase sat) {
+		if(sat == null) return null;
+		return isEuropaStormActiveAt(te) ? null : sat;
+	}
+
+	/** A/B/C 通用布尔过滤：暴风期将运行/连接/接收开关强制置 false（零分支 ASM，兼容所有类版本）。 */
+	public static boolean filterStormBoolean(TileEntity te, boolean value) {
+		if(!value) return false;
+		return !isEuropaStormActiveAt(te);
+	}
+
+	/** B 类（定日镜 → 太阳能锅炉）：暴风期浓密酸雾遮天，太阳聚光热量归零。 */
+	public static int filterSolarMirrorHeat(TileEntity te, int sun) {
+		if(sun <= 0) return sun;
+		return isEuropaStormActiveAt(te) ? 0 : sun;
+	}
+
+	/** C 类（雷达 / 大型雷达）：暴风期强静电噪直接置入原生 jammed 干扰态，清空雷达目标并暂停炮塔雷达引导。 */
+	public static boolean tryStormJamRadar(TileEntity te) {
+		if(!isEuropaStormActiveAt(te)) return false;
+		if(te instanceof TileEntityMachineRadarNT) {
+			TileEntityMachineRadarNT radar = (TileEntityMachineRadarNT) te;
+			radar.entries.clear();
+			if(radar.yCoord >= TileEntityMachineRadarNT.radarAltitude) {
+				if(radar.power >= TileEntityMachineRadarNT.consumption) {
+					radar.power -= TileEntityMachineRadarNT.consumption;
+					radar.jammed = true;
+				} else {
+					radar.power = 0L;
+				}
+			}
+			return true;
+		}
+		return false;
+	}
+
+	/** C 类（卫星追踪雷达）：暴风期临时视为待机态（不改原 mode、不白耗 1M HE/t、不推进搜星）。 */
+	public static int filterTrackingRadarMode(TileEntity te, int mode) {
+		if(mode < 0) return mode;
+		return isEuropaStormActiveAt(te) ? -1 : mode;
+	}
+
+	/** C 类（卫星地面站）：暴风期拦截 tx/txrx 卫星指令下发，保留本地 setfreq。 */
+	public static boolean isSatLinkTxBlocked(TileEntity te, String fnName) {
+		if(!isEuropaStormActiveAt(te) || fnName == null) return false;
+		return fnName.endsWith("tx") || fnName.endsWith("txrx");
+	}
+
+	/** C 类（航天版行星雷达 / 行星雷达远程访问控制台）：暴风期禁止扫描星体与写入着陆坐标。 */
+	public static boolean blockStardarControlWithMsg(TileEntity te, EntityPlayer player) {
+		if(!isEuropaStormActiveAt(te)) return false;
+		if(player != null) {
+			sendRateLimitedMsg(player, "mnga.europa.machine.storm_comms_blocked", EnumChatFormatting.RED);
+		}
+		return true;
+	}
+
+	/** C 类（运输无人机坞）：仅在暴露于室外暴风时暂停调度无人机（正压洁净室内不受影响）。 */
+	public static int filterDroneCrateNextY(TileEntity te, int nextY) {
+		if(nextY == -1) return -1;
+		return isExposedToOutdoorEuropaStorm(te) ? -1 : nextY;
+	}
+
+	/** D 类（原版/航天版进气口）：室外暴风期每 tick 最大充气增量降至 25%（效率降低 75%）。 */
+	public static int filterMachineIntakeFill(int targetFill, TileEntity te) {
+		if(!(te instanceof TileEntityMachineIntake) || !isExposedToOutdoorEuropaStorm(te)) {
+			return targetFill;
+		}
+		TileEntityMachineIntake intake = (TileEntityMachineIntake) te;
+		if(intake.compair == null) return targetFill;
+		int cur = intake.compair.getFill();
+		int delta = targetFill - cur;
+		if(delta <= 0) return targetFill;
+		int maxPerTick = Math.max(1, intake.compair.getMaxFill() / 4);
+		return cur + Math.min(delta, maxPerTick);
+	}
+
+	/** D 类（航天版大气压缩机）：室外暴风期每 4 tick 仅执行 1 次抽取（效率降低 75%，客户端风扇不受影响）。 */
+	public static boolean filterAtmoCompressorHasPower(TileEntity te, boolean hasPower) {
+		if(!hasPower || !isExposedToOutdoorEuropaStorm(te)) return hasPower;
+		World w = te.getWorldObj();
+		return ((w.getTotalWorldTime() + te.xCoord + te.zCoord) & 3L) == 0L;
+	}
+
+	/** D 类（航天版大气液化塔）：室外暴风期单 tick 液化转化量降至 25%（效率降低 75%，不浪费原料气）。 */
+	public static int filterAtmoTowerConvert(TileEntity te, int convert) {
+		if(convert <= 0 || te == null) return convert;
+		if(!"com.hbm.tileentity.machine.TileEntityAtmoTower".equals(te.getClass().getName())) return convert;
+		if(!isExposedToOutdoorEuropaStorm(te)) return convert;
+		int reduced = convert / 4;
+		if(reduced <= 0) {
+			World w = te.getWorldObj();
+			reduced = (((w.getTotalWorldTime() + te.xCoord + te.zCoord) & 3L) == 0L) ? 1 : 0;
+		}
+		return reduced;
+	}
+
+	// ---- 5. 玩家右键受限机器时的清晰原因提示（绝不破坏机器本体，也不阻止打开 GUI 取物） ----
 
 	public static void notifyPlayerOnBlockInteract(World world, int x, int y, int z, EntityPlayer player) {
 		if(world == null || world.isRemote || player == null || !EuropaLostMode.isEuropaWorld(world)) return;
@@ -354,8 +711,53 @@ public final class EuropaMachineEnvHook {
 			EuropaRoomAtmosphere room = findRoomAtMachine(world, te.xCoord, te.yCoord, te.zCoord);
 			if(room == null || !room.isCompliantCleanRoom()) {
 				sendRateLimitedMsg(player, "mnga.europa.machine.combustion_outdoor", EnumChatFormatting.GOLD);
-			} else if(room.getO2Ratio() < 0.05F) {
+			} else if(room.getCO2Kpa() >= EuropaRoomAtmosphere.CO2_SEVERE_KPA) {
+				sendRateLimitedMsg(player, "mnga.europa.machine.combustion_high_co2", EnumChatFormatting.RED);
+			} else if(room.getO2Kpa() < EuropaRoomAtmosphere.O2_MILD_LOW_KPA) {
 				sendRateLimitedMsg(player, "mnga.europa.machine.combustion_low_o2", EnumChatFormatting.RED);
+			}
+			return;
+		}
+
+		if(EuropaStormManager.isStormActive(world)) {
+			String cls = te.getClass().getName();
+			if(te instanceof TileEntityLaunchPadBase
+					|| te instanceof TileEntityLaunchpadSoyuz
+					|| te instanceof TileEntitySoyuzLauncher
+					|| te instanceof TileEntityMachineSatDock
+					|| "com.hbm.tileentity.bomb.TileEntityLaunchPadRocket".equals(cls)
+					|| "com.hbm.tileentity.machine.TileEntityTransporterRocket".equals(cls)
+					|| "com.hbm.tileentity.machine.TileEntityMachineGasDock".equals(cls)
+					|| "com.hbm.tileentity.machine.TileEntityDysonLauncher".equals(cls)) {
+				sendRateLimitedMsg(player, "mnga.europa.machine.storm_launch_blocked", EnumChatFormatting.RED);
+				return;
+			}
+			if(te instanceof TileEntitySolarMirror
+					|| te instanceof TileEntitySolarBoiler
+					|| "com.hbm.tileentity.machine.TileEntityMachineSolarPanel".equals(cls)
+					|| "com.hbm.tileentity.machine.TileEntityDysonReceiver".equals(cls)) {
+				sendRateLimitedMsg(player, "mnga.europa.machine.storm_optical_blocked", EnumChatFormatting.GOLD);
+				return;
+			}
+			if(te instanceof TileEntityMachineRadarNT
+					|| te instanceof TileEntityMachineTrackingRadar
+					|| te instanceof TileEntityMachineSatLink
+					|| "com.hbm.tileentity.machine.TileEntityMachineStardar".equals(cls)
+					|| "com.hbm.tileentity.machine.TileEntityDishControl".equals(cls)) {
+				sendRateLimitedMsg(player, "mnga.europa.machine.storm_comms_blocked", EnumChatFormatting.GOLD);
+				return;
+			}
+			if((te instanceof TileEntityDroneDock || te instanceof TileEntityDroneCrate)
+					&& isExposedToOutdoorEuropaStorm(te)) {
+				sendRateLimitedMsg(player, "mnga.europa.machine.storm_drone_blocked", EnumChatFormatting.GOLD);
+				return;
+			}
+			if((te instanceof TileEntityMachineIntake
+					|| te instanceof TileEntitySelectiveIntake
+					|| "com.hbm.tileentity.machine.TileEntityAtmosphericCompressor".equals(cls)
+					|| "com.hbm.tileentity.machine.TileEntityAtmoTower".equals(cls))
+					&& isExposedToOutdoorEuropaStorm(te)) {
+				sendRateLimitedMsg(player, "mnga.europa.machine.storm_intake_reduced", EnumChatFormatting.YELLOW);
 			}
 		}
 	}

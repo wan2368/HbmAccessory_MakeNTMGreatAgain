@@ -213,7 +213,7 @@ public class TileEntityTachyonTransitionSystem extends TileEntityMachineBase
 				tanks[2].setFill(Math.min(tanks[2].getMaxFill(), tanks[2].getFill() + wasteOut));
 				tanks[3].setFill(Math.min(tanks[3].getMaxFill(), tanks[3].getFill() + muonOut));
 
-				this.markDirty();
+				this.markChanged();
 			}
 		}
 

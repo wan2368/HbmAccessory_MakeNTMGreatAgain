@@ -6,21 +6,16 @@ import java.util.List;
 import com.hbm.blocks.BlockDummyable;
 import com.hbm.blocks.ILookOverlay;
 import com.hbm.blocks.ITooltipProvider;
-import com.hbm.inventory.fluid.FluidType;
-import com.hbm.inventory.fluid.Fluids;
-import com.hbm.items.machine.IItemFluidIdentifier;
 import com.hbm.tileentity.TileEntityProxyCombo;
 import com.hbm.util.BobMathUtil;
 import com.makentmgreatagain.MakeNTMGreatAgain;
 import com.makentmgreatagain.ModCreativeTabs;
-import com.makentmgreatagain.init.ModItems;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
 import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ChatComponentTranslation;
@@ -31,11 +26,10 @@ import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.common.util.ForgeDirection;
 
 /**
- * 「正压空气洗涤机」(2×3×2 多方块，参考航天版大气排放器模型与端口架构)：
+ * 「正压空气洗涤机」(2×3×2 纯电多方块)：
  * <ul>
- *   <li>为严格气密的舱室建立正压洁净空气场，阻断欧罗巴室外强酸雾入侵；</li>
- *   <li>支持通入淡水 (WATER) 或氧气 (OXYGEN) 降低耗电（可用水桶/洁净淡水铅陶罐直接灌液，或流体识别器切液）；</li>
- *   <li>潜行空手右键可立即手动触发一次气密复检。</li>
+ *   <li>纯电 50 HE/t 运行，仅用于将密闭舱室内的 {@code Eeloo大气} 洗去 90% 毒气、留下最多 10% 氧气（~10 kPa）；</li>
+ *   <li>无流体输入接口；潜行右键可预览范围并立即触发一次气密复检。</li>
  * </ul>
  */
 public class BlockPositiveAirScrubber extends BlockDummyable implements ILookOverlay, ITooltipProvider {
@@ -64,7 +58,7 @@ public class BlockPositiveAirScrubber extends BlockDummyable implements ILookOve
 	@Override
 	public TileEntity createNewTileEntity(World world, int meta) {
 		if(meta >= 12) return new TileEntityPositiveAirScrubber();
-		if(meta >= 6) return new TileEntityProxyCombo().power().fluid();
+		if(meta >= 6) return new TileEntityProxyCombo().power();
 		return null;
 	}
 
@@ -130,51 +124,7 @@ public class BlockPositiveAirScrubber extends BlockDummyable implements ILookOve
 		if(!(te instanceof TileEntityPositiveAirScrubber)) return false;
 		TileEntityPositiveAirScrubber scrubber = (TileEntityPositiveAirScrubber) te;
 
-		ItemStack held = player.getCurrentEquippedItem();
-
-		// 1) 流体识别器切换洗涤介质（仅允许 WATER / OXYGEN）
-		if(held != null && held.getItem() instanceof IItemFluidIdentifier) {
-			FluidType type = ((IItemFluidIdentifier) held.getItem()).getType(world, pos[0], pos[1], pos[2], held);
-			if(TileEntityPositiveAirScrubber.isAcceptedWashFluid(type)) {
-				scrubber.tank.setTankType(type);
-				scrubber.markDirty();
-				ChatComponentTranslation msg = new ChatComponentTranslation("mnga.europa.scrubber.fluid_set",
-						new ChatComponentTranslation(type.getConditionalName()));
-				msg.getChatStyle().setColor(EnumChatFormatting.AQUA);
-				player.addChatComponentMessage(msg);
-			} else {
-				ChatComponentTranslation msg = new ChatComponentTranslation("mnga.europa.scrubber.fluid_invalid");
-				msg.getChatStyle().setColor(EnumChatFormatting.YELLOW);
-				player.addChatComponentMessage(msg);
-			}
-			return true;
-		}
-
-		// 2) 手持水桶或洁净淡水铅陶罐直接向洗涤机灌入 1000 mB 淡水
-		if(held != null && (held.getItem() == Items.water_bucket
-				|| (ModItems.acid_carboy != null && held.getItem() == ModItems.acid_carboy && held.getItemDamage() == ItemAcidCarboy.META_WATER))) {
-			if(scrubber.tank.getTankType() == Fluids.WATER && scrubber.tank.getFill() + 1000 <= scrubber.tank.getMaxFill()) {
-				scrubber.tank.setFill(scrubber.tank.getFill() + 1000);
-				scrubber.markDirty();
-				if(!player.capabilities.isCreativeMode) {
-					if(held.getItem() == Items.water_bucket) {
-						player.inventory.setInventorySlotContents(player.inventory.currentItem, new ItemStack(Items.bucket));
-					} else {
-						held.stackSize--;
-						ItemStack emptyCarboy = new ItemStack(ModItems.acid_carboy, 1, ItemAcidCarboy.META_EMPTY);
-						if(held.stackSize <= 0) {
-							player.inventory.setInventorySlotContents(player.inventory.currentItem, emptyCarboy);
-						} else if(!player.inventory.addItemStackToInventory(emptyCarboy)) {
-							player.dropPlayerItemWithRandomChoice(emptyCarboy, false);
-						}
-					}
-				}
-				world.playSoundAtEntity(player, "game.player.swim.splash", 0.5F, 1.2F);
-				return true;
-			}
-		}
-
-		// 3) 普通右键立即重检气密状态；超限弹分舱提示，漏气则标红高亮缺口方块 7 秒并提示坐标
+		// 普通右键立即重检气密状态；超限弹分舱提示，漏气则标红高亮缺口方块 7 秒并提示坐标
 		if(scrubber.triggerLeakHighlightOnClick()) {
 			if(scrubber.sealFailReason == EuropaCleanRoomManager.SealResult.FAIL_OVERSIZED) {
 				ChatComponentTranslation msg = new ChatComponentTranslation("mnga.europa.scrubber.chat.oversized");
@@ -203,12 +153,12 @@ public class BlockPositiveAirScrubber extends BlockDummyable implements ILookOve
 		TileEntityPositiveAirScrubber s = (TileEntityPositiveAirScrubber) te;
 
 		List<String> text = new ArrayList<String>();
-		boolean hasPower = s.power >= TileEntityPositiveAirScrubber.POWER_WET_PER_TICK;
+		boolean hasPower = s.power >= TileEntityPositiveAirScrubber.POWER_PER_TICK;
 		text.add((hasPower ? EnumChatFormatting.GREEN : EnumChatFormatting.RED)
 				+ StatCollector.translateToLocalFormatted("mnga.europa.scrubber.hud.power",
 						BobMathUtil.getShortNumber(s.power), BobMathUtil.getShortNumber(s.getMaxPower())));
 
-		int purity = Math.max(0, Math.min(100, Math.round((1.0F - s.syncedRawRatio) * 100.0F)));
+		int purity = Math.max(0, Math.min(100, Math.round((1.0F - s.syncedRawPressureFrac) * 100.0F)));
 		if(s.roomStatus == EuropaRoomAtmosphere.STATUS_OVERSIZED
 				|| (!s.isSealed && s.sealFailReason == EuropaCleanRoomManager.SealResult.FAIL_OVERSIZED)) {
 			text.add(EnumChatFormatting.RED + StatCollector.translateToLocal("mnga.europa.scrubber.hud.oversized"));
@@ -231,57 +181,46 @@ public class BlockPositiveAirScrubber extends BlockDummyable implements ILookOve
 			text.add(EnumChatFormatting.YELLOW + StatCollector.translateToLocal("mnga.europa.scrubber.hud.no_power"));
 		}
 
-		// 实时展示房间气池气压与组分：kPa/atm、O2%、CO2%、烟雾% 及滞留杂气%（与随身大气检测仪一致）
+		// 仅展示当前舱室内的欧罗巴大气与氧气气压及分压，不显示任何其他气体或其气压
 		if(s.isSealed || s.roomStatus == EuropaRoomAtmosphere.STATUS_DEPRESSURIZING) {
-			String kpaStr = String.format(java.util.Locale.US, "%.1f", Float.valueOf(s.syncedPressureKpa));
-			String atmStr = String.format(java.util.Locale.US, "%.2f", Float.valueOf(s.syncedPressureKpa / 101.325F));
-			EnumChatFormatting pColor = (s.syncedPressureKpa > 125.0F) ? EnumChatFormatting.GOLD
-					: (s.syncedPressureKpa < 95.0F ? EnumChatFormatting.YELLOW : EnumChatFormatting.AQUA);
+			float rawKpa = Math.max(0.0F, EuropaRoomAtmosphere.STD_ATM_KPA * s.syncedRawPressureFrac);
+			float o2Kpa = Math.max(0.0F, s.syncedO2Kpa);
+			float trackedKpa = rawKpa + o2Kpa;
+			String kpaStr = String.format(java.util.Locale.US, "%.1f", Float.valueOf(trackedKpa));
+			String atmStr = String.format(java.util.Locale.US, "%.2f", Float.valueOf(trackedKpa / 101.325F));
+			EnumChatFormatting pColor = (trackedKpa > 125.0F) ? EnumChatFormatting.GOLD
+					: (trackedKpa < 15.0F ? EnumChatFormatting.RED
+					: (trackedKpa < 95.0F ? EnumChatFormatting.YELLOW : EnumChatFormatting.AQUA));
 			text.add(pColor + StatCollector.translateToLocalFormatted(
 					"mnga.europa.scrubber.hud.pressure", kpaStr, atmStr));
 
-			int o2Pct = Math.round(s.syncedO2Ratio * 100.0F);
-			int co2Pct = Math.round(s.syncedCO2Ratio * 100.0F);
-			EnumChatFormatting o2Color = (s.syncedO2Ratio < 0.05F) ? EnumChatFormatting.DARK_RED
-					: (s.syncedO2Ratio < 0.10F ? EnumChatFormatting.RED
-					: (s.syncedO2Ratio < 0.15F ? EnumChatFormatting.YELLOW : EnumChatFormatting.AQUA));
-			text.add(o2Color + StatCollector.translateToLocalFormatted(
-					"mnga.europa.scrubber.hud.gas_main", o2Pct, co2Pct));
+			int rawPct = trackedKpa > 0.001F ? Math.round((rawKpa / trackedKpa) * 100.0F) : 0;
+			int o2Pct = trackedKpa > 0.001F ? Math.round((o2Kpa / trackedKpa) * 100.0F) : 0;
+			String rawKpaStr = String.format(java.util.Locale.US, "%.1f", Float.valueOf(rawKpa));
+			String o2KpaStr = String.format(java.util.Locale.US, "%.1f", Float.valueOf(o2Kpa));
+			EnumChatFormatting o2Color = (o2Kpa < EuropaRoomAtmosphere.O2_SUFFOCATE_KPA) ? EnumChatFormatting.DARK_RED
+					: (o2Kpa < EuropaRoomAtmosphere.O2_SEVERE_LOW_KPA ? EnumChatFormatting.RED
+					: (o2Kpa < EuropaRoomAtmosphere.O2_MILD_LOW_KPA ? EnumChatFormatting.YELLOW
+					: (o2Kpa > EuropaRoomAtmosphere.O2_HYPEROXIA_SEVERE_KPA ? EnumChatFormatting.RED
+					: (o2Kpa > EuropaRoomAtmosphere.O2_HYPEROXIA_MILD_KPA ? EnumChatFormatting.GOLD : EnumChatFormatting.AQUA))));
 
-			if(s.syncedSmokeRatio > 0.005F) {
-				text.add(EnumChatFormatting.GRAY + StatCollector.translateToLocalFormatted(
-						"mnga.europa.scrubber.hud.gas_smoke", Math.round(s.syncedSmokeRatio * 100.0F)));
-			}
-			if(s.syncedOtherRatio > 0.005F) {
-				int otherPct = Math.max(1, Math.round(s.syncedOtherRatio * 100.0F));
-				StringBuilder detail = new StringBuilder();
-				if(s.topOtherGasName1 != null && !s.topOtherGasName1.isEmpty()) {
-					FluidType ft1 = Fluids.fromName(s.topOtherGasName1);
-					detail.append(ft1 != null && ft1 != Fluids.NONE ? ft1.getLocalizedName() : s.topOtherGasName1)
-							.append(" ").append(Math.max(1, Math.round(s.topOtherGasRatio1 * 100.0F))).append("%");
-				}
-				if(s.topOtherGasName2 != null && !s.topOtherGasName2.isEmpty()) {
-					FluidType ft2 = Fluids.fromName(s.topOtherGasName2);
-					if(detail.length() > 0) detail.append(", ");
-					detail.append(ft2 != null && ft2 != Fluids.NONE ? ft2.getLocalizedName() : s.topOtherGasName2)
-							.append(" ").append(Math.max(1, Math.round(s.topOtherGasRatio2 * 100.0F))).append("%");
-				}
-				EnumChatFormatting otherColor = (s.syncedToxicRatio >= 0.02F || s.syncedCorrosiveRatio >= 0.02F)
-						? EnumChatFormatting.LIGHT_PURPLE : EnumChatFormatting.GOLD;
-				text.add(otherColor + StatCollector.translateToLocalFormatted(
-						"mnga.europa.scrubber.hud.gas_other", otherPct, detail.toString()));
-				if(s.syncedToxicRatio >= 0.02F && s.syncedCorrosiveRatio >= 0.02F) {
-					text.add(EnumChatFormatting.RED + StatCollector.translateToLocal("mnga.europa.hud.warn_toxic_corrosive"));
-				} else if(s.syncedCorrosiveRatio >= 0.02F) {
-					text.add(EnumChatFormatting.RED + StatCollector.translateToLocal("mnga.europa.hud.warn_corrosive"));
-				} else if(s.syncedToxicRatio >= 0.02F) {
-					text.add(EnumChatFormatting.RED + StatCollector.translateToLocal("mnga.europa.scrubber.hud.gas_hazard"));
-				}
+			text.add(EnumChatFormatting.GREEN + StatCollector.translateToLocal("mnga.europa.fluid.eeloo_raw")
+					+ ": " + rawPct + "% (" + rawKpaStr + " kPa)");
+			text.add(o2Color + StatCollector.translateToLocal("mnga.europa.fluid.oxygen")
+					+ ": " + o2Pct + "% (" + o2KpaStr + " kPa)");
+
+			if(o2Kpa > EuropaRoomAtmosphere.O2_HYPEROXIA_SEVERE_KPA) {
+				text.add(EnumChatFormatting.RED + StatCollector.translateToLocal("mnga.europa.hud.warn_hyperoxia_severe"));
+			} else if(o2Kpa > EuropaRoomAtmosphere.O2_HYPEROXIA_MILD_KPA) {
+				text.add(EnumChatFormatting.GOLD + StatCollector.translateToLocal("mnga.europa.hud.warn_hyperoxia"));
+			} else if(o2Kpa < EuropaRoomAtmosphere.O2_SUFFOCATE_KPA) {
+				text.add(EnumChatFormatting.DARK_RED + StatCollector.translateToLocal("mnga.europa.hud.warn_suffocation"));
+			} else if(o2Kpa < EuropaRoomAtmosphere.O2_SEVERE_LOW_KPA) {
+				text.add(EnumChatFormatting.RED + StatCollector.translateToLocal("mnga.europa.hud.warn_hypoxia"));
+			} else if(o2Kpa < EuropaRoomAtmosphere.O2_MILD_LOW_KPA) {
+				text.add(EnumChatFormatting.YELLOW + StatCollector.translateToLocal("mnga.europa.hud.warn_low_o2"));
 			}
 		}
-
-		text.add(EnumChatFormatting.GREEN + "-> " + EnumChatFormatting.RESET
-				+ s.tank.getTankType().getLocalizedName() + ": " + s.tank.getFill() + "/" + s.tank.getMaxFill() + " mB");
 
 		ILookOverlay.printGeneric(event, StatCollector.translateToLocal(getUnlocalizedName() + ".name"),
 				0x38D9D9, 0x0E3A3E, text);

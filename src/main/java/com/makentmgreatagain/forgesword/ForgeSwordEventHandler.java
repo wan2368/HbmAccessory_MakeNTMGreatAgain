@@ -341,6 +341,8 @@ public class ForgeSwordEventHandler {
 
 	@SubscribeEvent
 	public void onWorldTick(TickEvent.WorldTickEvent event) {
+		// 若 ASM 已将剑胚控温直接挂入大电弧炉 updateEntity，则 O(1) 跳过全维度 loadedTileEntityList 扫描
+		if(com.makentmgreatagain.core.ArcFurnaceTransformer.patchedArcFurnaceTick) return;
 		if(event.phase != TickEvent.Phase.END) return;
 		World world = event.world;
 		if(world == null || world.isRemote) return;
@@ -354,6 +356,13 @@ public class ForgeSwordEventHandler {
 			if(!(obj instanceof TileEntityMachineArcFurnaceLarge)) continue;
 			tickArcFurnace((TileEntityMachineArcFurnaceLarge) obj, world);
 		}
+	}
+
+	public static void tickArcFurnaceFromHook(TileEntityMachineArcFurnaceLarge te) {
+		if(te == null) return;
+		World world = te.getWorldObj();
+		if(world == null || world.isRemote) return;
+		tickArcFurnace(te, world);
 	}
 
 	private static void tickArcFurnace(TileEntityMachineArcFurnaceLarge te, World world) {

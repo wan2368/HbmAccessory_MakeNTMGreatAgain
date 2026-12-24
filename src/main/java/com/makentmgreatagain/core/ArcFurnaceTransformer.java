@@ -25,6 +25,9 @@ public class ArcFurnaceTransformer implements IClassTransformer {
 	private static final String DAMAGE_CLASS = "com.hbm.items.machine.ItemArcElectrode";
 	private static final String SLOT_CLASS = "com.hbm.inventory.container.ContainerMachineArcFurnaceLarge$SlotArcFurnace";
 
+	/** 是否已将 ForgeSword 剑胚加热逻辑直接挂钩至大电弧炉 updateEntity，成功时 ForgeSwordEventHandler 无需每刻全图扫描 loadedTileEntityList。 */
+	public static volatile boolean patchedArcFurnaceTick = false;
+
 	@Override
 	public byte[] transform(String name, String transformedName, byte[] basicClass) {
 		if (basicClass == null) return null;
@@ -225,11 +228,28 @@ public class ArcFurnaceTransformer implements IClassTransformer {
 		boolean patchedCollect = false;
 		boolean patchedAvailable = false;
 		boolean patchedProcess = false;
+		boolean patchedTick = false;
 
 		for (MethodNode m : node.methods) {
 			org.objectweb.asm.Type[] args = org.objectweb.asm.Type.getArgumentTypes(m.desc);
 			boolean returnsBool = m.desc.endsWith(")Z");
 			boolean returnsObj = org.objectweb.asm.Type.getReturnType(m.desc).getSort() == org.objectweb.asm.Type.OBJECT;
+
+			if (!patchedTick && args.length == 0 && m.desc.equals("()V")
+					&& (m.name.equals("updateEntity") || m.name.equals("func_145845_h") || m.name.equals("h"))) {
+				ListIterator<AbstractInsnNode> tit = m.instructions.iterator();
+				while (tit.hasNext()) {
+					AbstractInsnNode ti = tit.next();
+					if (ti.getOpcode() == Opcodes.RETURN) {
+						InsnList tins = new InsnList();
+						tins.add(new VarInsnNode(Opcodes.ALOAD, 0));
+						tins.add(new MethodInsnNode(Opcodes.INVOKESTATIC, HOOK,
+							"onArcFurnacePostTick", "(Ljava/lang/Object;)V", false));
+						m.instructions.insertBefore(ti, tins);
+						patchedTick = true;
+					}
+				}
+			}
 
 			if (!patchedProcess && m.name.equals("process") && m.desc.equals("()V")) {
 				ListIterator<AbstractInsnNode> pit = m.instructions.iterator();
@@ -346,14 +366,18 @@ public class ArcFurnaceTransformer implements IClassTransformer {
 			}
 		}
 
-		if (!patchedHasIng && !patchedValid && !patchedInsert && !patchedExtract && !patchedCollect && !patchedAvailable && !patchedProcess) {
+		if (!patchedHasIng && !patchedValid && !patchedInsert && !patchedExtract && !patchedCollect && !patchedAvailable && !patchedProcess && !patchedTick) {
 			System.out.println("[MakeNTMGreatAgain] 警告: TileEntityMachineArcFurnaceLarge 未命中任何剑胚/电极补丁");
 			return bytes;
+		}
+		if (patchedTick) {
+			patchedArcFurnaceTick = true;
 		}
 		System.out.println("[MakeNTMGreatAgain] TileEntityMachineArcFurnaceLarge 补丁: hasIngredients="
 				+ patchedHasIng + ", isItemValidForSlot=" + patchedValid + ", canInsertItem=" + patchedInsert
 				+ ", canExtractItem=" + patchedExtract + ", collectRequested=" + patchedCollect
-				+ ", getAvailableItemFromSlot=" + patchedAvailable + ", process=" + patchedProcess);
+				+ ", getAvailableItemFromSlot=" + patchedAvailable + ", process=" + patchedProcess
+				+ ", updateEntity=" + patchedTick);
 
 		ClassWriter writer = newSafeFrameWriter(reader);
 		node.accept(writer);

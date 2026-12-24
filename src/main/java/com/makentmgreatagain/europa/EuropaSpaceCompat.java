@@ -77,6 +77,16 @@ public final class EuropaSpaceCompat {
 	private static final String EELOO_BASE_DATA_NAME = "mnga_europa_eeloo_base";
 	/** 标记当前线程正执行本附属自身发起的合法跨维传送（用于跨维白名单放行）。 */
 	private static final ThreadLocal<Boolean> INTERNAL_TRANSFER = new ThreadLocal<Boolean>();
+	/** 重入保护：防止 getEuropaIndoorAtmosphereOverride / shouldBypassSpaceBreathDamage 内部意外回调造成无限递归。 */
+	private static final ThreadLocal<Boolean> IN_ATMO_OVERRIDE = new ThreadLocal<Boolean>();
+	/** 已由本附属室内多组分大气系统接管的 CBT_Atmosphere 实例弱集合（用于屏蔽航天版双重酸腐伤害，自动 GC）。 */
+	private static final Map<Object, Boolean> MANAGED_INDOOR_ATMOS =
+			java.util.Collections.synchronizedMap(new WeakHashMap<Object, Boolean>());
+	private static Method mCelestialGetTrait = null;
+	private static Class<?> cCbtAtmoClass = null;
+	private static Class<?> cWorldProviderOrbit = null;
+	private static Method mHbmPropsSetOxy = null;
+	private static boolean oxyTimerReflInit = false;
 
 	private static boolean probed = false;
 	private static boolean spaceModLoaded = false;
@@ -100,11 +110,15 @@ public final class EuropaSpaceCompat {
 	private static Method mRegisterAtmosphere = null;
 	private static Method mUnregisterAtmosphere = null;
 	private static Field fBlobHandler = null;
+	private static Field fBlobGraph = null;
+	private static Field fWorldBlobs = null;
 	private static Method mProviderFluidType = null;
 	private static Method mProviderFluidPressure = null;
+	private static Method mProviderRootPosition = null;
 	private static Method mBlobHasFluid = null;
 	private static Method mBlobHasPressure = null;
 	private static Method mBlobConsume = null;
+	private static Method mBlobGetLocations = null;
 	private static Method mFtGaseousCapture = null;
 	private static Method mCelestialEmitGas = null;
 	private static Field fCbtAtmoFluids = null;
@@ -497,12 +511,12 @@ public final class EuropaSpaceCompat {
 		mv.visitMaxs(0, 0);
 		mv.visitEnd();
 
-		// 覆写 canBreathe(EntityLivingBase)：欧罗巴原生生物天然免疫航天版缺氧呼吸检测
+		// 覆写 canBreathe(EntityLivingBase)：欧罗巴原生生物天然免疫；身处本附属已清毒洁净室内时由 EuropaLostEventHandler 独占结算低氧/富氧/高CO2，避免与航天版双重扣血
 		String breatheDesc = "(Lnet/minecraft/entity/EntityLivingBase;)Z";
 		mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "canBreathe", breatheDesc, null, null);
 		mv.visitCode();
 		mv.visitVarInsn(Opcodes.ALOAD, 1);
-		mv.visitMethodInsn(Opcodes.INVOKESTATIC, helper, "isNativeEuropaBreather", breatheDesc, false);
+		mv.visitMethodInsn(Opcodes.INVOKESTATIC, helper, "shouldBypassSpaceBreathDamage", breatheDesc, false);
 		Label superBreathe = new Label();
 		mv.visitJumpInsn(Opcodes.IFEQ, superBreathe);
 		mv.visitInsn(Opcodes.ICONST_1);
@@ -515,11 +529,11 @@ public final class EuropaSpaceCompat {
 		mv.visitMaxs(0, 0);
 		mv.visitEnd();
 
-		// 覆写 willCorrode(EntityLivingBase)：欧罗巴原生生物天然免疫航天版腐蚀性大气判定
+		// 覆写 willCorrode(EntityLivingBase)：欧罗巴原生生物及处于本附属活跃多组分室内的实体屏蔽航天版重复腐蚀判定
 		mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "willCorrode", breatheDesc, null, null);
 		mv.visitCode();
 		mv.visitVarInsn(Opcodes.ALOAD, 1);
-		mv.visitMethodInsn(Opcodes.INVOKESTATIC, helper, "isNativeEuropaBreather", breatheDesc, false);
+		mv.visitMethodInsn(Opcodes.INVOKESTATIC, helper, "shouldBypassSpaceBreathDamage", breatheDesc, false);
 		Label superCorrode = new Label();
 		mv.visitJumpInsn(Opcodes.IFEQ, superCorrode);
 		mv.visitInsn(Opcodes.ICONST_0);
@@ -528,6 +542,48 @@ public final class EuropaSpaceCompat {
 		mv.visitVarInsn(Opcodes.ALOAD, 0);
 		mv.visitVarInsn(Opcodes.ALOAD, 1);
 		mv.visitMethodInsn(Opcodes.INVOKESPECIAL, superName, "willCorrode", breatheDesc, false);
+		mv.visitInsn(Opcodes.IRETURN);
+		mv.visitMaxs(0, 0);
+		mv.visitEnd();
+
+		// 覆写 willCorrode(CBT_Atmosphere)：ArmorUtil.checkForCorrosion 经此入口校验，屏蔽由本附属多组分气池生成的室内大气双重腐蚀
+		String corrAtmoDesc = "(Lcom/hbm/dim/trait/CBT_Atmosphere;)Z";
+		mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "willCorrode", corrAtmoDesc, null, null);
+		mv.visitCode();
+		mv.visitVarInsn(Opcodes.ALOAD, 1);
+		mv.visitMethodInsn(Opcodes.INVOKESTATIC, helper, "isManagedIndoorAtmosphere", "(Ljava/lang/Object;)Z", false);
+		Label superCorrodeAtmo = new Label();
+		mv.visitJumpInsn(Opcodes.IFEQ, superCorrodeAtmo);
+		mv.visitInsn(Opcodes.ICONST_0);
+		mv.visitInsn(Opcodes.IRETURN);
+		mv.visitLabel(superCorrodeAtmo);
+		mv.visitVarInsn(Opcodes.ALOAD, 0);
+		mv.visitVarInsn(Opcodes.ALOAD, 1);
+		mv.visitMethodInsn(Opcodes.INVOKESPECIAL, superName, "willCorrode", corrAtmoDesc, false);
+		mv.visitInsn(Opcodes.IRETURN);
+		mv.visitMaxs(0, 0);
+		mv.visitEnd();
+
+		// 覆写 hasAtmosphere(World, int, int, int)：直接基于本附属多组分气池返回，不再需要向航天版注册受限半径的假 AtmosphereBlob（彻底根除拆室内隔墙误触发 EntityDepress 泄压爆炸）
+		String hasAtmoDesc = "(Lnet/minecraft/world/World;III)Z";
+		mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "hasAtmosphere", hasAtmoDesc, null, null);
+		mv.visitCode();
+		mv.visitVarInsn(Opcodes.ALOAD, 1);
+		mv.visitVarInsn(Opcodes.ILOAD, 2);
+		mv.visitVarInsn(Opcodes.ILOAD, 3);
+		mv.visitVarInsn(Opcodes.ILOAD, 4);
+		mv.visitMethodInsn(Opcodes.INVOKESTATIC, helper, "hasManagedIndoorAtmosphere", hasAtmoDesc, false);
+		Label superHasAtmo = new Label();
+		mv.visitJumpInsn(Opcodes.IFEQ, superHasAtmo);
+		mv.visitInsn(Opcodes.ICONST_1);
+		mv.visitInsn(Opcodes.IRETURN);
+		mv.visitLabel(superHasAtmo);
+		mv.visitVarInsn(Opcodes.ALOAD, 0);
+		mv.visitVarInsn(Opcodes.ALOAD, 1);
+		mv.visitVarInsn(Opcodes.ILOAD, 2);
+		mv.visitVarInsn(Opcodes.ILOAD, 3);
+		mv.visitVarInsn(Opcodes.ILOAD, 4);
+		mv.visitMethodInsn(Opcodes.INVOKESPECIAL, superName, "hasAtmosphere", hasAtmoDesc, false);
 		mv.visitInsn(Opcodes.IRETURN);
 		mv.visitMaxs(0, 0);
 		mv.visitEnd();
@@ -559,6 +615,67 @@ public final class EuropaSpaceCompat {
 		return null;
 	}
 
+	/** 供 EuropaChunkAtmosphereProxy.willCorrode(CBT_Atmosphere) 校验：若该大气由本附属室内气池托管，屏蔽航天版重复腐蚀。 */
+	public static boolean isManagedIndoorAtmosphere(Object atmo) {
+		return atmo != null && Boolean.TRUE.equals(MANAGED_INDOOR_ATMOS.get(atmo));
+	}
+
+	/** 供 EuropaChunkAtmosphereProxy.hasAtmosphere(World, int, int, int) 校验：命中本附属已清毒气密室直接返回 true。 */
+	public static boolean hasManagedIndoorAtmosphere(World world, int x, int y, int z) {
+		if(world == null || world.isRemote || world.provider == null) return false;
+		if(!EuropaCleanRoomManager.hasAnyRoomsInDimension(world.provider.dimensionId)) return false;
+		if(Boolean.TRUE.equals(IN_ATMO_OVERRIDE.get())) return false;
+		IN_ATMO_OVERRIDE.set(Boolean.TRUE);
+		try {
+			EuropaRoomAtmosphere room = EuropaCleanRoomManager.getRoomAtmosphereAt(world, x, y, z);
+			return room != null && room.isAcidMistCleared();
+		} finally {
+			IN_ATMO_OVERRIDE.remove();
+		}
+	}
+
+	/** 供 EuropaLostEventHandler 调用：在多组分密闭室内未穿戴 PLSS 时重置航天版 5 秒真空倒计时，杜绝与本附属缺氧扣血叠加。 */
+	public static void resetSpaceOxyTimer(EntityLivingBase entity) {
+		if(entity == null || !isSpaceModLoaded()) return;
+		if(!oxyTimerReflInit) {
+			oxyTimerReflInit = true;
+			try {
+				Class<?> clsProps = Class.forName("com.hbm.extprop.HbmLivingProps");
+				mHbmPropsSetOxy = clsProps.getMethod("setOxy", EntityLivingBase.class, int.class);
+			} catch(Throwable ignored) {
+				mHbmPropsSetOxy = null;
+			}
+		}
+		if(mHbmPropsSetOxy != null) {
+			try {
+				mHbmPropsSetOxy.invoke(null, entity, Integer.valueOf(100));
+			} catch(Throwable ignored) {}
+		}
+	}
+
+	/**
+	 * 供航天版 {@code ChunkAtmosphereHandler.canBreathe/willCorrode(EntityLivingBase)} 覆写调用：
+	 * 欧罗巴原生生物天然免疫；位于任意星球本附属活跃多组分洁净室内的实体由 {@link EuropaLostEventHandler} 独占结算呼吸与腐蚀，
+	 * 避免与航天版原生 {@code EntityEffectHandler} 叠加造成双重扣血。
+	 */
+	public static boolean shouldBypassSpaceBreathDamage(EntityLivingBase entity) {
+		if(entity == null) return false;
+		if(isNativeEuropaBreather(entity)) return true;
+		if(entity.worldObj == null || entity.worldObj.isRemote || entity.worldObj.provider == null) return false;
+		if(!EuropaCleanRoomManager.hasAnyRoomsInDimension(entity.worldObj.provider.dimensionId)) return false;
+		if(Boolean.TRUE.equals(IN_ATMO_OVERRIDE.get())) return false;
+		IN_ATMO_OVERRIDE.set(Boolean.TRUE);
+		try {
+			int px = MathHelper.floor_double(entity.posX);
+			int py = MathHelper.floor_double(entity.posY + entity.getEyeHeight());
+			int pz = MathHelper.floor_double(entity.posZ);
+			EuropaRoomAtmosphere room = EuropaCleanRoomManager.getRoomAtmosphereAt(entity.worldObj, px, py, pz);
+			return room != null && room.isAcidMistCleared();
+		} finally {
+			IN_ATMO_OVERRIDE.remove();
+		}
+	}
+
 	/** 欧罗巴原生生物（海洋鱼类、酸海鸥/酸鸦、渊底酸蜈、骨棘酸蛛、氟晶石魔）天然免疫航天版缺氧与腐蚀大气检测。 */
 	public static boolean isNativeEuropaBreather(EntityLivingBase entity) {
 		return entity instanceof com.makentmgreatagain.europa.entity.EntityEuropaFish
@@ -570,25 +687,30 @@ public final class EuropaSpaceCompat {
 				|| entity instanceof com.makentmgreatagain.europa.entity.EntityAcidPitcher;
 	}
 
-	/** 欧罗巴/Eeloo 洁净室内气体覆写：按房间气池现存气体实时换算各组分 atm 分压并动态组装为 CBT_Atmosphere。 */
+	/** 全星球活跃多组分密闭室内气体覆写：按房间气池现存气体实时换算各组分 atm 分压并动态组装为 CBT_Atmosphere（带防重入守卫）。 */
 	public static Object getEuropaIndoorAtmosphereOverride(World world, int x, int y, int z) {
-		if(world == null || !EuropaLostMode.isEuropaWorld(world)) return null;
-		EuropaRoomAtmosphere room = EuropaCleanRoomManager.getRoomAtmosphereAt(world, x, y, z);
-		if(room == null || room.getRawAirRatio() >= 0.35F) return null;
-		ensureAtmosphereReflection();
-		if(ctorCbtAtmoEmpty == null || mCbtAtmoAdd == null) return null;
+		if(world == null || world.isRemote || world.provider == null) return null;
+		if(!EuropaCleanRoomManager.hasAnyRoomsInDimension(world.provider.dimensionId)) return null;
+		if(Boolean.TRUE.equals(IN_ATMO_OVERRIDE.get())) return null;
+		IN_ATMO_OVERRIDE.set(Boolean.TRUE);
 		try {
+			EuropaRoomAtmosphere room = EuropaCleanRoomManager.getRoomAtmosphereAt(world, x, y, z);
+			if(room == null || !room.isAcidMistCleared()) return null;
+			ensureAtmosphereReflection();
+			if(ctorCbtAtmoEmpty == null || mCbtAtmoAdd == null) return null;
+
 			double denom = Math.max(1000.0D, room.getVolume() * 1000.0D);
 			Object atmo = ctorCbtAtmoEmpty.newInstance();
 
 			FluidType eelooAir = (ModFluids.EELOO_AIR != null && ModFluids.EELOO_AIR.type != null && ModFluids.EELOO_AIR.type != Fluids.NONE)
 					? ModFluids.EELOO_AIR.type : Fluids.CARBONDIOXIDE;
 
-			addAtmoComponent(atmo, Fluids.OXYGEN, room.getOxygenMb() / denom);
-			addAtmoComponent(atmo, Fluids.CARBONDIOXIDE, room.getCo2Mb() / denom);
-			addAtmoComponent(atmo, eelooAir, room.getRawEelooAirMb() / denom);
-			addAtmoComponent(atmo, Fluids.STEAM, room.getSteamMb() / denom);
-			addAtmoComponent(atmo, Fluids.SMOKE, room.getSmokeMb() / denom);
+			double totalAtm = 0.0D;
+			totalAtm += addAtmoComponent(atmo, Fluids.OXYGEN, room.getOxygenMb() / denom);
+			totalAtm += addAtmoComponent(atmo, Fluids.CARBONDIOXIDE, room.getCo2Mb() / denom);
+			totalAtm += addAtmoComponent(atmo, eelooAir, room.getRawEelooAirMb() / denom);
+			totalAtm += addAtmoComponent(atmo, Fluids.STEAM, room.getSteamMb() / denom);
+			totalAtm += addAtmoComponent(atmo, Fluids.SMOKE, room.getSmokeMb() / denom);
 
 			Map<String, Float> others = room.snapshotOtherGases();
 			if(others != null && !others.isEmpty()) {
@@ -596,17 +718,31 @@ public final class EuropaSpaceCompat {
 					if(entry.getValue() == null || entry.getValue().floatValue() <= 0.0F) continue;
 					FluidType ft = Fluids.fromName(entry.getKey());
 					if(ft == null || ft == Fluids.NONE) continue;
-					addAtmoComponent(atmo, ft, entry.getValue().floatValue() / denom);
+					totalAtm += addAtmoComponent(atmo, ft, entry.getValue().floatValue() / denom);
 				}
 			}
+
+			// 有大气星球地表真空防逃课硬底线（>= 0.0095 atm，高于真空焊接台 <=0.001 atm 阈值）；
+			// 真空星球/轨道站不施加此底线，保留合法真空焊接体验
+			PlanetAtmosphereProfile outdoor = PlanetAtmosphereProfile.forWorld(world);
+			if(!outdoor.isVacuumWorld && totalAtm < 0.0095D) {
+				FluidType residual = (ModFluids.NITROGEN != null && ModFluids.NITROGEN.type != null && ModFluids.NITROGEN.type != Fluids.NONE)
+						? ModFluids.NITROGEN.type : Fluids.CARBONDIOXIDE;
+				addAtmoComponent(atmo, residual, 0.0095D - totalAtm);
+			}
+			MANAGED_INDOOR_ATMOS.put(atmo, Boolean.TRUE);
 			return atmo;
-		} catch(Throwable ignored) {}
-		return null;
+		} catch(Throwable ignored) {
+			return null;
+		} finally {
+			IN_ATMO_OVERRIDE.remove();
+		}
 	}
 
-	private static void addAtmoComponent(Object atmo, FluidType type, double partialPressureAtm) throws Exception {
-		if(type == null || type == Fluids.NONE || partialPressureAtm < 0.0001D) return;
+	private static double addAtmoComponent(Object atmo, FluidType type, double partialPressureAtm) throws Exception {
+		if(type == null || type == Fluids.NONE || partialPressureAtm < 0.0001D) return 0.0D;
 		mCbtAtmoAdd.invoke(atmo, type, Double.valueOf(partialPressureAtm));
+		return partialPressureAtm;
 	}
 
 	/** 自动探测当前运行环境（MCP 开发环境 vs SRG 混淆生产环境）的方法名，确保 ASM 子类双环境通吃。 */
@@ -1112,11 +1248,23 @@ public final class EuropaSpaceCompat {
 				mBlobConsume = cBlob.getMethod("consume", int.class);
 				mProviderFluidType = cIAtmosphereProvider.getMethod("getFluidType");
 				mProviderFluidPressure = cIAtmosphereProvider.getMethod("getFluidPressure");
+				try {
+					mProviderRootPosition = cIAtmosphereProvider.getMethod("getRootPosition");
+					fBlobGraph = cBlob.getDeclaredField("graph");
+					fBlobGraph.setAccessible(true);
+					mBlobGetLocations = cBlob.getMethod("getLocations");
+					Class<?> cAtmoHandler = Class.forName("com.hbm.handler.atmosphere.ChunkAtmosphereHandler");
+					fWorldBlobs = cAtmoHandler.getDeclaredField("worldBlobs");
+					fWorldBlobs.setAccessible(true);
+				} catch(Throwable ignored) {}
 				Class<?> cFtGas = Class.forName("com.hbm.inventory.fluid.trait.FT_Gaseous");
 				mFtGaseousCapture = cFtGas.getMethod("capture", World.class, FluidType.class, double.class);
 				try {
 					Class<?> cBody = Class.forName("com.hbm.dim.CelestialBody");
 					mCelestialEmitGas = cBody.getMethod("emitGas", World.class, FluidType.class, double.class);
+					mCelestialGetTrait = cBody.getMethod("getTrait", World.class, Class.class);
+					cCbtAtmoClass = cAtmo;
+					cWorldProviderOrbit = Class.forName("com.hbm.dim.orbit.WorldProviderOrbit");
 				} catch(Throwable ignored) {}
 				try {
 					fCbtAtmoFluids = cAtmo.getField("fluids");
@@ -1223,6 +1371,44 @@ public final class EuropaSpaceCompat {
 		}
 	}
 
+	/** 直读行星全局室外 CBT_Atmosphere（直接读 CelestialBody.getTrait，绝不经过 ChunkAtmosphereManager.proxy，彻底零递归）。 */
+	public static Map<String, Double> readPlanetaryOutdoorAtmosphereEntries(World world) {
+		if(world == null || world.provider == null || !isSpaceModLoaded()) return null;
+		ensureAtmosphereReflection();
+		if(mCelestialGetTrait == null || cCbtAtmoClass == null
+				|| fCbtAtmoFluids == null || fAtmoEntryFluid == null || fAtmoEntryPressure == null) {
+			return null;
+		}
+		try {
+			if(cWorldProviderOrbit != null && cWorldProviderOrbit.isInstance(world.provider)) {
+				return null;
+			}
+			Object atmo = mCelestialGetTrait.invoke(null, world, cCbtAtmoClass);
+			if(atmo == null) return null;
+			Object rawList = fCbtAtmoFluids.get(atmo);
+			if(!(rawList instanceof java.util.List<?>)) return null;
+			java.util.List<?> entries = (java.util.List<?>) rawList;
+			Map<String, Double> out = new java.util.LinkedHashMap<String, Double>();
+			for(int i = 0; i < entries.size(); i++) {
+				Object entry = entries.get(i);
+				if(entry == null) continue;
+				Object fObj = fAtmoEntryFluid.get(entry);
+				Object pObj = fAtmoEntryPressure.get(entry);
+				if(!(fObj instanceof FluidType) || !(pObj instanceof Number)) continue;
+				double p = ((Number) pObj).doubleValue();
+				if(p <= 0.0001D) continue;
+				FluidType ft = (FluidType) fObj;
+				String name = ft.getName();
+				if(name == null || name.isEmpty()) continue;
+				Double prev = out.get(name);
+				out.put(name, Double.valueOf((prev != null ? prev.doubleValue() : 0.0D) + p));
+			}
+			return out;
+		} catch(Throwable ignored) {
+			return null;
+		}
+	}
+
 	/** 读取航天版指定坐标处的 {@code CBT_Atmosphere} 各气体分压表（流体名 -> atm），供可调节通风口 HUD 展示。 */
 	public static Map<String, Double> readSpaceAtmosphereEntries(World world, int x, int y, int z) {
 		if(world == null || !isSpaceModLoaded()) return null;
@@ -1275,6 +1461,119 @@ public final class EuropaSpaceCompat {
 			} catch(Throwable ignored) {}
 		}
 		return false;
+	}
+
+	/**
+	 * 航天版隐藏机制适配（每 4 tick 服务端调用）：
+	 * 为航天版原生密封舱室（{@code AtmosphereBlob}，排除本附属已由 {@link EuropaCleanRoomManager} 处理的洗涤机/残留室）
+	 * 提供同款室内二氧化碳气肥促生长加成（2/5/10/15 kPa -> +25%/+35%/+45%/+100%），支持任意星球与空间站且零双倍叠加。
+	 */
+	@SuppressWarnings("rawtypes")
+	public static void tickSpaceCo2CropBoost(World world) {
+		if(world == null || world.isRemote || world.provider == null || !isSpaceModLoaded()) return;
+		if(world.playerEntities == null || world.playerEntities.isEmpty()) return;
+		ensureAtmosphereReflection();
+		if(chunkAtmoProxy == null || fWorldBlobs == null || fBlobGraph == null
+				|| mBlobGetLocations == null || mProviderRootPosition == null || Fluids.CARBONDIOXIDE == null) {
+			return;
+		}
+		try {
+			Object rawAll = fWorldBlobs.get(chunkAtmoProxy);
+			if(!(rawAll instanceof Map)) return;
+			Object rawDim = ((Map) rawAll).get(Integer.valueOf(world.provider.dimensionId));
+			if(!(rawDim instanceof Map)) return;
+			Map dimBlobs = (Map) rawDim;
+			if(dimBlobs.isEmpty()) return;
+
+			String co2Key = Fluids.CARBONDIOXIDE.getName();
+			boolean isEuropa = EuropaLostMode.isEuropaWorld(world);
+			List<java.util.Set> processedSets = (dimBlobs.size() > 1) ? new ArrayList<java.util.Set>(4) : null;
+			List players = world.playerEntities;
+
+			for(Object entryObj : new ArrayList(dimBlobs.entrySet())) {
+				Map.Entry entry = (Map.Entry) entryObj;
+				Object handler = entry.getKey();
+				Object blob = entry.getValue();
+				if(handler == null || blob == null || isOwnAtmosphereProxy(handler)) continue;
+
+				Object rootObj = mProviderRootPosition.invoke(handler);
+				if(!(rootObj instanceof ThreeInts)) continue;
+				ThreeInts root = (ThreeInts) rootObj;
+
+				boolean nearPlayer = false;
+				for(int i = 0; i < players.size(); i++) {
+					Object po = players.get(i);
+					if(!(po instanceof EntityPlayer)) continue;
+					EntityPlayer p = (EntityPlayer) po;
+					double dx = p.posX - root.x;
+					double dz = p.posZ - root.z;
+					if(dx * dx + dz * dz <= 16384.0D) {
+						nearPlayer = true;
+						break;
+					}
+				}
+				if(!nearPlayer) continue;
+
+				if(processedSets != null) {
+					boolean alreadyCovered = false;
+					for(int i = 0; i < processedSets.size(); i++) {
+						if(processedSets.get(i).contains(root)) {
+							alreadyCovered = true;
+							break;
+						}
+					}
+					if(alreadyCovered) continue;
+				}
+
+				Map<String, Double> atmoEntries = readSpaceAtmosphereEntries(world, root.x, root.y, root.z);
+				if(atmoEntries == null || atmoEntries.isEmpty()) continue;
+				Double co2Atm = atmoEntries.get(co2Key);
+				if(co2Atm == null || co2Atm.doubleValue() <= 0.0D) continue;
+
+				float co2Kpa = (float) (co2Atm.doubleValue() * EuropaRoomAtmosphere.STD_ATM_KPA);
+				float bonus = EuropaRoomAtmosphere.getCo2CropGrowthBonus(co2Kpa);
+				if(bonus <= 0.0F) continue;
+
+				Object graph = fBlobGraph.get(blob);
+				if(graph == null) continue;
+				ThreeInts[] cells = null;
+				int samples = 0;
+				synchronized(graph) {
+					Object rawLocs = mBlobGetLocations.invoke(blob);
+					if(!(rawLocs instanceof java.util.Set)) continue;
+					java.util.Set locs = (java.util.Set) rawLocs;
+					int blobSize = locs.size();
+					if(blobSize <= 0) continue;
+					double expected = (double) blobSize * (12.0D / 4096.0D) * (double) bonus;
+					samples = (int) expected;
+					if(world.rand.nextDouble() < (expected - samples)) samples++;
+					if(processedSets != null) {
+						processedSets.add(new java.util.HashSet(locs));
+					}
+					if(samples <= 0) continue;
+					cells = (ThreeInts[]) locs.toArray(new ThreeInts[blobSize]);
+				}
+
+				if(cells == null || cells.length == 0) continue;
+				if(samples > 256) samples = 256;
+				for(int s = 0; s < samples; s++) {
+					ThreeInts pos = cells[world.rand.nextInt(cells.length)];
+					if(pos == null || pos.y <= 0 || pos.y >= 255) continue;
+					if(world instanceof WorldServer
+							&& !((WorldServer) world).theChunkProviderServer.chunkExists(pos.x >> 4, pos.z >> 4)) {
+						continue;
+					}
+					if(EuropaCleanRoomManager.getRoomAtmosphereAt(world, pos.x, pos.y, pos.z) != null) {
+						continue;
+					}
+					Block b = world.getBlock(pos.x, pos.y, pos.z);
+					if(!EuropaCleanRoomManager.isCo2BoostableCrop(b)) continue;
+					try {
+						b.updateTick(world, pos.x, pos.y, pos.z, world.rand);
+					} catch(Throwable ignored) {}
+				}
+			}
+		} catch(Throwable ignored) {}
 	}
 
 	/** 判断给定 IAtmosphereProvider 是否为本附属洗涤机/残留洁净室注册的同步代理（避免与航天版原生供氧设备混淆）。 */
@@ -1361,51 +1660,12 @@ public final class EuropaSpaceCompat {
 		return false;
 	}
 
-	/** 航天版下，将正常运转的正压空气洗涤机同步注册为航天版 {@code IAtmosphereProvider}（全星球通用）。 */
+	/**
+	 * 兼容保留桩：已由 {@code EuropaChunkAtmosphereProxy} 直接覆写 {@code getAtmosphere/hasAtmosphere/canBreathe/willCorrode}，
+	 * 不再向航天版注册受限半径的假 {@code AtmosphereBlob}，彻底避免拆室内隔墙误触发 {@code EntityDepress} 爆炸并省去冗余 BFS。
+	 */
 	public static void registerScrubberAtmosphere(TileEntityPositiveAirScrubber scrubber) {
-		if(scrubber == null || scrubber.getWorldObj() == null || scrubber.getWorldObj().isRemote) return;
-		if(!isSpaceModLoaded()) return;
-		ensureAtmosphereReflection();
-		if(chunkAtmoProxy == null || mRegisterAtmosphere == null || cIAtmosphereProvider == null) return;
-
-		synchronized(SCRUBBER_PROXIES) {
-			if(SCRUBBER_PROXIES.containsKey(scrubber)) return;
-			try {
-				final FluidType indoorOxy = Fluids.OXYGEN != null ? Fluids.OXYGEN : Fluids.AIR;
-				final WeakReference<TileEntityPositiveAirScrubber> scrubberRef =
-						new WeakReference<TileEntityPositiveAirScrubber>(scrubber);
-				final int sx = scrubber.xCoord;
-				final int sy = scrubber.yCoord;
-				final int sz = scrubber.zCoord;
-				Object proxy = Proxy.newProxyInstance(
-						cIAtmosphereProvider.getClassLoader(),
-						new Class<?>[] { cIAtmosphereProvider },
-						new InvocationHandler() {
-							@Override
-							public Object invoke(Object p, Method method, Object[] args) {
-								String name = method.getName();
-								TileEntityPositiveAirScrubber s = scrubberRef.get();
-								if("getWorld".equals(name)) return s != null ? s.getWorldObj() : null;
-								if("getMaxBlobRadius".equals(name)) {
-									return Integer.valueOf(s != null ? s.getBoundedSpaceBlobRadius() : 0);
-								}
-								if("getRootPosition".equals(name)) {
-									return s != null
-											? new ThreeInts(s.xCoord, s.yCoord + 3, s.zCoord)
-											: new ThreeInts(sx, sy + 3, sz);
-								}
-								if("getFluidType".equals(name)) return indoorOxy;
-								if("getFluidPressure".equals(name)) return Double.valueOf(0.25D);
-								if("equals".equals(name)) return Boolean.valueOf(p == (args != null && args.length > 0 ? args[0] : null));
-								if("hashCode".equals(name)) return Integer.valueOf(System.identityHashCode(p));
-								if("toString".equals(name)) return "EuropaScrubberAtmoProxy@" + sx + "," + sy + "," + sz;
-								return null;
-							}
-						});
-				mRegisterAtmosphere.invoke(chunkAtmoProxy, proxy);
-				SCRUBBER_PROXIES.put(scrubber, proxy);
-			} catch(Throwable ignored) {}
-		}
+		// no-op
 	}
 
 	/**
@@ -1458,46 +1718,9 @@ public final class EuropaSpaceCompat {
 		registerResidualAtmosphere(world, zoneKey, rootX, rootY, rootZ, 12);
 	}
 
-	/** 航天版下，为「已拆洗涤机但仍保持严密气密的洁净室」维持收敛半径的 IAtmosphereProvider，避免 50 格洪泛卡服。 */
+	/** 兼容保留桩：已由 {@code EuropaChunkAtmosphereProxy} 统一接管，不再注册受限半径的假 {@code AtmosphereBlob}。 */
 	public static void registerResidualAtmosphere(World world, long zoneKey, final int rootX, final int rootY, final int rootZ, int maxBlobRadius) {
-		if(world == null || world.isRemote || world.provider == null || !isSpaceModLoaded()) return;
-		ensureAtmosphereReflection();
-		if(chunkAtmoProxy == null || mRegisterAtmosphere == null || cIAtmosphereProvider == null) return;
-
-		int dim = world.provider.dimensionId;
-		final int clampedRadius = Math.max(4, Math.min(24, maxBlobRadius));
-		final WeakReference<World> worldRef = new WeakReference<World>(world);
-		synchronized(RESIDUAL_PROXIES) {
-			Map<Long, Object> dimMap = RESIDUAL_PROXIES.get(Integer.valueOf(dim));
-			if(dimMap != null && dimMap.containsKey(Long.valueOf(zoneKey))) return;
-			try {
-				final FluidType indoorOxy = Fluids.OXYGEN != null ? Fluids.OXYGEN : Fluids.AIR;
-				Object proxy = Proxy.newProxyInstance(
-						cIAtmosphereProvider.getClassLoader(),
-						new Class<?>[] { cIAtmosphereProvider },
-						new InvocationHandler() {
-							@Override
-							public Object invoke(Object p, Method method, Object[] args) {
-								String name = method.getName();
-								if("getWorld".equals(name)) return worldRef.get();
-								if("getMaxBlobRadius".equals(name)) return Integer.valueOf(clampedRadius);
-								if("getRootPosition".equals(name)) return new ThreeInts(rootX, rootY, rootZ);
-								if("getFluidType".equals(name)) return indoorOxy;
-								if("getFluidPressure".equals(name)) return Double.valueOf(0.25D);
-								if("equals".equals(name)) return Boolean.valueOf(p == (args != null && args.length > 0 ? args[0] : null));
-								if("hashCode".equals(name)) return Integer.valueOf(System.identityHashCode(p));
-								if("toString".equals(name)) return "EuropaResidualAtmoProxy@" + rootX + "," + rootY + "," + rootZ;
-								return null;
-							}
-						});
-				mRegisterAtmosphere.invoke(chunkAtmoProxy, proxy);
-				if(dimMap == null) {
-					dimMap = new java.util.HashMap<Long, Object>();
-					RESIDUAL_PROXIES.put(Integer.valueOf(dim), dimMap);
-				}
-				dimMap.put(Long.valueOf(zoneKey), proxy);
-			} catch(Throwable ignored) {}
-		}
+		// no-op
 	}
 
 	/** 当无洗涤机密闭室发生漏气或被新洗涤机接管时，注销其残留大气代理。 */
@@ -1551,6 +1774,8 @@ public final class EuropaSpaceCompat {
 
 	/** 停服时注销并清空所有维度的航天版大气代理缓存。 */
 	public static void clearAllAtmosphereProxies() {
+		MANAGED_INDOOR_ATMOS.clear();
+		PlanetAtmosphereProfile.clearAll();
 		List<Object> toUnregister = new ArrayList<Object>();
 		synchronized(RESIDUAL_PROXIES) {
 			for(Map<Long, Object> dimMap : RESIDUAL_PROXIES.values()) {

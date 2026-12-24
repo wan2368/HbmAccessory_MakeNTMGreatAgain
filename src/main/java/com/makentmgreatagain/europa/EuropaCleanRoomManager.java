@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -13,9 +14,25 @@ import java.util.Set;
 import com.hbm.blocks.BlockDummyable;
 import com.hbm.blocks.generic.BlockDoorGeneric;
 import com.hbm.blocks.generic.BlockGrate;
+import com.hbm.blocks.generic.BlockMush;
+import com.hbm.blocks.generic.BlockNTMFlower;
 import com.hbm.blocks.generic.BlockNTMGlassCT;
+import com.hbm.blocks.generic.BlockTallPlant;
 import com.hbm.handler.MultiblockHandlerXR;
+import com.hbm.lib.ModDamageSource;
 import com.hbm.tileentity.TileEntityDoorGeneric;
+import com.hbm.tileentity.machine.TileEntityDiFurnace;
+import com.hbm.tileentity.machine.TileEntityFireboxBase;
+import com.hbm.tileentity.machine.TileEntityFurnaceBrick;
+import com.hbm.tileentity.machine.TileEntityFurnaceIron;
+import com.hbm.tileentity.machine.TileEntityHeaterOilburner;
+import com.hbm.tileentity.machine.TileEntityMachineArcFurnaceLarge;
+import com.hbm.tileentity.machine.TileEntityMachineArcWelder;
+import com.hbm.tileentity.machine.TileEntityMachineWoodBurner;
+import com.hbm.tileentity.machine.oil.TileEntityMachineGasFlare;
+import com.hbm.util.ContaminationUtil;
+import com.hbm.util.ContaminationUtil.ContaminationType;
+import com.hbm.util.ContaminationUtil.HazardType;
 import com.makentmgreatagain.blocks.BlockAlexandriteGlassPane;
 import com.makentmgreatagain.blocks.BlockAlexandritePhaseBrick;
 import com.makentmgreatagain.blocks.BlockErbiumGlass;
@@ -23,20 +40,46 @@ import com.makentmgreatagain.hook.EuropaPollutionHook;
 import com.makentmgreatagain.init.ModBlocks;
 
 import net.minecraft.block.Block;
+import net.minecraft.block.BlockCactus;
+import net.minecraft.block.BlockCocoa;
+import net.minecraft.block.BlockCrops;
 import net.minecraft.block.BlockDoor;
+import net.minecraft.block.BlockDoublePlant;
 import net.minecraft.block.BlockFence;
+import net.minecraft.block.BlockFlower;
 import net.minecraft.block.BlockGlass;
+import net.minecraft.block.BlockGrass;
+import net.minecraft.block.BlockMushroom;
+import net.minecraft.block.BlockMycelium;
+import net.minecraft.block.BlockNetherWart;
+import net.minecraft.block.BlockReed;
+import net.minecraft.block.BlockSapling;
 import net.minecraft.block.BlockStainedGlass;
+import net.minecraft.block.BlockStem;
+import net.minecraft.block.BlockTallGrass;
 import net.minecraft.block.BlockTrapDoor;
+import net.minecraft.block.IGrowable;
 import net.minecraft.block.material.Material;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.EnumCreatureAttribute;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Blocks;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.potion.Potion;
+import net.minecraft.potion.PotionEffect;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.tileentity.TileEntityFurnace;
+import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.ChatComponentTranslation;
+import net.minecraft.util.DamageSource;
+import net.minecraft.util.EnumChatFormatting;
+import net.minecraft.util.MathHelper;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldSavedData;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.chunk.Chunk;
+import net.minecraftforge.common.IPlantable;
 import net.minecraftforge.common.util.Constants;
 import net.minecraftforge.common.util.ForgeDirection;
 
@@ -163,7 +206,7 @@ public final class EuropaCleanRoomManager {
 	/** 单个洁净室的动态气池记录（cells = 室内气密格集合，atmosphere = 房间级 O(1) 混匀人造大气气池）。 */
 	private static final class CleanZone {
 		final long coreKey;
-		final CleanCellVolume cells;
+		CleanCellVolume cells;
 		EuropaRoomAtmosphere atmosphere;
 
 		CleanZone(long coreKey, CleanCellVolume cells, EuropaRoomAtmosphere atmosphere) {
@@ -256,6 +299,142 @@ public final class EuropaCleanRoomManager {
 	private static final Map<Integer, Map<Long, CleanZone>> CLEAN_ZONES = new HashMap<Integer, Map<Long, CleanZone>>();
 	/** dimId -> (packedSeedPos -> ResidualZone) */
 	private static final Map<Integer, Map<Long, ResidualZone>> RESIDUAL_ZONES = new HashMap<Integer, Map<Long, ResidualZone>>();
+	/** 室外/未密闭区域按需建室负缓存（dimId -> (coarsePos4x4x4 -> expireTick)），防止露天排液管/通风口高频重复 BFS。 */
+	private static final Map<Integer, Map<Long, Long>> FAILED_ACTIVATE_COOLDOWN = new HashMap<Integer, Map<Long, Long>>();
+	private static final int MAX_ON_DEMAND_BFS_PER_TICK = 2;
+	private static final long FAILED_ACTIVATE_COOLDOWN_TICKS = 100L;
+	private static long lastActivateBudgetTick = Long.MIN_VALUE;
+	private static int activateBfsUsedThisTick = 0;
+
+	/** 判断给定维度是否启用多组分密闭室大气系统（欧罗巴世界全版本启用，航天版全维度含地球均启用）。 */
+	public static boolean isMultiGasSystemEnabled(World world) {
+		if(world == null || world.provider == null) return false;
+		return EuropaLostMode.isEuropaWorld(world) || EuropaSpaceCompat.isSpaceModLoaded();
+	}
+
+	/** O(1) 判断指定维度当前是否存在任何活跃的多组分密闭室（零锁开销快速短路非活跃维度）。 */
+	public static boolean hasAnyRoomsInDimension(int dim) {
+		synchronized(CLEAN_ZONES) {
+			Map<Long, CleanZone> cm = CLEAN_ZONES.get(dim);
+			if(cm != null && !cm.isEmpty()) return true;
+			Map<Long, ResidualZone> rm = RESIDUAL_ZONES.get(dim);
+			return rm != null && !rm.isEmpty();
+		}
+	}
+
+	/**
+	 * 获取坐标处已存在的密闭室气池；若尚未建室且处于支持多组分大气的世界，则按需触发一次轻量级密闭泛洪并初始化为当前星球真实背景大气。
+	 * <p>内置四重性能防线：O(1) 现存房命中 -> O(1) 露天见天直拒 -> 5 秒粗粒度负缓存 -> 每刻至多 2 次按需 BFS 预算。</p>
+	 */
+	public static EuropaRoomAtmosphere getOrActivateRoomAt(World world, int x, int y, int z) {
+		if(world == null || world.isRemote || world.provider == null) return null;
+		EuropaRoomAtmosphere existing = getRoomAtmosphereAt(world, x, y, z);
+		if(existing != null) return existing;
+		return tryActivateRoomAt(world, x, y, z);
+	}
+
+	/** 按需在指定坐标探测并激活一个无洗涤机多组分密闭室（仅由排/抽气设备、排液管、航天版通风口触发）。 */
+	public static EuropaRoomAtmosphere tryActivateRoomAt(World world, int x, int y, int z) {
+		if(world == null || world.isRemote || world.provider == null) return null;
+		if(!isMultiGasSystemEnabled(world)) return null;
+		if(y <= 1 || y >= 253 || !world.blockExists(x, y, z)) return null;
+
+		EuropaRoomAtmosphere existing = getRoomAtmosphereAt(world, x, y, z);
+		if(existing != null) return existing;
+
+		// 快速露天剪枝：正上方直接见天且非气密顶板则必定不密闭，零 BFS 直接返回
+		int checkSkyY = Math.min(255, y + 1);
+		if(!isAirtightBarrier(world, x, checkSkyY, z) && world.canBlockSeeTheSky(x, checkSkyY, z)) {
+			return null;
+		}
+
+		int dim = world.provider.dimensionId;
+		long now = world.getTotalWorldTime();
+		long coarseKey = packPos(x >> 2, y >> 2, z >> 2);
+
+		synchronized(FAILED_ACTIVATE_COOLDOWN) {
+			Map<Long, Long> dimCool = FAILED_ACTIVATE_COOLDOWN.get(Integer.valueOf(dim));
+			if(dimCool != null) {
+				Long exp = dimCool.get(Long.valueOf(coarseKey));
+				if(exp != null && now < exp.longValue()) {
+					return null;
+				}
+			}
+			if(now != lastActivateBudgetTick) {
+				lastActivateBudgetTick = now;
+				activateBfsUsedThisTick = 0;
+			}
+			if(activateBfsUsedThisTick >= MAX_ON_DEMAND_BFS_PER_TICK) {
+				return null;
+			}
+			activateBfsUsedThisTick++;
+		}
+
+		SealResult res = evaluateSealedVolumeFromPoint(world, x, y, z);
+		if(!res.sealed || res.cells == null || res.cells.isEmpty()) {
+			synchronized(FAILED_ACTIVATE_COOLDOWN) {
+				Map<Long, Long> dimCool = FAILED_ACTIVATE_COOLDOWN.get(Integer.valueOf(dim));
+				if(dimCool == null) {
+					dimCool = new HashMap<Long, Long>();
+					FAILED_ACTIVATE_COOLDOWN.put(Integer.valueOf(dim), dimCool);
+				} else if(dimCool.size() >= 512) {
+					dimCool.clear();
+				}
+				long cd = res.isUnloaded() ? 40L : FAILED_ACTIVATE_COOLDOWN_TICKS;
+				dimCool.put(Long.valueOf(coarseKey), Long.valueOf(now + cd));
+			}
+			return null;
+		}
+
+		// 选择室内真正透气格作为种子坐标，防止机器方块本身被拆换导致残留锚点失效
+		int seedX = x, seedY = y, seedZ = z;
+		if(!res.cells.contains(seedX, seedY, seedZ)) {
+			for(int[] d : DIRS) {
+				if(res.cells.contains(x + d[0], y + d[1], z + d[2])) {
+					seedX = x + d[0];
+					seedY = y + d[1];
+					seedZ = z + d[2];
+					break;
+				}
+			}
+		}
+
+		PlanetAtmosphereProfile outdoor = PlanetAtmosphereProfile.forWorld(world);
+		EuropaRoomAtmosphere atm = new EuropaRoomAtmosphere(res.cells.size(), outdoor);
+		atm.setStatus(EuropaRoomAtmosphere.STATUS_SEALED, 0);
+		long key = packPos(seedX, seedY, seedZ);
+
+		synchronized(CLEAN_ZONES) {
+			// 二次去重检查：若此时已有重叠房间，直接复用权威实例不重复建室
+			Map<Long, CleanZone> cMap = CLEAN_ZONES.get(dim);
+			if(cMap != null) {
+				for(CleanZone cz : cMap.values()) {
+					if(cz != null && cz.atmosphere != null && cz.cells != null && cz.cells.overlaps(res.cells)) {
+						return cz.atmosphere;
+					}
+				}
+			}
+			Map<Long, ResidualZone> rMap = RESIDUAL_ZONES.get(dim);
+			if(rMap != null) {
+				for(ResidualZone rz : rMap.values()) {
+					if(rz != null && rz.atmosphere != null && rz.cells != null && rz.cells.overlaps(res.cells)) {
+						return rz.atmosphere;
+					}
+				}
+			} else {
+				rMap = new HashMap<Long, ResidualZone>();
+				RESIDUAL_ZONES.put(dim, rMap);
+			}
+			rMap.put(Long.valueOf(key), new ResidualZone(key, seedX, seedY, seedZ, res.cells, atm, false));
+		}
+
+		if(outdoor.isEuropa && atm.isCompliantCleanRoom()) {
+			int blobRadius = Math.max(4, Math.min(24, res.cells.getMaxDistanceFrom(seedX, seedY, seedZ) + 2));
+			EuropaSpaceCompat.registerResidualAtmosphere(world, key, seedX, seedY, seedZ, blobRadius);
+		}
+		saveResidualZones(world);
+		return atm;
+	}
 
 	private EuropaCleanRoomManager() {}
 
@@ -425,6 +604,10 @@ public final class EuropaCleanRoomManager {
 			CLEAN_ZONES.remove(dim);
 			RESIDUAL_ZONES.remove(dim);
 		}
+		synchronized(FAILED_ACTIVATE_COOLDOWN) {
+			FAILED_ACTIVATE_COOLDOWN.remove(Integer.valueOf(dim));
+		}
+		PlanetAtmosphereProfile.clearDimension(dim);
 		EuropaSpaceCompat.clearResidualAtmospheres(dim);
 	}
 
@@ -629,9 +812,15 @@ public final class EuropaCleanRoomManager {
 		}
 
 		boolean dirty = false;
+		Set<Long> absorbedKeys = new HashSet<Long>();
 
 		for(int i = 0; i < snapshot.size(); i++) {
 			ResidualZone rz = snapshot.get(i);
+			if(absorbedKeys.contains(Long.valueOf(rz.key))) continue;
+			synchronized(CLEAN_ZONES) {
+				Map<Long, ResidualZone> liveMap = RESIDUAL_ZONES.get(dim);
+				if(liveMap == null || liveMap.get(Long.valueOf(rz.key)) != rz) continue;
+			}
 			if(!world.blockExists(rz.seedX, rz.seedY, rz.seedZ)) continue;
 
 			rz.tickParity++;
@@ -651,6 +840,7 @@ public final class EuropaCleanRoomManager {
 			}
 			rz.needsInitialScan = false;
 
+			PlanetAtmosphereProfile outdoor = PlanetAtmosphereProfile.forWorld(world);
 			CleanCellVolume prevCells = rz.cells;
 			SealResult res = evaluateSealedVolumeFromPoint(world, rz.seedX, rz.seedY, rz.seedZ);
 			if(res.isUnloaded()) {
@@ -662,11 +852,81 @@ public final class EuropaCleanRoomManager {
 			rz.unloadedSkipCycles = 0;
 			rz.sealed = res.sealed;
 			if(res.sealed) {
+				// 关键守恒步骤：拆墙连通其他舱室时，先在 adaptVolume 之前检测并物理合并所有重叠的洗涤机 CleanZone 或其他 ResidualZone，
+				// 防止先按扩容体积强行塞入假室外大气（如欧罗巴大气）造成竞态污染！
+				boolean mergedIntoCleanZone = false;
+				synchronized(CLEAN_ZONES) {
+					Map<Long, CleanZone> cMap = CLEAN_ZONES.get(dim);
+					CleanZone primaryClean = null;
+					if(cMap != null && !cMap.isEmpty()) {
+						for(CleanZone cz : cMap.values()) {
+							if(cz != null && cz.atmosphere != null && cz.cells != null && cz.cells.overlaps(res.cells)) {
+								if(primaryClean == null) {
+									primaryClean = cz;
+								} else if(cz.atmosphere != primaryClean.atmosphere) {
+									primaryClean.atmosphere.absorbFrom(cz.atmosphere);
+									cz.atmosphere = primaryClean.atmosphere;
+								}
+							}
+						}
+					}
+					Map<Long, ResidualZone> rMap = RESIDUAL_ZONES.get(dim);
+					if(primaryClean != null) {
+						// 本残留室已与洗涤机主室打通：把所有重叠残留室按合并前真实体积并入洗涤机主气池并移除残留记录
+						if(rMap != null) {
+							Iterator<Map.Entry<Long, ResidualZone>> rit = rMap.entrySet().iterator();
+							while(rit.hasNext()) {
+								Map.Entry<Long, ResidualZone> re = rit.next();
+								ResidualZone other = re.getValue();
+								if(other == rz || (other != null && (res.cells.contains(other.seedX, other.seedY, other.seedZ)
+										|| (other.cells != null && other.cells.overlaps(res.cells))))) {
+									if(other.atmosphere != null && other.atmosphere != primaryClean.atmosphere) {
+										primaryClean.atmosphere.absorbFrom(other.atmosphere);
+									}
+									absorbedKeys.add(re.getKey());
+									rit.remove();
+								}
+							}
+						}
+						primaryClean.atmosphere.adaptVolume(res.cells.size(), outdoor);
+						primaryClean.atmosphere.setStatus(EuropaRoomAtmosphere.STATUS_SEALED, 0);
+						for(CleanZone cz : cMap.values()) {
+							if(cz != null && cz.atmosphere == primaryClean.atmosphere) {
+								cz.cells = res.cells;
+							}
+						}
+						mergedIntoCleanZone = true;
+						dirty = true;
+					} else if(rMap != null && rMap.size() > 1) {
+						// 无洗涤机但连通了其他残留室：先全部按合并前真实体积守恒合并至 rz，再执行 adaptVolume
+						Iterator<Map.Entry<Long, ResidualZone>> rit = rMap.entrySet().iterator();
+						while(rit.hasNext()) {
+							Map.Entry<Long, ResidualZone> re = rit.next();
+							ResidualZone other = re.getValue();
+							if(other == null || other == rz) continue;
+							if(res.cells.contains(other.seedX, other.seedY, other.seedZ)
+									|| (other.cells != null && other.cells.overlaps(res.cells))) {
+								if(other.atmosphere != null && other.atmosphere != rz.atmosphere) {
+									rz.atmosphere.absorbFrom(other.atmosphere);
+								}
+								absorbedKeys.add(re.getKey());
+								rit.remove();
+								dirty = true;
+							}
+						}
+					}
+				}
+				if(mergedIntoCleanZone) {
+					continue;
+				}
+
 				rz.cells = res.cells;
 				if(firstScan && rz.atmosphere.getVolume() <= 1) {
-					rz.atmosphere = new EuropaRoomAtmosphere(res.cells.size(), rz.atmosphere.getEffectiveHaze());
+					rz.atmosphere = outdoor.isEuropa
+							? new EuropaRoomAtmosphere(res.cells.size(), rz.atmosphere.getEffectiveHaze())
+							: new EuropaRoomAtmosphere(res.cells.size(), outdoor);
 				} else {
-					rz.atmosphere.adaptVolume(res.cells.size());
+					rz.atmosphere.adaptVolume(res.cells.size(), outdoor);
 				}
 				rz.atmosphere.setStatus(EuropaRoomAtmosphere.STATUS_SEALED, 0);
 				if(prevCells != null && !prevCells.isEmpty() && res.cells.size() < prevCells.size()) {
@@ -675,21 +935,14 @@ public final class EuropaCleanRoomManager {
 				if(settleSecond) {
 					rz.atmosphere.tickPassiveSecond();
 				}
-				if(rz.atmosphere.isCompliantCleanRoom()) {
-					int blobRadius = Math.max(4, Math.min(24, res.cells.getMaxDistanceFrom(rz.seedX, rz.seedY, rz.seedZ) + 2));
-					EuropaSpaceCompat.registerResidualAtmosphere(world, rz.key, rz.seedX, rz.seedY, rz.seedZ, blobRadius);
-				} else {
-					EuropaSpaceCompat.unregisterResidualAtmosphere(world, rz.key);
-				}
 			} else {
-				EuropaSpaceCompat.unregisterResidualAtmosphere(world, rz.key);
 				int breaches = res.getBreachBlockCount();
 				rz.atmosphere.setStatus(EuropaRoomAtmosphere.STATUS_DEPRESSURIZING, breaches);
 				if(settleSecond) {
-					float[] ventedPoll = rz.atmosphere.tickDepressurizeSecond(breaches);
+					float[] ventedPoll = rz.atmosphere.tickDepressurizeSecond(breaches, outdoor);
 					emitVentedPollutionOutdoors(world, res.leakX, res.leakY, res.leakZ, ventedPoll);
 					dirty = true;
-					if(rz.atmosphere.getRawAirRatio() >= 0.99F && !rz.atmosphere.hasSignificantNonRawGases()) {
+					if(rz.atmosphere.isFullyFlushedToOutdoor(outdoor)) {
 						synchronized(CLEAN_ZONES) {
 							Map<Long, ResidualZone> dimMap = RESIDUAL_ZONES.get(dim);
 							if(dimMap != null) dimMap.remove(rz.key);
@@ -702,6 +955,524 @@ public final class EuropaCleanRoomManager {
 		if(dirty) {
 			saveResidualZones(world);
 		}
+	}
+
+	/** 判断给定世界方块是否属于可受室内二氧化碳气肥促生长的作物/植栽（排除草皮、花卉、欧罗巴酸海原生植物与密闭工业种植站）。 */
+	public static boolean isCo2BoostableCrop(Block b) {
+		if(b == null || b == Blocks.air || !b.getTickRandomly()) return false;
+		if(b instanceof BlockGrass || b instanceof BlockMycelium
+				|| b instanceof BlockTallGrass || b instanceof BlockDoublePlant
+				|| b instanceof BlockFlower) {
+			return false;
+		}
+		if(b instanceof BlockCalcifiedBoneReed || b instanceof BlockPitcherSpore
+				|| b instanceof BlockSilicaThornFern) {
+			return false;
+		}
+		if(b instanceof BlockCrops
+				|| b instanceof BlockSapling
+				|| b instanceof BlockStem
+				|| b instanceof BlockReed
+				|| b instanceof BlockCactus
+				|| b instanceof BlockNetherWart
+				|| b instanceof BlockCocoa
+				|| b instanceof BlockMushroom
+				|| b instanceof BlockNTMFlower
+				|| b instanceof BlockTallPlant
+				|| b instanceof BlockMush) {
+			return true;
+		}
+		return (b instanceof IGrowable) || (b instanceof IPlantable);
+	}
+
+	private static boolean hasPlayerNearBox(World world, int minX, int maxX, int minZ, int maxZ, double pad) {
+		List players = world.playerEntities;
+		if(players == null || players.isEmpty()) return false;
+		double x0 = minX - pad;
+		double x1 = maxX + 1.0D + pad;
+		double z0 = minZ - pad;
+		double z1 = maxZ + 1.0D + pad;
+		for(int i = 0; i < players.size(); i++) {
+			Object o = players.get(i);
+			if(!(o instanceof EntityPlayer)) continue;
+			EntityPlayer p = (EntityPlayer) o;
+			if(p.posX >= x0 && p.posX <= x1 && p.posZ >= z0 && p.posZ <= z1) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * 隐藏机制（每 4 tick 服务端调用）：
+	 * <ul>
+	 *   <li>正常无毒气室内按 CO2 分压（2/5/10/15 kPa -> +25%/+35%/+45%/+100%）等价补发原版随机生长刻；</li>
+	 *   <li>若室内存在中重度毒气/强腐蚀气，则自动压制作物生长加成；重度毒/酸气将使室内世界作物逐步枯萎（工业种植站与欧罗巴原生植物不受影响）。</li>
+	 * </ul>
+	 */
+	public static void tickCo2CropBoost(World world) {
+		if(world == null || world.isRemote || world.provider == null) return;
+		if(world.playerEntities == null || world.playerEntities.isEmpty()) return;
+
+		int dim = world.provider.dimensionId;
+		List<CleanCellVolume> cellList = null;
+		List<Float> bonusList = null;
+		List<Boolean> witherList = null;
+
+		synchronized(CLEAN_ZONES) {
+			IdentityHashMap<EuropaRoomAtmosphere, Boolean> seenAtm = new IdentityHashMap<EuropaRoomAtmosphere, Boolean>();
+			Map<Long, CleanZone> dimMap = CLEAN_ZONES.get(dim);
+			if(dimMap != null && !dimMap.isEmpty()) {
+				for(CleanZone zone : dimMap.values()) {
+					if(zone == null || zone.cells == null || zone.cells.isEmpty() || zone.atmosphere == null) continue;
+					if(seenAtm.put(zone.atmosphere, Boolean.TRUE) != null) continue;
+					if(!zone.atmosphere.isAcidMistCleared()) continue;
+					EuropaRoomAtmosphere.HazardSummary hz = zone.atmosphere.computeHazardSummary();
+					boolean wither = hz.hasCropWitherHazard();
+					float bonus = hz.hasCropSuppressHazard() ? 0.0F
+							: EuropaRoomAtmosphere.getCo2CropGrowthBonus(zone.atmosphere.getCO2Kpa());
+					if(bonus <= 0.0F && !wither) continue;
+					if(cellList == null) {
+						cellList = new ArrayList<CleanCellVolume>(4);
+						bonusList = new ArrayList<Float>(4);
+						witherList = new ArrayList<Boolean>(4);
+					}
+					cellList.add(zone.cells);
+					bonusList.add(Float.valueOf(bonus));
+					witherList.add(Boolean.valueOf(wither));
+				}
+			}
+			Map<Long, ResidualZone> resMap = RESIDUAL_ZONES.get(dim);
+			if(resMap != null && !resMap.isEmpty()) {
+				for(ResidualZone rz : resMap.values()) {
+					if(rz == null || rz.cells == null || rz.cells.isEmpty() || rz.atmosphere == null) continue;
+					if(seenAtm.put(rz.atmosphere, Boolean.TRUE) != null) continue;
+					if(!rz.atmosphere.isAcidMistCleared()) continue;
+					EuropaRoomAtmosphere.HazardSummary hz = rz.atmosphere.computeHazardSummary();
+					boolean wither = hz.hasCropWitherHazard();
+					float bonus = hz.hasCropSuppressHazard() ? 0.0F
+							: EuropaRoomAtmosphere.getCo2CropGrowthBonus(rz.atmosphere.getCO2Kpa());
+					if(bonus <= 0.0F && !wither) continue;
+					if(cellList == null) {
+						cellList = new ArrayList<CleanCellVolume>(4);
+						bonusList = new ArrayList<Float>(4);
+						witherList = new ArrayList<Boolean>(4);
+					}
+					cellList.add(rz.cells);
+					bonusList.add(Float.valueOf(bonus));
+					witherList.add(Boolean.valueOf(wither));
+				}
+			}
+		}
+
+		if(cellList == null || cellList.isEmpty()) return;
+
+		Chunk[] chunkRef = new Chunk[1];
+		int[] chunkPos = new int[] { Integer.MIN_VALUE, Integer.MIN_VALUE };
+
+		for(int i = 0; i < cellList.size(); i++) {
+			CleanCellVolume cells = cellList.get(i);
+			float bonus = bonusList.get(i).floatValue();
+			boolean wither = witherList.get(i).booleanValue();
+			if(cells.sizeX <= 0 || cells.sizeY <= 0 || cells.sizeZ <= 0) continue;
+			if(!hasPlayerNearBox(world, cells.minX, cells.minX + cells.sizeX - 1,
+					cells.minZ, cells.minZ + cells.sizeZ - 1, 128.0D)) {
+				continue;
+			}
+
+			double boxVol = (double) cells.sizeX * (double) cells.sizeY * (double) cells.sizeZ;
+			if(wither) {
+				double expected = boxVol * (4.0D / 4096.0D);
+				int samples = (int) expected;
+				if(world.rand.nextDouble() < (expected - samples)) samples++;
+				if(samples > 64) samples = 64;
+				for(int s = 0; s < samples; s++) {
+					int rx = cells.minX + world.rand.nextInt(cells.sizeX);
+					int ry = cells.minY + world.rand.nextInt(cells.sizeY);
+					int rz = cells.minZ + world.rand.nextInt(cells.sizeZ);
+					if(ry <= 0 || ry >= 255 || !cells.contains(rx, ry, rz)) continue;
+					Chunk ch = getLoadedChunkCached(world, rx, rz, chunkRef, chunkPos);
+					if(ch == null) continue;
+					Block b = ch.getBlock(rx & 15, ry, rz & 15);
+					if(!isCo2BoostableCrop(b)) continue;
+					int meta = ch.getBlockMetadata(rx & 15, ry, rz & 15);
+					if((b instanceof BlockCrops || b instanceof BlockStem || b instanceof BlockNetherWart) && meta > 0) {
+						world.setBlockMetadataWithNotify(rx, ry, rz, meta - 1, 2);
+					} else {
+						world.setBlockToAir(rx, ry, rz);
+					}
+					if(world instanceof WorldServer) {
+						((WorldServer) world).func_147487_a("smoke", rx + 0.5D, ry + 0.4D, rz + 0.5D, 3, 0.2D, 0.15D, 0.2D, 0.01D);
+					}
+					world.playSoundEffect(rx + 0.5D, ry + 0.5D, rz + 0.5D, "random.fizz", 0.22F, 1.3F);
+				}
+				continue;
+			}
+
+			double expected = boxVol * (12.0D / 4096.0D) * (double) bonus;
+			int samples = (int) expected;
+			if(world.rand.nextDouble() < (expected - samples)) {
+				samples++;
+			}
+			if(samples <= 0) continue;
+			if(samples > 512) samples = 512;
+
+			for(int s = 0; s < samples; s++) {
+				int rx = cells.minX + world.rand.nextInt(cells.sizeX);
+				int ry = cells.minY + world.rand.nextInt(cells.sizeY);
+				int rz = cells.minZ + world.rand.nextInt(cells.sizeZ);
+				if(ry <= 0 || ry >= 255) continue;
+				if(!cells.contains(rx, ry, rz)) continue;
+				Chunk ch = getLoadedChunkCached(world, rx, rz, chunkRef, chunkPos);
+				if(ch == null) continue;
+				Block b = ch.getBlock(rx & 15, ry, rz & 15);
+				if(!isCo2BoostableCrop(b)) continue;
+				try {
+					b.updateTick(world, rx, ry, rz, world.rand);
+				} catch(Throwable ignored) {}
+			}
+		}
+	}
+
+	/**
+	 * 每秒（20 ticks）服务端驱动：
+	 * <ol>
+	 *   <li>欧罗巴洁净室内非玩家生物受毒气/腐蚀气/放射气影响（排除欧罗巴原生耐酸生物）；</li>
+	 *   <li>室内可燃气体（&ge; 4.0 kPa 且 O2 &ge; 12.0 kPa）遇明火或运行中的燃烧/电弧设备触发室内闪燃（不炸毁方块/机器）。</li>
+	 * </ol>
+	 */
+	@SuppressWarnings("unchecked")
+	public static void tickIndoorHazardEntitiesAndFlashover(World world) {
+		if(world == null || world.isRemote || world.provider == null) return;
+		if(!isMultiGasSystemEnabled(world)) return;
+		if(world.playerEntities == null || world.playerEntities.isEmpty()) return;
+
+		int dim = world.provider.dimensionId;
+		List<CleanCellVolume> cellList = null;
+		List<EuropaRoomAtmosphere> atmList = null;
+
+		synchronized(CLEAN_ZONES) {
+			IdentityHashMap<EuropaRoomAtmosphere, Boolean> seen = new IdentityHashMap<EuropaRoomAtmosphere, Boolean>();
+			Map<Long, CleanZone> dimMap = CLEAN_ZONES.get(dim);
+			if(dimMap != null && !dimMap.isEmpty()) {
+				for(CleanZone z : dimMap.values()) {
+					if(z == null || z.cells == null || z.cells.isEmpty() || z.atmosphere == null) continue;
+					if(seen.put(z.atmosphere, Boolean.TRUE) != null) continue;
+					if(!z.atmosphere.isAcidMistCleared()) continue;
+					if(cellList == null) {
+						cellList = new ArrayList<CleanCellVolume>(4);
+						atmList = new ArrayList<EuropaRoomAtmosphere>(4);
+					}
+					cellList.add(z.cells);
+					atmList.add(z.atmosphere);
+				}
+			}
+			Map<Long, ResidualZone> resMap = RESIDUAL_ZONES.get(dim);
+			if(resMap != null && !resMap.isEmpty()) {
+				for(ResidualZone rz : resMap.values()) {
+					if(rz == null || rz.cells == null || rz.cells.isEmpty() || rz.atmosphere == null) continue;
+					if(seen.put(rz.atmosphere, Boolean.TRUE) != null) continue;
+					if(!rz.atmosphere.isAcidMistCleared()) continue;
+					if(cellList == null) {
+						cellList = new ArrayList<CleanCellVolume>(4);
+						atmList = new ArrayList<EuropaRoomAtmosphere>(4);
+					}
+					cellList.add(rz.cells);
+					atmList.add(rz.atmosphere);
+				}
+			}
+		}
+
+		if(cellList == null || cellList.isEmpty()) return;
+		long now = world.getTotalWorldTime();
+		Chunk[] chunkRef = new Chunk[1];
+		int[] chunkPos = new int[] { Integer.MIN_VALUE, Integer.MIN_VALUE };
+
+		for(int i = 0; i < cellList.size(); i++) {
+			CleanCellVolume cells = cellList.get(i);
+			EuropaRoomAtmosphere atm = atmList.get(i);
+			if(cells.sizeX <= 0 || cells.sizeY <= 0 || cells.sizeZ <= 0) continue;
+			if(!hasPlayerNearBox(world, cells.minX, cells.minX + cells.sizeX - 1,
+					cells.minZ, cells.minZ + cells.sizeZ - 1, 64.0D)) {
+				continue;
+			}
+
+			EuropaRoomAtmosphere.HazardSummary hz = atm.computeHazardSummary();
+			boolean anyBioHazard = hz.hasToxicAlert() || hz.hasCorrosiveAlert() || hz.hasRadAlert();
+			boolean checkFlash = hz.hasFlammableAlert()
+					&& atm.getO2Kpa() >= EuropaRoomAtmosphere.FLAMMABLE_MIN_O2_KPA
+					&& atm.canTriggerFlashover(now);
+			if(!anyBioHazard && !checkFlash) continue;
+
+			AxisAlignedBB aabb = AxisAlignedBB.getBoundingBox(
+					cells.minX, cells.minY, cells.minZ,
+					cells.minX + cells.sizeX, cells.minY + cells.sizeY, cells.minZ + cells.sizeZ);
+
+			if(anyBioHazard) {
+				List<EntityLivingBase> living = world.getEntitiesWithinAABB(EntityLivingBase.class, aabb);
+				for(int j = 0; j < living.size(); j++) {
+					EntityLivingBase ent = living.get(j);
+					if(ent == null || ent.isDead || ent instanceof EntityPlayer) continue;
+					if(EuropaSpaceCompat.isNativeEuropaBreather(ent)) continue;
+					int ex = MathHelper.floor_double(ent.posX);
+					int ey = MathHelper.floor_double(ent.posY + ent.getEyeHeight() * 0.5D);
+					int ez = MathHelper.floor_double(ent.posZ);
+					if(!cells.contains(ex, ey, ez)) continue;
+
+					if(hz.hasToxicAlert() && ent.getCreatureAttribute() != EnumCreatureAttribute.UNDEAD) {
+						if(hz.toxinKpa >= EuropaRoomAtmosphere.TOXIN_MILD_KPA) {
+							float dmg = hz.toxinKpa >= EuropaRoomAtmosphere.TOXIN_LETHAL_KPA ? 3.5F
+									: (hz.toxinKpa >= EuropaRoomAtmosphere.TOXIN_DANGER_KPA ? 2.0F : 0.8F);
+							ent.attackEntityFrom(ModDamageSource.cloud, dmg);
+							ent.addPotionEffect(new PotionEffect(Potion.poison.id, 60, hz.toxinKpa >= EuropaRoomAtmosphere.TOXIN_DANGER_KPA ? 1 : 0));
+						} else if(hz.poisonKpa >= EuropaRoomAtmosphere.POISON_MILD_KPA) {
+							ent.addPotionEffect(new PotionEffect(Potion.poison.id, 60, hz.poisonKpa >= EuropaRoomAtmosphere.POISON_MODERATE_KPA ? 1 : 0));
+							if(hz.poisonKpa >= EuropaRoomAtmosphere.POISON_MODERATE_KPA) {
+								ent.attackEntityFrom(EuropaLostEventHandler.DMG_TOXIC_GAS, hz.poisonKpa >= EuropaRoomAtmosphere.POISON_SEVERE_KPA ? 2.0F : 1.0F);
+							}
+						}
+					}
+					if(hz.hasCorrosiveAlert()) {
+						float cDmg = hz.strongCorrosiveKpa >= 1.0F ? 2.5F
+								: (hz.strongCorrosiveKpa >= EuropaRoomAtmosphere.CORROSIVE_STRONG_MILD_KPA ? 1.2F : 0.6F);
+						ent.attackEntityFrom(EuropaLostEventHandler.DMG_ACID_MIST, cDmg);
+					}
+					if(hz.hasRadAlert()) {
+						ContaminationUtil.contaminate(ent, HazardType.RADIATION, ContaminationType.CREATIVE, hz.radPerSec);
+					}
+				}
+			}
+
+			if(checkFlash) {
+				int[] ignPos = findActiveIgnitionSource(world, cells, chunkRef, chunkPos, now);
+				if(ignPos != null) {
+					executeRoomFlashover(world, cells, atm, ignPos[0], ignPos[1], ignPos[2], now);
+				}
+			}
+		}
+	}
+
+	/**
+	 * 玩家在室内使用打火石、火焰弹、岩浆桶或直接放置火/岩浆方块时立即触发一次闪燃判定，
+	 * 不必等待周期巡检抽样。不炸毁任何方块/机器，仅产生范围灼烧、点燃实体、火焰/黑烟爆发及二氧化碳+烟雾。
+	 */
+	public static boolean tryTriggerImmediateIgnitionAt(World world, int x, int y, int z) {
+		if(world == null || world.isRemote || world.provider == null) return false;
+		if(!isMultiGasSystemEnabled(world)) return false;
+		int dim = world.provider.dimensionId;
+		CleanCellVolume matchedCells = null;
+		EuropaRoomAtmosphere matchedAtm = null;
+
+		synchronized(CLEAN_ZONES) {
+			Map<Long, CleanZone> dimMap = CLEAN_ZONES.get(dim);
+			if(dimMap != null && !dimMap.isEmpty()) {
+				for(CleanZone zone : dimMap.values()) {
+					if(zone == null || zone.cells == null || zone.cells.isEmpty() || zone.atmosphere == null) continue;
+					if(zone.cells.contains(x, y, z) || zone.cells.contains(x, y + 1, z)) {
+						if(matchedAtm == null
+								|| (zone.atmosphere.getStatus() == EuropaRoomAtmosphere.STATUS_SEALED
+										&& matchedAtm.getStatus() != EuropaRoomAtmosphere.STATUS_SEALED)) {
+							matchedCells = zone.cells;
+							matchedAtm = zone.atmosphere;
+						}
+					}
+				}
+			}
+			Map<Long, ResidualZone> resMap = RESIDUAL_ZONES.get(dim);
+			if(resMap != null && !resMap.isEmpty()) {
+				for(ResidualZone rz : resMap.values()) {
+					if(rz == null || rz.cells == null || rz.cells.isEmpty() || rz.atmosphere == null) continue;
+					if(rz.cells.contains(x, y, z) || rz.cells.contains(x, y + 1, z)) {
+						if(matchedAtm == null
+								|| (rz.atmosphere.getStatus() == EuropaRoomAtmosphere.STATUS_SEALED
+										&& matchedAtm.getStatus() != EuropaRoomAtmosphere.STATUS_SEALED)) {
+							matchedCells = rz.cells;
+							matchedAtm = rz.atmosphere;
+						}
+					}
+				}
+			}
+		}
+
+		if(matchedCells == null || matchedAtm == null) return false;
+		if(!matchedAtm.isAcidMistCleared()) return false;
+		long now = world.getTotalWorldTime();
+		if(matchedAtm.getO2Kpa() < EuropaRoomAtmosphere.FLAMMABLE_MIN_O2_KPA) return false;
+		if(!matchedAtm.canTriggerFlashover(now)) return false;
+		EuropaRoomAtmosphere.HazardSummary hz = matchedAtm.computeHazardSummary();
+		if(!hz.hasFlammableAlert()) return false;
+
+		return executeRoomFlashover(world, matchedCells, matchedAtm, x, y, z, now);
+	}
+
+	@SuppressWarnings("unchecked")
+	private static boolean executeRoomFlashover(World world, CleanCellVolume cells, EuropaRoomAtmosphere atm,
+			int ignX, int ignY, int ignZ, long now) {
+		float burnedKpa = atm.triggerFlammableFlashover(now);
+		if(burnedKpa <= 0.2F) return false;
+
+		double ix = ignX + 0.5D;
+		double iy = ignY + 0.6D;
+		double iz = ignZ + 0.5D;
+		world.playSoundEffect(ix, iy, iz, "random.explode", 1.35F, 1.15F);
+		world.playSoundEffect(ix, iy, iz, "mob.ghast.fireball", 1.20F, 0.85F);
+		if(world instanceof WorldServer) {
+			WorldServer ws = (WorldServer) world;
+			ws.func_147487_a("flame", ix, iy, iz, 32, 1.5D, 0.9D, 1.5D, 0.14D);
+			ws.func_147487_a("largesmoke", ix, iy, iz, 24, 1.7D, 1.0D, 1.7D, 0.06D);
+			for(int s = 0; s < 8; s++) {
+				int rx = cells.minX + world.rand.nextInt(cells.sizeX);
+				int ry = cells.minY + world.rand.nextInt(cells.sizeY);
+				int rz = cells.minZ + world.rand.nextInt(cells.sizeZ);
+				if(cells.contains(rx, ry, rz)) {
+					ws.func_147487_a("flame", rx + 0.5D, ry + 0.5D, rz + 0.5D, 14, 0.9D, 0.6D, 0.9D, 0.09D);
+					ws.func_147487_a("largesmoke", rx + 0.5D, ry + 0.7D, rz + 0.5D, 10, 0.8D, 0.6D, 0.8D, 0.04D);
+				}
+			}
+		}
+
+		AxisAlignedBB aabb = AxisAlignedBB.getBoundingBox(
+				cells.minX, cells.minY, cells.minZ,
+				cells.minX + cells.sizeX, cells.minY + cells.sizeY, cells.minZ + cells.sizeZ);
+		float searDmg = Math.min(8.0F, 2.5F + burnedKpa * 0.35F);
+		List<EntityLivingBase> roomEnts = world.getEntitiesWithinAABB(EntityLivingBase.class, aabb);
+		for(int j = 0; j < roomEnts.size(); j++) {
+			EntityLivingBase ent = roomEnts.get(j);
+			if(ent == null || ent.isDead) continue;
+			int ex = MathHelper.floor_double(ent.posX);
+			int ey = MathHelper.floor_double(ent.posY + ent.getEyeHeight() * 0.5D);
+			int ez = MathHelper.floor_double(ent.posZ);
+			if(!cells.contains(ex, ey, ez)) continue;
+			if(world instanceof WorldServer && ent instanceof EntityPlayer) {
+				WorldServer ws = (WorldServer) world;
+				ws.func_147487_a("flame", ent.posX, ent.posY + 1.0D, ent.posZ, 18, 1.2D, 0.8D, 1.2D, 0.11D);
+				ws.func_147487_a("largesmoke", ent.posX, ent.posY + 1.2D, ent.posZ, 12, 1.2D, 0.8D, 1.2D, 0.05D);
+			}
+			if(ent instanceof EntityPlayer) {
+				EntityPlayer p = (EntityPlayer) ent;
+				ChatComponentTranslation msg = new ChatComponentTranslation("mnga.europa.gas.flashover");
+				msg.getChatStyle().setColor(EnumChatFormatting.RED);
+				p.addChatComponentMessage(msg);
+				if(p.capabilities.isCreativeMode) continue;
+			}
+			ent.attackEntityFrom(DamageSource.onFire, searDmg);
+			ent.setFire(3);
+		}
+		return true;
+	}
+
+	/** 检查洁净室内是否存在活跃明火、熔岩或正在燃烧/拉弧的工业设备（不强制加载区块）。 */
+	private static int[] findActiveIgnitionSource(World world, CleanCellVolume cells,
+			Chunk[] chunkRef, int[] chunkPos, long now) {
+		List tiles = world.loadedTileEntityList;
+		if(tiles != null && !tiles.isEmpty()) {
+			int minX = cells.minX - 1, maxX = cells.minX + cells.sizeX;
+			int minY = cells.minY - 1, maxY = cells.minY + cells.sizeY;
+			int minZ = cells.minZ - 1, maxZ = cells.minZ + cells.sizeZ;
+			for(int i = 0; i < tiles.size(); i++) {
+				Object o = tiles.get(i);
+				if(!(o instanceof TileEntity)) continue;
+				TileEntity te = (TileEntity) o;
+				if(te.isInvalid()) continue;
+				int tx = te.xCoord, ty = te.yCoord, tz = te.zCoord;
+				if(tx < minX || tx > maxX || ty < minY || ty > maxY || tz < minZ || tz > maxZ) continue;
+				if(!cells.contains(tx, ty, tz) && !cells.contains(tx, ty + 1, tz)) continue;
+				if(isActiveIgnitionTile(te)) {
+					return new int[] { tx, ty, tz };
+				}
+			}
+		}
+
+		// 1) 确定性近距扫描：优先扫室内或贴近室内的每位玩家周围 ±8 格（Y: -4..+6），确保玩家面前的明火 1 秒内必定被捕获
+		int cMaxX = cells.minX + cells.sizeX - 1;
+		int cMaxY = cells.minY + cells.sizeY - 1;
+		int cMaxZ = cells.minZ + cells.sizeZ - 1;
+		List players = world.playerEntities;
+		if(players != null && !players.isEmpty()) {
+			for(int pIdx = 0; pIdx < players.size(); pIdx++) {
+				Object po = players.get(pIdx);
+				if(!(po instanceof EntityPlayer)) continue;
+				EntityPlayer p = (EntityPlayer) po;
+				int px = MathHelper.floor_double(p.posX);
+				int py = MathHelper.floor_double(p.posY);
+				int pz = MathHelper.floor_double(p.posZ);
+				if(px < cells.minX - 8 || px > cMaxX + 8
+						|| py < cells.minY - 6 || py > cMaxY + 6
+						|| pz < cells.minZ - 8 || pz > cMaxZ + 8) {
+					continue;
+				}
+				int x0 = Math.max(cells.minX, px - 8);
+				int x1 = Math.min(cMaxX, px + 8);
+				int y0 = Math.max(Math.max(1, cells.minY), py - 4);
+				int y1 = Math.min(Math.min(254, cMaxY), py + 6);
+				int z0 = Math.max(cells.minZ, pz - 8);
+				int z1 = Math.min(cMaxZ, pz + 8);
+				for(int bx = x0; bx <= x1; bx++) {
+					for(int bz = z0; bz <= z1; bz++) {
+						Chunk ch = getLoadedChunkCached(world, bx, bz, chunkRef, chunkPos);
+						if(ch == null) continue;
+						int lx = bx & 15;
+						int lz = bz & 15;
+						for(int by = y0; by <= y1; by++) {
+							if(!cells.contains(bx, by, bz)) continue;
+							Block b = ch.getBlock(lx, by, lz);
+							if(b == Blocks.fire || b == Blocks.lava || b == Blocks.flowing_lava) {
+								return new int[] { bx, by, bz };
+							}
+						}
+					}
+				}
+			}
+		}
+
+		// 2) 全屋确定性轮转分片扫描（每秒扫 256 格包围盒体素），确保远离玩家的角落火源/岩浆也会被可靠扫到
+		long totalBox = (long) cells.sizeX * (long) cells.sizeY * (long) cells.sizeZ;
+		if(totalBox > 0L) {
+			int planeXZ = cells.sizeX * cells.sizeZ;
+			int steps = (int) Math.min(256L, totalBox);
+			long start = ((now / 20L) * 256L) % totalBox;
+			for(int s = 0; s < steps; s++) {
+				int idx = (int) ((start + s) % totalBox);
+				int dy = idx / planeXZ;
+				int rem = idx - dy * planeXZ;
+				int dz = rem / cells.sizeX;
+				int dx = rem - dz * cells.sizeX;
+				int rx = cells.minX + dx;
+				int ry = cells.minY + dy;
+				int rz = cells.minZ + dz;
+				if(ry <= 0 || ry >= 255 || !cells.contains(rx, ry, rz)) continue;
+				Chunk ch = getLoadedChunkCached(world, rx, rz, chunkRef, chunkPos);
+				if(ch == null) continue;
+				Block b = ch.getBlock(rx & 15, ry, rz & 15);
+				if(b == Blocks.fire || b == Blocks.lava || b == Blocks.flowing_lava) {
+					return new int[] { rx, ry, rz };
+				}
+			}
+		}
+		return null;
+	}
+
+	private static boolean isActiveIgnitionTile(TileEntity te) {
+		if(te instanceof TileEntityFurnace) return ((TileEntityFurnace) te).furnaceBurnTime > 0;
+		if(te instanceof TileEntityFireboxBase) return ((TileEntityFireboxBase) te).wasOn;
+		if(te instanceof TileEntityHeaterOilburner) {
+			TileEntityHeaterOilburner ob = (TileEntityHeaterOilburner) te;
+			return ob.isOn && ob.tank != null && ob.tank.getFill() > 0;
+		}
+		if(te instanceof TileEntityMachineWoodBurner) {
+			TileEntityMachineWoodBurner wb = (TileEntityMachineWoodBurner) te;
+			return wb.isOn && (wb.burnTime > 0 || (wb.liquidBurn && wb.tank != null && wb.tank.getFill() > 0));
+		}
+		if(te instanceof TileEntityMachineGasFlare) {
+			TileEntityMachineGasFlare gf = (TileEntityMachineGasFlare) te;
+			return gf.isOn && gf.doesBurn && gf.tank != null && gf.tank.getFill() > 0;
+		}
+		if(te instanceof TileEntityDiFurnace) return ((TileEntityDiFurnace) te).isProcessing();
+		if(te instanceof TileEntityFurnaceBrick) return ((TileEntityFurnaceBrick) te).burnTime > 0;
+		if(te instanceof TileEntityFurnaceIron) return ((TileEntityFurnaceIron) te).burnTime > 0;
+		if(te instanceof TileEntityMachineArcWelder) return ((TileEntityMachineArcWelder) te).progress > 0;
+		if(te instanceof TileEntityMachineArcFurnaceLarge) return ((TileEntityMachineArcFurnaceLarge) te).isProgressing;
+		return false;
 	}
 
 	/** 将泄压排出的带污染杂气按比例写入欧罗巴维度室外 PollutionHandler（绕过室内分流拦截）。 */
@@ -954,6 +1725,7 @@ public final class EuropaCleanRoomManager {
 		// 3) 各类密封透明玻璃（本附属铒玻璃/亚历山大变色玻璃及玻璃板、HBM 硼/铅玻璃、原版玻璃与染色玻璃）均严格气密
 		if(b instanceof BlockErbiumGlass || b instanceof BlockNTMGlassCT
 				|| b instanceof BlockAlexandriteGlassPane
+				|| b instanceof com.makentmgreatagain.blocks.BlockErbiumGlassPane
 				|| b instanceof BlockGlass || b instanceof BlockStainedGlass) {
 			return true;
 		}
@@ -969,6 +1741,11 @@ public final class EuropaCleanRoomManager {
 				|| b instanceof BlockAirCurtainField
 				|| b instanceof com.makentmgreatagain.blocks.BlockZircaloyGrate) {
 			return true;
+		}
+
+		// 4b) HBM 排液管（MachineDrain）尾部完整核心方块（meta >= 12）为实心 1×1×1 穿墙接管箱，严格气密；前段 2 格圆管占位块保持透气
+		if(b instanceof com.hbm.blocks.machine.MachineDrain) {
+			return world.getBlockMetadata(x, y, z) >= 12;
 		}
 
 		// 5) 其他非完整多方块/钢格栅/栅栏/液体/树叶一律视为透气空间
@@ -1140,6 +1917,7 @@ public final class EuropaCleanRoomManager {
 		}
 		if(b instanceof BlockErbiumGlass || b instanceof BlockNTMGlassCT
 				|| b instanceof BlockAlexandriteGlassPane
+				|| b instanceof com.makentmgreatagain.blocks.BlockErbiumGlassPane
 				|| b instanceof BlockGlass || b instanceof BlockStainedGlass) {
 			return true;
 		}
@@ -1152,6 +1930,10 @@ public final class EuropaCleanRoomManager {
 				|| b instanceof BlockAirCurtainField
 				|| b instanceof com.makentmgreatagain.blocks.BlockZircaloyGrate) {
 			return true;
+		}
+		if(b instanceof com.hbm.blocks.machine.MachineDrain) {
+			int meta = ch != null ? ch.getBlockMetadata(x & 15, y, z & 15) : world.getBlockMetadata(x, y, z);
+			return meta >= 12;
 		}
 		if(b instanceof BlockDummyable || b instanceof BlockGrate || b instanceof BlockFence) {
 			return false;
@@ -1531,40 +2313,19 @@ public final class EuropaCleanRoomManager {
 	}
 
 	/**
-	 * 从 BFS 首次触及的直通天空格 {@code (skyX, skyY, skyZ)} 精准定位唯一真实的顶洞或墙/门窗破口：
+	 * 从 BFS 首次触及的直通天空格 {@code (skyX, skyY, skyZ)} 精准定位唯一真实的墙/门窗破口或屋顶洞：
 	 * <ul>
-	 *   <li>先沿 {@code (skyX, skyY..top, skyZ)} 垂直向上检查是否存在屋顶缺口（四侧水平紧贴气密顶板，{@code horizAdj >= 2}）；</li>
-	 *   <li>否则沿最短 BFS 路径从出口向室内回溯，优先命中紧邻出口处穿墙框体（如 1×1 墙洞 {@code frameAdj=4}、1×2 门洞 {@code frameAdj=3}、破窗 {@code frameAdj=2}）。</li>
+	 *   <li>先回溯最短 BFS 路径，区分「真正穿墙/穿门窗的洞口」（垂直方向邻接的框体方块在穿越轴 ±step 两侧至少一侧开放，{@code trueFrame >= 1}）
+	 *       与「仅贴墙平行行走的走廊/室外贴墙空气」（{@code trueFrame == 0}）；</li>
+	 *   <li>若路径末尾窗口已穿过明确的穿墙洞口，直接标定该墙洞，彻底避免在室外拐角误判头顶为“屋顶洞”而在窗外空中拉出红带；</li>
+	 *   <li>若路径未穿过墙洞（BFS 在室内走到了屋顶破洞正下方），再沿 {@code (skyX, skyY..top, skyZ)} 向上查找具备真实水平顶板边缘（{@code slabAdj >= 1}）的屋顶洞。</li>
 	 * </ul>
 	 */
 	private static SealResult buildBreachAtSkyCell(World world,
 			int[] queue, int[] parent, int parentIdx, int skyX, int skyY, int skyZ,
 			int boundMinX, int boundMinY, int boundMinZ,
 			Chunk[] chunkRef, int[] chunkPos) {
-		// 1) 检查正上方是否存在屋顶破洞（BFS 走到顶洞正下方时立即触发直通天空）
-		int bestCeilY = -1;
-		int bestCeilAdj = 0;
-		int maxScanY = Math.min(253, skyY + MAX_ROOM_SPAN);
-		for(int ty = skyY; ty <= maxScanY; ty++) {
-			if(checkCellCached(world, skyX, ty, skyZ, chunkRef, chunkPos) != CELL_OPEN) break;
-			int horizAdj = 0;
-			if(checkCellCached(world, skyX + 1, ty, skyZ, chunkRef, chunkPos) == CELL_BARRIER) horizAdj++;
-			if(checkCellCached(world, skyX - 1, ty, skyZ, chunkRef, chunkPos) == CELL_BARRIER) horizAdj++;
-			if(checkCellCached(world, skyX, ty, skyZ + 1, chunkRef, chunkPos) == CELL_BARRIER) horizAdj++;
-			if(checkCellCached(world, skyX, ty, skyZ - 1, chunkRef, chunkPos) == CELL_BARRIER) horizAdj++;
-			if(horizAdj >= 2 && horizAdj > bestCeilAdj) {
-				bestCeilAdj = horizAdj;
-				bestCeilY = ty;
-				if(horizAdj == 4) break;
-			}
-		}
-
-		// 若在 skyY 正上方发现了屋顶洞（ty > skyY 且四周有顶板围合），直接标定该屋顶洞
-		if(bestCeilY > skyY && bestCeilAdj >= 2) {
-			return expandBreachInPlane(world, skyX, bestCeilY, skyZ, 0, 1, 0, chunkRef, chunkPos);
-		}
-
-		// 2) 回溯从洗涤机到首个天空格的最短路径（不含室外漫游段）
+		// 1) 回溯从洗涤机到首个天空格的最短路径（不含室外漫游段）
 		int depth = 1;
 		int walk = parentIdx;
 		while(walk >= 0 && depth < 1024) {
@@ -1586,79 +2347,132 @@ public final class EuropaCleanRoomManager {
 			walk = parent[walk];
 		}
 
-		if(depth <= 1) {
-			if(bestCeilY == skyY && bestCeilAdj >= 2) {
-				return expandBreachInPlane(world, skyX, skyY, skyZ, 0, 1, 0, chunkRef, chunkPos);
+		// 2) 评估路径上每一步的穿墙框体紧密度：同时统计普通邻接数 frameAdj 与真实穿墙框体数 trueFrame
+		int bestPortalIdx = -1;
+		int bestPortalScore = 0;
+		int bestPortalFrameAdj = 0;
+		int bestFallbackIdx = -1;
+		int bestFallbackScore = 0;
+
+		if(depth > 1) {
+			int[] frameAdjArr = new int[depth];
+			int[] trueFrameArr = new int[depth];
+			for(int i = 1; i < depth; i++) {
+				int sdx = px[i] - px[i - 1];
+				int sdy = py[i] - py[i - 1];
+				int sdz = pz[i] - pz[i - 1];
+				int fa = 0;
+				int tf = 0;
+				for(int d = 0; d < 6; d++) {
+					int ddx = DIRS[d][0], ddy = DIRS[d][1], ddz = DIRS[d][2];
+					if(ddx * sdx + ddy * sdy + ddz * sdz != 0) continue;
+					int bx = px[i] + ddx, by = py[i] + ddy, bz = pz[i] + ddz;
+					if(checkCellCached(world, bx, by, bz, chunkRef, chunkPos) == CELL_BARRIER) {
+						fa++;
+						if(checkCellCached(world, bx - sdx, by - sdy, bz - sdz, chunkRef, chunkPos) == CELL_OPEN
+								|| checkCellCached(world, bx + sdx, by + sdy, bz + sdz, chunkRef, chunkPos) == CELL_OPEN) {
+							tf++;
+						}
+					}
+				}
+				frameAdjArr[i] = fa;
+				trueFrameArr[i] = tf;
 			}
-			return new SealResult(false, SealResult.FAIL_LEAK, CleanCellVolume.EMPTY,
-					skyX, skyY, skyZ, new int[] { skyX, skyY, skyZ });
+
+			// 优先在临近天空出口的窗口内（最多回看 8 步，覆盖 1~4 格屋檐外挑）寻找真实穿墙洞口（trueFrame >= 1 且 frameAdj >= 2）
+			int windowStart = Math.max(1, depth - 8);
+			for(int i = depth - 1; i >= windowStart; i--) {
+				int fa = frameAdjArr[i];
+				int tf = trueFrameArr[i];
+				if(fa < 2) continue;
+				boolean isExitDrop = (i == depth - 1) || (frameAdjArr[i + 1] < fa);
+				if(tf >= 1) {
+					int score = tf * 20 + fa * 10 + (isExitDrop ? 6 : 0);
+					// 若墙内洞口 (i < depth-1) 比出口外侧空气更贴墙框，强制优先墙内洞口
+					if(i < depth - 1 && (tf > trueFrameArr[depth - 1] || fa > frameAdjArr[depth - 1])) {
+						score += 12;
+					}
+					if(score > bestPortalScore) {
+						bestPortalScore = score;
+						bestPortalIdx = i;
+						bestPortalFrameAdj = fa;
+					}
+				} else {
+					int score = fa * 10 + (isExitDrop ? 5 : 0);
+					if(i < depth - 1 && fa > frameAdjArr[depth - 1]) {
+						score += 4;
+					}
+					if(score > bestFallbackScore) {
+						bestFallbackScore = score;
+						bestFallbackIdx = i;
+					}
+				}
+			}
+
+			// 若近端窗口无真实穿墙洞口（例如超长门廊），再向后找最近的穿墙收口
+			if(bestPortalIdx < 0) {
+				for(int i = windowStart - 1; i >= 1; i--) {
+					if(trueFrameArr[i] >= 1 && frameAdjArr[i] >= 2
+							&& (i + 1 >= depth || frameAdjArr[i + 1] < frameAdjArr[i])) {
+						bestPortalIdx = i;
+						bestPortalFrameAdj = frameAdjArr[i];
+						break;
+					}
+				}
+			}
 		}
 
-		int[] frameAdjArr = new int[depth];
-		for(int i = 1; i < depth; i++) {
-			int sdx = px[i] - px[i - 1];
-			int sdy = py[i] - py[i - 1];
-			int sdz = pz[i] - pz[i - 1];
-			int fa = 0;
+		// 3) 扫描正上方是否存在真正的屋顶破洞（要求该层至少紧贴 1 块上下开放的水平顶板，排除室外垂直立墙拐角）
+		int bestCeilY = -1;
+		int bestCeilAdj = 0;
+		int bestCeilSlabAdj = 0;
+		int maxScanY = Math.min(253, skyY + MAX_ROOM_SPAN);
+		for(int ty = skyY; ty <= maxScanY; ty++) {
+			if(checkCellCached(world, skyX, ty, skyZ, chunkRef, chunkPos) != CELL_OPEN) break;
+			int horizAdj = 0;
+			int slabAdj = 0;
 			for(int d = 0; d < 6; d++) {
-				int ddx = DIRS[d][0], ddy = DIRS[d][1], ddz = DIRS[d][2];
-				if(ddx * sdx + ddy * sdy + ddz * sdz != 0) continue;
-				if(checkCellCached(world, px[i] + ddx, py[i] + ddy, pz[i] + ddz, chunkRef, chunkPos) == CELL_BARRIER) {
-					fa++;
+				if(DIRS[d][1] != 0) continue;
+				int nx = skyX + DIRS[d][0], nz = skyZ + DIRS[d][2];
+				if(checkCellCached(world, nx, ty, nz, chunkRef, chunkPos) == CELL_BARRIER) {
+					horizAdj++;
+					// 真正屋顶板方块下方应为室内空气（或上方直面露天空气且下方为室内空气）
+					if(checkCellCached(world, nx, ty - 1, nz, chunkRef, chunkPos) == CELL_OPEN) {
+						slabAdj++;
+					}
 				}
 			}
-			frameAdjArr[i] = fa;
-		}
-
-		// 在临近天空出口的窗口内（最多回看 6 步，覆盖 1~4 格屋檐外挑）优先取最紧的穿墙框体（frameAdj 最高，同值取离出口最近）
-		int bestIdx = -1;
-		int bestScore = 0;
-		int windowStart = Math.max(1, depth - 6);
-		for(int i = depth - 1; i >= windowStart; i--) {
-			int fa = frameAdjArr[i];
-			if(fa < 2) continue;
-			boolean isExitDrop = (i == depth - 1) || (frameAdjArr[i + 1] < fa);
-			int score = fa * 10 + (isExitDrop ? 5 : 0);
-			// 若紧邻出口前 1 步 (depth-2) 明显比出口外侧空气 (depth-1) 更贴墙框，强制优先墙内洞口
-			if(i < depth - 1 && fa > frameAdjArr[depth - 1]) {
-				score += 4;
-			}
-			if(score > bestScore) {
-				bestScore = score;
-				bestIdx = i;
+			if(horizAdj >= 2 && slabAdj >= 1 && (slabAdj > bestCeilSlabAdj || (slabAdj == bestCeilSlabAdj && horizAdj > bestCeilAdj))) {
+				bestCeilAdj = horizAdj;
+				bestCeilSlabAdj = slabAdj;
+				bestCeilY = ty;
+				if(horizAdj == 4 && slabAdj >= 2) break;
 			}
 		}
 
-		// 若近端窗口无墙框（例如超宽门廊/连廊），再向后找最近的穿墙收口
-		if(bestIdx < 0) {
-			for(int i = windowStart - 1; i >= 1; i--) {
-				if(frameAdjArr[i] >= 2 && (i + 1 >= depth || frameAdjArr[i + 1] < frameAdjArr[i])) {
-					bestIdx = i;
-					break;
-				}
-			}
-		}
-		if(bestIdx < 0) {
-			for(int i = depth - 1; i >= 1; i--) {
-				if(frameAdjArr[i] >= 2) {
-					bestIdx = i;
-					break;
-				}
-			}
+		// 4) 综合裁决：
+		//    - 若路径上命中真实穿墙洞口（尤其是严格位于 skyCell 之前的墙洞，如门/破窗/穿墙洞），优先标定该墙洞；
+		//    - 仅当未命中墙洞（BFS 在室内直接走到顶洞下方），或顶洞远比路径更紧且穿墙洞不在 skyCell 之前时，才标定屋顶洞。
+		boolean hasWallPortalBeforeSky = (bestPortalIdx >= 1 && bestPortalIdx < depth - 1);
+		if(bestCeilY > skyY && bestCeilAdj >= 2 && bestCeilSlabAdj >= 1
+				&& !hasWallPortalBeforeSky
+				&& (bestPortalIdx < 0 || bestCeilAdj > bestPortalFrameAdj)) {
+			return expandBreachInPlane(world, skyX, bestCeilY, skyZ, 0, 1, 0, chunkRef, chunkPos);
 		}
 
-		if(bestIdx < 0) {
-			if(bestCeilY >= 0 && bestCeilAdj >= 2) {
+		int chosenIdx = (bestPortalIdx >= 1) ? bestPortalIdx : bestFallbackIdx;
+		if(chosenIdx < 1) {
+			if(bestCeilY >= skyY && bestCeilAdj >= 2 && bestCeilSlabAdj >= 1) {
 				return expandBreachInPlane(world, skyX, bestCeilY, skyZ, 0, 1, 0, chunkRef, chunkPos);
 			}
 			return new SealResult(false, SealResult.FAIL_LEAK, CleanCellVolume.EMPTY,
 					skyX, skyY, skyZ, new int[] { skyX, skyY, skyZ });
 		}
 
-		int bx = px[bestIdx], by = py[bestIdx], bz = pz[bestIdx];
-		int sdx = bx - px[bestIdx - 1];
-		int sdy = by - py[bestIdx - 1];
-		int sdz = bz - pz[bestIdx - 1];
+		int bx = px[chosenIdx], by = py[chosenIdx], bz = pz[chosenIdx];
+		int sdx = bx - px[chosenIdx - 1];
+		int sdy = by - py[chosenIdx - 1];
+		int sdz = bz - pz[chosenIdx - 1];
 		return expandBreachInPlane(world, bx, by, bz, sdx, sdy, sdz, chunkRef, chunkPos);
 	}
 
@@ -2010,15 +2824,19 @@ public final class EuropaCleanRoomManager {
 				// 要求穿越方向两侧均非实心墙体，确保该格确实是穿透墙面/屋顶的洞口而非贴在墙外的空气
 				if(checkCellCached(world, vx - sdx, vy - sdy, vz - sdz, chunkRef, chunkPos) != CELL_OPEN) continue;
 				if(checkCellCached(world, vx + sdx, vy + sdy, vz + sdz, chunkRef, chunkPos) != CELL_OPEN) continue;
-				// 仅在缺口平面 4 邻格中统计框体接触数，防止沿屋顶/墙面平行方向无限蔓延
-				int inPlaneAdj = 0;
+				// 仅统计「真实位于缺口平面内的框体方块」（其穿越轴 ±step 至少一侧开放），
+				// 彻底杜绝屋顶检测沿室外垂直玻璃墙拉出一排浮空假红框
+				int trueFrameAdj = 0;
 				for(int q = 0; q < pdCount; q++) {
-					if(checkCellCached(world, vx + planeDirs[q][0], vy + planeDirs[q][1], vz + planeDirs[q][2],
-							chunkRef, chunkPos) == CELL_BARRIER) {
-						inPlaneAdj++;
+					int fx = vx + planeDirs[q][0], fy = vy + planeDirs[q][1], fz = vz + planeDirs[q][2];
+					if(checkCellCached(world, fx, fy, fz, chunkRef, chunkPos) == CELL_BARRIER) {
+						if(checkCellCached(world, fx - sdx, fy - sdy, fz - sdz, chunkRef, chunkPos) == CELL_OPEN
+								|| checkCellCached(world, fx + sdx, fy + sdy, fz + sdz, chunkRef, chunkPos) == CELL_OPEN) {
+							trueFrameAdj++;
+						}
 					}
 				}
-				if(inPlaneAdj < 1) continue;
+				if(trueFrameAdj < 1) continue;
 				seen.add(Long.valueOf(pk));
 				cxArr[cTail] = vx;
 				cyArr[cTail] = vy;

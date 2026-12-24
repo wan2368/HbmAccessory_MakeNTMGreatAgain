@@ -6556,25 +6556,15 @@ public class ModRecipes {
 		}
 	}
 
-	/** 石油耦合双阶精炼线 · 离心机配方（二阶精炼铁团 → 6× 铁粉 + 钛粉，3 团合 18× 铁粉） */
+	/** 石油耦合双阶精炼线 · 离心机配方（二阶精炼铁团 → 6× 铁粉 + 钛粉 + 小撮锂粉） */
 	public static void addPetroOreCentrifugeRecipes() {
 		ComparableStack ironClumpKey = new ComparableStack(ModItems.refined_iron_clump, 1);
 		if(!CentrifugeRecipes.recipes.containsKey(ironClumpKey)) {
 			CentrifugeRecipes.recipes.put(ironClumpKey, new ItemStack[] {
-				new ItemStack(com.hbm.items.ModItems.powder_iron, 4),
-				new ItemStack(com.hbm.items.ModItems.powder_iron, 2),
+				new ItemStack(com.hbm.items.ModItems.powder_iron, 6),
 				new ItemStack(com.hbm.items.ModItems.powder_titanium, 1),
 				new ItemStack(com.hbm.items.ModItems.powder_lithium_tiny, 1)
 			});
-		}
-		if(!hasCentrifugeItem(ModItems.refined_iron_clump)) {
-			LargeCentrifugeRecipes.RECIPES.add(new CentrifugeRecipe()
-				.items(new ComparableStack(ModItems.refined_iron_clump, 3))
-				.outItems(
-					new ItemStack(com.hbm.items.ModItems.powder_iron, 18),
-					new ItemStack(com.hbm.items.ModItems.powder_titanium, 3),
-					new ItemStack(com.hbm.items.ModItems.powder_lithium_tiny, 3))
-				.power(15_000L).duration(100));
 		}
 	}
 

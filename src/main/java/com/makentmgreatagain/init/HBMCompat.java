@@ -273,9 +273,6 @@ public class HBMCompat {
 	 * </ol>
 	 */
 	public static void patchSpaceZincRecipesPostInit() {
-		if (zincPostInitPatched) return;
-		zincPostInitPatched = true;
-
 		Item addonZinc = com.makentmgreatagain.init.ModItems.powder_zinc_isp;
 		ItemStack spaceZinc = hbmItem("powder_zinc");
 		ItemStack spaceZincIngot = hbmItem("ingot_zinc");
@@ -307,9 +304,13 @@ public class HBMCompat {
 			}
 		} catch (Throwable ignored) {}
 
-		// 3. 把工作台里硬编码 hbm:powder_zinc 的航天版配方（如 laser_crystal_dnt）转为矿辞 dustZinc
+		// 3. 把工作台（仅首次）与铁砧/通用机器（每次重载幂等补跑）里硬编码 hbm:powder_zinc 的航天版配方转为矿辞 dustZinc
 		if (spaceZinc != null) {
-			int patchedCraft = patchCraftingRecipesForZinc(spaceZinc.getItem(), addonZinc);
+			int patchedCraft = 0;
+			if (!zincPostInitPatched) {
+				zincPostInitPatched = true;
+				patchedCraft = patchCraftingRecipesForZinc(spaceZinc.getItem(), addonZinc);
+			}
 			int patchedAnvil = patchAnvilRecipesForZinc(spaceZinc.getItem());
 			int patchedGeneric = patchGenericRecipesForZinc(spaceZinc.getItem());
 			if (patchedCraft > 0 || patchedAnvil > 0 || patchedGeneric > 0) {

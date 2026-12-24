@@ -65,6 +65,14 @@ public class TileEntityCoreLavaExtractor extends TileEntityMachineBase
 	public long power;
 	public boolean running;
 	private byte lastComparator = 0;
+	private transient boolean cachedOverFissure = false;
+	private transient long lastFissureScanTick = Long.MIN_VALUE;
+	private transient long lastSyncedPower = Long.MIN_VALUE;
+	private transient boolean lastSyncedRunning = false;
+	private transient int lastSyncedFill0 = -1, lastSyncedFill1 = -1, lastSyncedFill2 = -1;
+	private transient boolean lastSyncedHasCrystal = false;
+	private transient FluidTank[] cachedSendingTanks;
+	private transient FluidTank[] cachedReceivingTanks;
 
 	/** 0 输入（高温铅，罐压固定 5 PU：本体默认逻辑只收与罐压完全同压的流体），
 	 *  1 高密度地核原浆，2 熔融地核混合物 */
@@ -128,6 +136,21 @@ public class TileEntityCoreLavaExtractor extends TileEntityMachineBase
 
 	// 裂隙不限定在世界生成的 y=0 层，手动放置在其他高度也有效。
 	public boolean overFissure() {
+		if(worldObj == null) return false;
+		if(!worldObj.isRemote) {
+			long now = worldObj.getTotalWorldTime();
+			if(lastFissureScanTick != Long.MIN_VALUE && (now - lastFissureScanTick) < 20L) {
+				return cachedOverFissure;
+			}
+			boolean found = scanOverFissure();
+			cachedOverFissure = found;
+			lastFissureScanTick = now;
+			return found;
+		}
+		return scanOverFissure();
+	}
+
+	private boolean scanOverFissure() {
 		for(int y = yCoord - 1; y >= 0; y--) {
 			if(worldObj.getBlock(xCoord, y, zCoord) == com.makentmgreatagain.init.ModBlocks.core_fissure)
 				return true;
@@ -140,6 +163,7 @@ public class TileEntityCoreLavaExtractor extends TileEntityMachineBase
 		if(on && !allGreen()) return false;
 		if(running == on) return true;
 		running = on;
+		lastFissureScanTick = Long.MIN_VALUE;
 		markDirty();
 		worldObj.markBlockForUpdate(xCoord, yCoord, zCoord);
 		return true;
@@ -184,9 +208,24 @@ public class TileEntityCoreLavaExtractor extends TileEntityMachineBase
 			AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, getBlockType(), getPorts());
 		}
 
-		// 罐量/电力/开关每秒同步一次给客户端界面
-		if(worldObj.getTotalWorldTime() % 20 == 0)
-			worldObj.markBlockForUpdate(xCoord, yCoord, zCoord);
+		// 罐量/电力/开关仅在状态变化时每秒同步一次给客户端界面，闲置时零 S35 全量 NBT 刷屏
+		if(((worldObj.getTotalWorldTime() + xCoord * 7L + zCoord * 13L) % 20L) == 0L) {
+			int f0 = tanks[0].getFill();
+			int f1 = tanks[1].getFill();
+			int f2 = tanks[2].getFill();
+			boolean hasC = hasCrystal();
+			if(power != lastSyncedPower || running != lastSyncedRunning
+					|| f0 != lastSyncedFill0 || f1 != lastSyncedFill1 || f2 != lastSyncedFill2
+					|| hasC != lastSyncedHasCrystal) {
+				lastSyncedPower = power;
+				lastSyncedRunning = running;
+				lastSyncedFill0 = f0;
+				lastSyncedFill1 = f1;
+				lastSyncedFill2 = f2;
+				lastSyncedHasCrystal = hasC;
+				worldObj.markBlockForUpdate(xCoord, yCoord, zCoord);
+			}
+		}
 
 	}
 
@@ -259,12 +298,14 @@ public class TileEntityCoreLavaExtractor extends TileEntityMachineBase
 
 	@Override
 	public FluidTank[] getSendingTanks() {
-		return new FluidTank[] {tanks[1], tanks[2]};
+		if(cachedSendingTanks == null) cachedSendingTanks = new FluidTank[] {tanks[1], tanks[2]};
+		return cachedSendingTanks;
 	}
 
 	@Override
 	public FluidTank[] getReceivingTanks() {
-		return new FluidTank[] {tanks[0]};
+		if(cachedReceivingTanks == null) cachedReceivingTanks = new FluidTank[] {tanks[0]};
+		return cachedReceivingTanks;
 	}
 
 	/* ========================== 流体 ==========================

@@ -26,20 +26,22 @@ public final class AddonRedstoneHelper {
 	/** 检测核心格及可选的 {@link PortDef} 接口数组是否收到间接红石信号。 */
 	public static boolean isPowered(World world, int coreX, int coreY, int coreZ, PortDef[] ports) {
 		if(world == null) return false;
-		if(world.isBlockIndirectlyGettingPowered(coreX, coreY, coreZ)) return true;
+		if(world.blockExists(coreX, coreY, coreZ) && world.isBlockIndirectlyGettingPowered(coreX, coreY, coreZ)) return true;
 		if(ports != null) {
 			for(PortDef port : ports) {
 				if(port == null) continue;
 				if(port.portPositions != null) {
 					for(BlockPos p : port.portPositions) {
-						if(p != null && world.isBlockIndirectlyGettingPowered(p.getX(), p.getY(), p.getZ())) {
+						if(p != null && world.blockExists(p.getX(), p.getY(), p.getZ())
+								&& world.isBlockIndirectlyGettingPowered(p.getX(), p.getY(), p.getZ())) {
 							return true;
 						}
 					}
 				}
 				if(port.portConnections != null) {
 					for(DirPos dp : port.portConnections) {
-						if(dp != null && world.isBlockIndirectlyGettingPowered(dp.getX(), dp.getY(), dp.getZ())) {
+						if(dp != null && world.blockExists(dp.getX(), dp.getY(), dp.getZ())
+								&& world.isBlockIndirectlyGettingPowered(dp.getX(), dp.getY(), dp.getZ())) {
 							return true;
 						}
 					}
@@ -52,10 +54,11 @@ public final class AddonRedstoneHelper {
 	/** 检测核心格及若干额外坐标（如自定义多方块端口）是否收到间接红石信号。 */
 	public static boolean isPowered(World world, int coreX, int coreY, int coreZ, BlockPos... extra) {
 		if(world == null) return false;
-		if(world.isBlockIndirectlyGettingPowered(coreX, coreY, coreZ)) return true;
+		if(world.blockExists(coreX, coreY, coreZ) && world.isBlockIndirectlyGettingPowered(coreX, coreY, coreZ)) return true;
 		if(extra != null) {
 			for(BlockPos p : extra) {
-				if(p != null && world.isBlockIndirectlyGettingPowered(p.getX(), p.getY(), p.getZ())) {
+				if(p != null && world.blockExists(p.getX(), p.getY(), p.getZ())
+						&& world.isBlockIndirectlyGettingPowered(p.getX(), p.getY(), p.getZ())) {
 					return true;
 				}
 			}
@@ -66,10 +69,11 @@ public final class AddonRedstoneHelper {
 	/** 检测核心格及 {@link Iterable}&lt;{@link BlockPos}&gt; 是否收到间接红石信号。 */
 	public static boolean isPowered(World world, int coreX, int coreY, int coreZ, Iterable<BlockPos> extra) {
 		if(world == null) return false;
-		if(world.isBlockIndirectlyGettingPowered(coreX, coreY, coreZ)) return true;
+		if(world.blockExists(coreX, coreY, coreZ) && world.isBlockIndirectlyGettingPowered(coreX, coreY, coreZ)) return true;
 		if(extra != null) {
 			for(BlockPos p : extra) {
-				if(p != null && world.isBlockIndirectlyGettingPowered(p.getX(), p.getY(), p.getZ())) {
+				if(p != null && world.blockExists(p.getX(), p.getY(), p.getZ())
+						&& world.isBlockIndirectlyGettingPowered(p.getX(), p.getY(), p.getZ())) {
 					return true;
 				}
 			}

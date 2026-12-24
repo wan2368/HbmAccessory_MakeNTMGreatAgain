@@ -469,7 +469,7 @@ public final class HotGasNetworkSolver {
 			if(cur instanceof TileEntityHotGasDuct) {
 				TileEntityHotGasDuct d = (TileEntityHotGasDuct) cur;
 				ducts.add(d);
-				d.connMask = d.computeConnectionMask();
+				d.getOrComputeConnectionMask();
 
 				for(int i = 0; i < ALL_DIRS.length; i++) {
 					ForgeDirection dir = ALL_DIRS[i];

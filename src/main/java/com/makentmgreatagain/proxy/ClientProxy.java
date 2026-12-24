@@ -1302,6 +1302,30 @@ public class ClientProxy extends CommonProxy {
     }
 
     @Override
+    public void setEuropaGasVisualState(boolean inEuropaWorld, int dimensionId,
+            int fogColorRgb, float fogDensity, byte buoyancy,
+            float vignetteStrength, int vignetteColorRgb, byte audioFlags) {
+        com.makentmgreatagain.europa.EuropaClientHandler.setServerGasVisualState(
+                inEuropaWorld, dimensionId, fogColorRgb, fogDensity, buoyancy,
+                vignetteStrength, vignetteColorRgb, audioFlags);
+    }
+
+    @Override
+    public boolean canClientCombustOnEuropa() {
+        return com.makentmgreatagain.europa.EuropaClientHandler.canClientCombustOnEuropa();
+    }
+
+    @Override
+    public boolean canClientFlashoverOnEuropa() {
+        return com.makentmgreatagain.europa.EuropaClientHandler.canClientFlashoverOnEuropa();
+    }
+
+    @Override
+    public boolean isClientInActiveMultiGasRoom() {
+        return com.makentmgreatagain.europa.EuropaClientHandler.isClientInActiveMultiGasRoom();
+    }
+
+    @Override
     public boolean isLocalPlayer(net.minecraft.entity.Entity entity) {
         if(entity == null) return false;
         Minecraft mc = Minecraft.getMinecraft();
@@ -1364,6 +1388,71 @@ public class ClientProxy extends CommonProxy {
                 }
             }
         }
+    }
+
+    @Override
+    public void handleBufBatchClient(final int dimensionId, boolean compressed, int rawLength, byte[] wireData) {
+        if(wireData == null || wireData.length == 0) return;
+        final byte[] raw;
+        if(compressed) {
+            if(rawLength <= 0 || rawLength > com.makentmgreatagain.packet.BufBatchPacket.MAX_RAW_BYTES) return;
+            java.util.zip.Inflater inf = new java.util.zip.Inflater();
+            try {
+                inf.setInput(wireData);
+                byte[] out = new byte[rawLength];
+                int offset = 0;
+                while(offset < rawLength && !inf.finished()) {
+                    int n = inf.inflate(out, offset, rawLength - offset);
+                    if(n <= 0) {
+                        if(inf.needsInput() || inf.needsDictionary()) break;
+                    }
+                    offset += n;
+                }
+                if(offset != rawLength) return;
+                raw = out;
+            } catch(Throwable t) {
+                MakeNTMGreatAgain.LOG.warn("[BufBatch] 解压服务端同步批处理包失败", t);
+                return;
+            } finally {
+                inf.end();
+            }
+        } else {
+            raw = wireData;
+        }
+
+        // 在 Netty 线程完成解压后，投递到客户端主线程安全回放各 TileEntity.deserialize，避免与渲染线程竞争
+        scheduleClientTask(new Runnable() {
+            @Override
+            public void run() {
+                Minecraft mc = Minecraft.getMinecraft();
+                if(mc == null || mc.theWorld == null || mc.theWorld.provider == null
+                        || mc.theWorld.provider.dimensionId != dimensionId) return;
+                net.minecraft.world.World world = mc.theWorld;
+                io.netty.buffer.ByteBuf buf = io.netty.buffer.Unpooled.wrappedBuffer(raw);
+                if(buf.readableBytes() < 4) return;
+                int count = buf.readInt();
+                for(int i = 0; i < count; i++) {
+                    if(buf.readableBytes() < 16) break;
+                    int x = buf.readInt();
+                    int y = buf.readInt();
+                    int z = buf.readInt();
+                    int len = buf.readInt();
+                    if(len < 0 || len > buf.readableBytes()) break;
+                    int startIdx = buf.readerIndex();
+                    buf.skipBytes(len);
+                    net.minecraft.tileentity.TileEntity te = world.getTileEntity(x, y, z);
+                    if(te instanceof com.hbm.tileentity.IBufPacketReceiver) {
+                        io.netty.buffer.ByteBuf slice = io.netty.buffer.Unpooled.wrappedBuffer(raw, startIdx, len);
+                        try {
+                            ((com.hbm.tileentity.IBufPacketReceiver) te).deserialize(slice);
+                        } catch(Exception e) {
+                            MakeNTMGreatAgain.LOG.warn("[BufBatch] TileEntity deserialize 失败 at ("
+                                    + x + "," + y + "," + z + ") " + te.getClass().getSimpleName() + ": " + e.getMessage());
+                        }
+                    }
+                }
+            }
+        });
     }
 
     @Override

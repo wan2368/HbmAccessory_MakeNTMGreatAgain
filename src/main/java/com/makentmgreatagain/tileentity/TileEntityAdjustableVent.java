@@ -121,7 +121,7 @@ public class TileEntityAdjustableVent extends TileEntityLoadedBase implements IF
 						this.tank.setFill(this.tank.getFill() - toEmit);
 						emitToEnvironment(ft, toEmit);
 						this.onTicks = 10;
-						this.markDirty();
+						this.markChanged();
 					}
 				}
 			}
@@ -137,21 +137,15 @@ public class TileEntityAdjustableVent extends TileEntityLoadedBase implements IF
 	}
 
 	private void emitToEnvironment(FluidType ft, int amountMb) {
-		if(EuropaLostMode.isEuropaWorld(worldObj)) {
-			EuropaRoomAtmosphere room = findRoomAtmosphere(worldObj, xCoord, yCoord, zCoord);
+		if(EuropaCleanRoomManager.isMultiGasSystemEnabled(worldObj)) {
+			EuropaRoomAtmosphere room = findOrActivateRoomAtmosphere(worldObj, xCoord, yCoord, zCoord);
 			if(room != null) {
 				room.injectVentGasUnlimited(ft, (float) amountMb);
 				return;
 			}
-			// 欧罗巴室外：航天版同步写入行星大气，同时保留室外污染释放
-			if(EuropaSpaceCompat.isSpaceModLoaded()) {
-				EuropaSpaceCompat.emitGasToSpaceAtmosphere(worldObj, ft, (double) amountMb);
-			}
-			releaseOutdoorPollution(ft, amountMb);
-			return;
 		}
 
-		// 非欧罗巴维度
+		// 室外或非多组分系统维度：航天版同步写入行星大气，同时保留室外污染释放
 		if(EuropaSpaceCompat.isSpaceModLoaded()) {
 			EuropaSpaceCompat.emitGasToSpaceAtmosphere(worldObj, ft, (double) amountMb);
 		}
@@ -169,10 +163,10 @@ public class TileEntityAdjustableVent extends TileEntityLoadedBase implements IF
 	private void refreshAtmosphereSnapshot() {
 		this.syncedGases.clear();
 
-		if(EuropaLostMode.isEuropaWorld(worldObj)) {
+		if(EuropaCleanRoomManager.isMultiGasSystemEnabled(worldObj)) {
 			EuropaRoomAtmosphere room = findRoomAtmosphere(worldObj, xCoord, yCoord, zCoord);
 			if(room != null) {
-				float kpa = ItemAtmosphereDetector.computeCurrentPressureKpa(worldObj, room);
+				float kpa = ItemAtmosphereDetector.computeSteadyCurrentPressureKpa(worldObj, room);
 				float atm = kpa / 101.325F;
 				this.syncedPressureKpa = kpa;
 				this.syncedPressureAtm = atm;
@@ -194,7 +188,9 @@ public class TileEntityAdjustableVent extends TileEntityLoadedBase implements IF
 				}
 				return;
 			}
+		}
 
+		if(EuropaLostMode.isEuropaWorld(worldObj)) {
 			// 欧罗巴室外：若航天版读到额外组分则展示完整列表，否则展示标准欧罗巴室外气压
 			if(EuropaSpaceCompat.isSpaceModLoaded()) {
 				Map<String, Double> entries = EuropaSpaceCompat.readSpaceAtmosphereEntries(worldObj, xCoord, yCoord, zCoord);
@@ -203,7 +199,7 @@ public class TileEntityAdjustableVent extends TileEntityLoadedBase implements IF
 					return;
 				}
 			}
-			float kpa = ItemAtmosphereDetector.getOutdoorPressureKpa(worldObj);
+			float kpa = ItemAtmosphereDetector.getSteadyOutdoorPressureKpa(worldObj);
 			float atm = kpa / 101.325F;
 			this.syncedPressureKpa = kpa;
 			this.syncedPressureAtm = atm;
@@ -268,6 +264,25 @@ public class TileEntityAdjustableVent extends TileEntityLoadedBase implements IF
 			if(dir == ForgeDirection.UP) continue;
 			room = EuropaCleanRoomManager.getRoomAtmosphereAt(world, x + dir.offsetX, y + dir.offsetY, z + dir.offsetZ);
 			if(room != null) return room;
+		}
+		return null;
+	}
+
+	/** 优先 O(1) 命中既有气密室；未命中时仅对首个非实心邻格（优先上方出气口）尝试一次按需锚定激活。 */
+	private static EuropaRoomAtmosphere findOrActivateRoomAtmosphere(World world, int x, int y, int z) {
+		EuropaRoomAtmosphere room = findRoomAtmosphere(world, x, y, z);
+		if(room != null) return room;
+		if(y + 1 < 255 && !world.getBlock(x, y + 1, z).isOpaqueCube()) {
+			return EuropaCleanRoomManager.tryActivateRoomAt(world, x, y + 1, z);
+		}
+		for(ForgeDirection dir : ForgeDirection.VALID_DIRECTIONS) {
+			if(dir == ForgeDirection.UP) continue;
+			int nx = x + dir.offsetX;
+			int ny = y + dir.offsetY;
+			int nz = z + dir.offsetZ;
+			if(ny >= 1 && ny < 255 && !world.getBlock(nx, ny, nz).isOpaqueCube()) {
+				return EuropaCleanRoomManager.tryActivateRoomAt(world, nx, ny, nz);
+			}
 		}
 		return null;
 	}

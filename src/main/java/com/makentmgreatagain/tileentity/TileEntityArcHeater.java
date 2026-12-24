@@ -144,6 +144,7 @@ public class TileEntityArcHeater extends TileEntityLoadedBase implements IHeatSo
 
 	@Override
 	public void onChunkUnload() {
+		super.onChunkUnload();
 
 		if(audio != null) {
 			audio.stopSound();

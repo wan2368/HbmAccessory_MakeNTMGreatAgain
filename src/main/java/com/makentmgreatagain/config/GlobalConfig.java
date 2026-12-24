@@ -28,6 +28,7 @@ public final class GlobalConfig {
     private static final String CAT_UPDATE = "update";
     private static final String CAT_DEBUG = "debug";
     private static final String CAT_HOT_GAS = "hot_gas_network";
+    private static final String CAT_PERFORMANCE = "performance";
 
     /** 默认值唯一出处。改默认值时注意同步字段初始值（同一个常量，不会脱节）。 */
     public static final boolean DEF_LONG_PROCESS_MODE = false;
@@ -71,6 +72,13 @@ public final class GlobalConfig {
     public static double hotGasTurbineCutoffBackpressureKPa = DEF_HOT_GAS_GT_CUTOFF_BACKPRESSURE_KPA;
     /** 余热锅炉换热段局部阻力系数 ζ_HX（默认 2.11）。 */
     public static double hotGasHrsgZetaHx = DEF_HOT_GAS_HRSG_ZETA_HX;
+
+    /** 网络性能优化：单刻逐玩家 BufPacket 合包压缩 + 坐标错峰心跳 + 航天版 Stardar 定向分流（零玩法/动画变化，默认开）。 */
+    public static boolean enableBufPacketBatching = true;
+    /** 全局同步优化：ExtPropPacket / PermaSyncPacket 智能去重 + 航天版轨道站静止停刷（零玩法变化，默认开）。 */
+    public static boolean enablePermaAndExtPropDedup = true;
+    /** 服务端 CPU/TPS 优化：护甲插件/矿辞危害缓存、区块辐射卸块泄漏修复、强加载去抖、航天版 AdjacencyGraph/实体扫图修复（零玩法变化，默认开）。 */
+    public static boolean enableServerCpuOptimizations = true;
 
     private static Configuration config;
 
@@ -140,6 +148,13 @@ public final class GlobalConfig {
         }
         hotGasHrsgZetaHx = config.getFloat("hrsgZetaHx", CAT_HOT_GAS, (float) DEF_HOT_GAS_HRSG_ZETA_HX, 0.1F, 20.0F,
                 "余热锅炉换热段局部阻力系数 ζ_HX（默认 2.11，以热端入口烟气密度与 20.25 m² 流通截面为参考）。");
+
+        enableBufPacketBatching = config.getBoolean("enableBufPacketBatching", CAT_PERFORMANCE, true,
+                "单刻逐玩家 BufPacket 批处理与快速压缩（默认 true）。不改变任何 20 Hz 动画、数值与同步效果，显著降低发包次数、服务器出站流量与客户端 TCP ACK 上行。");
+        enablePermaAndExtPropDedup = config.getBoolean("enablePermaAndExtPropDedup", CAT_PERFORMANCE, true,
+                "ExtPropPacket 与 PermaSyncPacket 智能去重及航天版轨道站静止停刷（默认 true）。数据变化立即同步，无变化自动 1 Hz 心跳，大幅削减航天版每刻全服卫星广播带宽。");
+        enableServerCpuOptimizations = config.getBoolean("enableServerCpuOptimizations", CAT_PERFORMANCE, true,
+                "服务端零副作用 CPU/TPS 与内存泄漏修复（默认 true）：ArmorModHandler.pryMods 缓存、HazardSystem 矿辞缓存、区块辐射卸块泄漏修复、RequestNetwork 反向计时器修复、强加载去抖及航天版 AdjacencyGraph/实体遍历修复。");
 
         config.save();   // 首次启动时确保文件落盘
 

@@ -60,7 +60,8 @@ public class TileEntityDistillShell extends TileEntity implements IEnergyConnect
 	@Override
 	public void updateEntity() {
 		if(worldObj == null || worldObj.isRemote) return;
-		if(worldObj.getTotalWorldTime() % 20 != 0 || orig == null) return;
+		if(orig == null) return;
+		if(((worldObj.getTotalWorldTime() + xCoord * 31L + yCoord * 17L + zCoord * 13L) % 20L) != 0L) return;
 		if(!worldObj.blockExists(coreX, coreY, coreZ)) return;
 
 		TileEntity core = worldObj.getTileEntity(coreX, coreY, coreZ);

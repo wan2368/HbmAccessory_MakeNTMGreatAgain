@@ -1,14 +1,18 @@
 package com.makentmgreatagain.hook;
 
+import com.hbm.blocks.BlockDummyable;
 import com.hbm.inventory.fluid.FluidType;
 import com.hbm.inventory.fluid.Fluids;
 import com.hbm.inventory.fluid.tank.FluidTank;
 import com.hbm.inventory.fluid.trait.FluidTrait.FluidReleaseType;
+import com.hbm.tileentity.machine.TileEntityMachineDrain;
 import com.makentmgreatagain.europa.EuropaCleanRoomManager;
 import com.makentmgreatagain.europa.EuropaLostMode;
 import com.makentmgreatagain.europa.EuropaRoomAtmosphere;
 
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
+import net.minecraftforge.common.util.ForgeDirection;
 
 /**
  * 欧罗巴排液管、储罐、火炬塔与管道泄流统一拦截 Hook：
@@ -29,11 +33,32 @@ public final class EuropaFluidReleaseHook {
 	public static boolean interceptFluidRelease(World world, int x, int y, int z,
 			FluidType type, FluidTank tank, FluidReleaseType releaseType, int mB) {
 		if(world == null || world.isRemote || type == null || type == Fluids.NONE || mB <= 0) return false;
-		if(!EuropaLostMode.isEuropaWorld(world)) return false;
+		if(!EuropaCleanRoomManager.isMultiGasSystemEnabled(world)) return false;
 
-		EuropaRoomAtmosphere room = EuropaCleanRoomManager.getRoomAtmosphereAt(world, x, y, z);
+		// 排液管（TileEntityMachineDrain）穿墙安装时，尾部实心核心在墙体内、实际喷口在前伸 2 格处（-dir * 2）
+		int checkX = x, checkY = y, checkZ = z;
+		if(world.blockExists(x, y, z)) {
+			TileEntity te = world.getTileEntity(x, y, z);
+			if(te instanceof TileEntityMachineDrain) {
+				ForgeDirection dir = ForgeDirection.getOrientation(te.getBlockMetadata() - BlockDummyable.offset);
+				if(dir != ForgeDirection.UNKNOWN) {
+					checkX = x - dir.offsetX * 2;
+					checkZ = z - dir.offsetZ * 2;
+				}
+			}
+		}
+
+		EuropaRoomAtmosphere room = EuropaCleanRoomManager.getRoomAtmosphereAt(world, checkX, checkY, checkZ);
 		if(room == null) {
-			room = EuropaCleanRoomManager.getRoomAtmosphereAt(world, x, y + 1, z);
+			room = EuropaCleanRoomManager.getRoomAtmosphereAt(world, checkX, checkY + 1, checkZ);
+		}
+		// 非欧罗巴星球（含地球）按需锚定：仅当排放物本身为气态/烟雾时才尝试扫描密闭空间（内置露天直拒与 5 秒负缓存）
+		if(room == null && (EuropaRoomAtmosphere.isGaseousFluid(type)
+				|| type == Fluids.OXYGEN || type == Fluids.CARBONDIOXIDE
+				|| EuropaRoomAtmosphere.isSteamFluid(type)
+				|| type == Fluids.SMOKE || type == Fluids.SMOKE_LEADED || type == Fluids.SMOKE_POISON
+				|| EuropaRoomAtmosphere.isBreathableAirMixFluid(type))) {
+			room = EuropaCleanRoomManager.tryActivateRoomAt(world, checkX, checkY, checkZ);
 		}
 		if(room == null) {
 			return false;

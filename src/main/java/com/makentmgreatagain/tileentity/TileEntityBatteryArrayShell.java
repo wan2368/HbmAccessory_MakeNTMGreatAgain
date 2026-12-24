@@ -36,7 +36,8 @@ public class TileEntityBatteryArrayShell extends TileEntity
 	@Override
 	public void updateEntity() {
 		if(worldObj.isRemote) return;
-		if(worldObj.getTotalWorldTime() % 20 != 0 || orig == null) return;
+		if(orig == null) return;
+		if(((worldObj.getTotalWorldTime() + xCoord * 31L + yCoord * 17L + zCoord * 13L) % 20L) != 0L) return;
 		// 先检查控制器区块是否已加载，防止跨区块矩阵每 20t 强加载控制器区块
 		if(!worldObj.blockExists(coreX, coreY, coreZ)) return;
 

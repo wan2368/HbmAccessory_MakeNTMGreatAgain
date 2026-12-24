@@ -407,7 +407,7 @@ public class TileEntityXenFluidTransceiver extends TileEntityMachineBase
 						rs.cap -= send;
 						remaining -= send;
 						movedForChannel += send;
-						rs.peer.markDirty();
+						rs.peer.markChanged();
 					}
 				}
 				for(int k = 0; k < count && remaining > 0; k++) {
@@ -418,7 +418,7 @@ public class TileEntityXenFluidTransceiver extends TileEntityMachineBase
 						rs.cap -= send;
 						remaining -= send;
 						movedForChannel += send;
-						rs.peer.markDirty();
+						rs.peer.markChanged();
 					}
 				}
 			} else {
@@ -430,7 +430,7 @@ public class TileEntityXenFluidTransceiver extends TileEntityMachineBase
 						rs.tank.setFill(rs.tank.getFill() + send);
 						remaining -= send;
 						movedForChannel += send;
-						rs.peer.markDirty();
+						rs.peer.markChanged();
 					}
 				}
 			}
@@ -438,7 +438,7 @@ public class TileEntityXenFluidTransceiver extends TileEntityMachineBase
 			if(movedForChannel > 0) {
 				src.setFill(src.getFill() - movedForChannel);
 				totalMoved += movedForChannel;
-				this.markDirty();
+				this.markChanged();
 			}
 		}
 

@@ -241,26 +241,28 @@ public class TileEntityRiserRig extends TileEntityLoadedBase
 			}
 		}
 
-		// 40 tick 同步一次：快到能看清开采进度（每 400 tick 采一次），又不至于每 tick 灌包
+		// 5 Hz 错峰同步：每 4 tick 同步一次足以平滑覆盖 1% 开采进度与液柱变化，削减 75% 无谓每刻同步
 		byte cmp = getComparatorValue();
 		if(cmp != this.lastComparator) {
 			this.lastComparator = cmp;
 			com.makentmgreatagain.util.AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, getBlockType(), this.getPorts());
 		}
-		this.networkPackNT(40);
+		if(((worldObj.getTotalWorldTime() + xCoord * 3L + zCoord * 7L) & 3L) == 0L) {
+			this.networkPackNT(40);
+		}
 	}
 
 	/** 三个输出罐固定产出：左→右 海水 / 尾砂浆 / 重砂浆 */
 	protected void initOutputTankTypes() {
 		if(this.outputTanks.length < 3) return;
-
-		FluidType[] types = new FluidType[] {
-				ModFluids.SEA_WATER.type,
-				ModFluids.TAILINGS_SLURRY.type,
-				ModFluids.HEAVY_SAND_SLURRY.type
-		};
-		for(int i = 0; i < 3; i++) {
-			if(types[i] != null) this.outputTanks[i].setTankType(types[i]);
+		if(ModFluids.SEA_WATER.type != null && this.outputTanks[0].getTankType() != ModFluids.SEA_WATER.type) {
+			this.outputTanks[0].setTankType(ModFluids.SEA_WATER.type);
+		}
+		if(ModFluids.TAILINGS_SLURRY.type != null && this.outputTanks[1].getTankType() != ModFluids.TAILINGS_SLURRY.type) {
+			this.outputTanks[1].setTankType(ModFluids.TAILINGS_SLURRY.type);
+		}
+		if(ModFluids.HEAVY_SAND_SLURRY.type != null && this.outputTanks[2].getTankType() != ModFluids.HEAVY_SAND_SLURRY.type) {
+			this.outputTanks[2].setTankType(ModFluids.HEAVY_SAND_SLURRY.type);
 		}
 	}
 
@@ -1015,6 +1017,9 @@ public class TileEntityRiserRig extends TileEntityLoadedBase
 		if(data.hasKey("crusher")) this.enableCrusher = !this.enableCrusher;
 
 		this.markDirty();
+		if(worldObj != null && !worldObj.isRemote) {
+			this.networkPackNT(40);
+		}
 	}
 
 	/* ---- 流体 ---- */

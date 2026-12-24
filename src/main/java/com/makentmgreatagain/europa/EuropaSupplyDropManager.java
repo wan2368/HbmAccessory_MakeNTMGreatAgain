@@ -410,6 +410,15 @@ public final class EuropaSupplyDropManager {
 			return false;
 		}
 
+		// 强风暴期高空强风切变：顺延自动空投至风停（避免降落伞被吹飞偏离着陆区；管理员手动强制指令除外）
+		if(!forceCmd && EuropaStormManager.isStormActive(world)) {
+			if(now - data.lastBlockedRemindWorldTick >= REMIND_COOLDOWN_TICKS) {
+				data.lastBlockedRemindWorldTick = now;
+				broadcast(world, new ChatComponentTranslation("mnga.europa.drop.storm_delayed"));
+			}
+			return false;
+		}
+
 		// 若当前阶段已达上限且无欠批，不再凭空白送
 		if(isCurrentStageCapped(data) && data.pendingStage1 == 0 && data.pendingStage2 == 0) {
 			return false;

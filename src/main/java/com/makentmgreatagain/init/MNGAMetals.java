@@ -496,9 +496,6 @@ public class MNGAMetals {
 	// ===== [坩埚/铸造] ④ 固化机 / 液化机 / 坩埚合金 —— 这三个是真的「写了配方」的 =====
 	// =========================================================================================
 
-	/** 防重入：{@code GenericRecipes.register} 遇到重名会抛异常，兜底注入跑两遍就炸。 */
-	private static boolean crucibleAlloyAdded = false;
-
 	/**
 	 * 清理旧版固化机氦-3 → 氦气凝锭配方（现已改由大型催化化工厂 + CMB 催化剂以气凝胶锭合成）。
 	 * 显式按产物检查后移除，避免老存档 JSON 缓存残留该条目。
@@ -558,9 +555,6 @@ public class MNGAMetals {
 	 * 所以统一走 {@link RecipeRegistrar#add}（已存在就跳过）。</p>
 	 */
 	public static void addHeliumAlloyRecipe() {
-		if (crucibleAlloyAdded) return;
-		crucibleAlloyAdded = true;
-
 		int i = MaterialShapes.INGOT.q(1);   // 72 quanta
 		int n = MaterialShapes.NUGGET.q(1);  // 8 quanta
 

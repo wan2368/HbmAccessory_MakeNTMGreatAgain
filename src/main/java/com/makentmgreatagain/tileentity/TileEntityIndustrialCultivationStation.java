@@ -262,8 +262,8 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 					|| b instanceof BlockCrops || b instanceof BlockMushroom) {
 				return true;
 			}
-			// 适配 HBM 大麻（WEED）
-			if(isHbmHemp(stack)) {
+			// 适配 HBM 大麻（WEED）、毛地黄（FOXGLOVE）、颠茄（NIGHTSHADE）
+			if(isHbmHemp(stack) || isHbmFoxgloveOrNightshade(stack)) {
 				return true;
 			}
 		}
@@ -292,6 +292,15 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 		if(b == ModBlocks.plant_flower && meta == EnumFlowerType.WEED.ordinal()) return true;
 		if(b == ModBlocks.plant_tall && (meta % 8) == EnumTallFlower.WEED.ordinal()) return true;
 		return false;
+	}
+
+	/** 判断是否为 HBM 毛地黄（FOXGLOVE）或颠茄（NIGHTSHADE） */
+	public static boolean isHbmFoxgloveOrNightshade(ItemStack stack) {
+		if(stack == null || !(stack.getItem() instanceof ItemBlock)) return false;
+		Block b = ((ItemBlock) stack.getItem()).field_150939_a;
+		if(b != ModBlocks.plant_flower) return false;
+		int meta = stack.getItemDamage();
+		return meta == EnumFlowerType.FOXGLOVE.ordinal() || meta == EnumFlowerType.NIGHTSHADE.ordinal();
 	}
 
 	/**
@@ -440,6 +449,11 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 		// HBM 大麻 -> 产出大麻植株
 		if(isHbmHemp(seed)) {
 			drops.add(new ItemStack(ModBlocks.plant_flower, 2 + extra, EnumFlowerType.WEED.ordinal()));
+			return drops;
+		}
+		// HBM 毛地黄 / 颠茄 -> 产出对应植株
+		if(isHbmFoxgloveOrNightshade(seed)) {
+			drops.add(new ItemStack(ModBlocks.plant_flower, 2 + extra, seed.getItemDamage()));
 			return drops;
 		}
 		// 原版向日葵 -> 产出向日葵本体（与原版一致：一株只掉 1 个，不产种子）
@@ -712,7 +726,7 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 
 		if(growingCount > 0) {
 			this.power = Math.max(0L, this.power - powerCost);
-			this.markDirty();
+			this.markChanged();
 		}
 
 		int cmp = getComparatorValue();

@@ -61,6 +61,9 @@ public class TileEntityIndustrialBrewer extends TileEntityMachineBase
 
 	private int lastComparator = -1;
 	private boolean rsPowered = false;
+	/** 缓存上次酿造记录的序列化字节，避免每刻在主线程对未变更的 BrewData 重复做 GZIP NBT 压缩。 */
+	private transient BrewData cachedBrewRef = null;
+	private transient byte[] cachedBrewBytes = null;
 
 	public static final int SLOT_BATTERY = 0;
 	public static final int SLOT_FLUID_ID = 1;
@@ -567,7 +570,21 @@ public class TileEntityIndustrialBrewer extends TileEntityMachineBase
 		ByteBufUtils.writeUTF8String(buf, activeBrewerName != null ? activeBrewerName : "");
 		buf.writeInt(batchCounter);
 		buf.writeBoolean(lastBrewed != null);
-		if(lastBrewed != null) lastBrewed.serialize(buf);
+		if(lastBrewed != null) {
+			if(cachedBrewRef != lastBrewed || cachedBrewBytes == null) {
+				ByteBuf tmp = io.netty.buffer.Unpooled.buffer(256);
+				try {
+					lastBrewed.serialize(tmp);
+					byte[] arr = new byte[tmp.readableBytes()];
+					tmp.readBytes(arr);
+					cachedBrewBytes = arr;
+					cachedBrewRef = lastBrewed;
+				} finally {
+					tmp.release();
+				}
+			}
+			buf.writeBytes(cachedBrewBytes);
+		}
 	}
 
 	@Override

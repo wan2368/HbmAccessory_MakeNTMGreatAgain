@@ -182,7 +182,7 @@ public class TileEntityIndustrialFermenter extends TileEntityMachineBase
 					this.progress = 0;
 					craft(recipe, appliedEffectTier);
 				}
-				this.markDirty();
+				this.markChanged();
 			} else {
 				// 断电时打断当前配方进度
 				if(this.progress != 0 || this.isRunning) {

@@ -157,6 +157,8 @@ public class CommonProxy {
         cpw.mods.fml.common.FMLCommonHandler.instance().bus().register(new com.makentmgreatagain.packet.HoverJetpackModePacket.ServerTaskPump());
         cpw.mods.fml.common.FMLCommonHandler.instance().bus().register(new com.makentmgreatagain.packet.ExtractorSwitchPacket.ServerTaskPump());
         cpw.mods.fml.common.FMLCommonHandler.instance().bus().register(new com.makentmgreatagain.packet.NukeRunPacket.ServerTaskPump());
+        // 单刻逐玩家 BufPacket 批处理冲刷与登出清理
+        cpw.mods.fml.common.FMLCommonHandler.instance().bus().register(new com.makentmgreatagain.hook.PerfNetworkHook.TickHandler());
 
         // 全套移动速度（加速/减速）：必须走 PlayerTick，才能做到脱甲/死亡后自动摘掉修饰符
         cpw.mods.fml.common.FMLCommonHandler.instance().bus().register(new com.makentmgreatagain.hook.ArmorSpeedHandler());
@@ -461,6 +463,27 @@ public class CommonProxy {
 			int totalOtherTypes, String[] otherNames, float[] otherRatios, byte[] otherFlags) {
 	}
 
+	/** 欧罗巴室内气体可视化雾效、生理晕影与音效标志同步至客户端：仅客户端生效，专用服务端空实现。 */
+	public void setEuropaGasVisualState(boolean inEuropaWorld, int dimensionId,
+			int fogColorRgb, float fogDensity, byte buoyancy,
+			float vignetteStrength, int vignetteColorRgb, byte audioFlags) {
+	}
+
+	/** 客户端判断当前欧罗巴/多组分密闭舱室位置是否允许明火燃烧（同步自服务端 roomHazardFlags bit 4），避免低氧/室外打火产生幽灵火焰与光照卡顿。 */
+	public boolean canClientCombustOnEuropa() {
+		return true;
+	}
+
+	/** 客户端当前所处舱室是否处于可燃气闪燃临界区（O2 >= 12 kPa 且可燃气 >= 4 kPa，同步自 roomHazardFlags bit 3）。 */
+	public boolean canClientFlashoverOnEuropa() {
+		return false;
+	}
+
+	/** 客户端是否正处于已激活的多组分密闭/泄压舱室内（供非欧罗巴维度客户端拦截低氧幽灵火焰）。 */
+	public boolean isClientInActiveMultiGasRoom() {
+		return false;
+	}
+
 	/** 判断给定实体是否为当前客户端本地玩家（专用服务端恒为 false）。 */
 	public boolean isLocalPlayer(net.minecraft.entity.Entity entity) {
 		return false;
@@ -489,5 +512,9 @@ public class CommonProxy {
 	 * 专用服务端为空实现，避免任何纯客户端引用。
 	 */
 	public void scheduleClientTask(Runnable task) {
+	}
+
+	/** 客户端接收服务端单刻合包的 BufBatchPacket 并按序回放至各 IBufPacketReceiver（专用服务端空实现）。 */
+	public void handleBufBatchClient(int dimensionId, boolean compressed, int rawLength, byte[] wireData) {
 	}
 }

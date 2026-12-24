@@ -13,6 +13,8 @@ import com.makentmgreatagain.europa.EuropaCleanRoomManager;
 import com.makentmgreatagain.europa.EuropaLostMode;
 import com.makentmgreatagain.europa.EuropaRoomAtmosphere;
 import com.makentmgreatagain.europa.EuropaSpaceCompat;
+import com.makentmgreatagain.europa.EuropaStormManager;
+import com.makentmgreatagain.europa.PlanetAtmosphereProfile;
 import com.makentmgreatagain.init.ModFluids;
 
 import api.hbm.energymk2.IEnergyReceiverMK2;
@@ -37,10 +39,11 @@ import net.minecraftforge.common.util.ForgeDirection;
 public class TileEntitySelectiveIntake extends TileEntityLoadedBase
 		implements IEnergyReceiverMK2, IFluidStandardSenderMK2, api.hbm.redstoneoverradio.IRORValueProvider {
 
-	public static final byte BLOCKED_NONE      = 0;
-	public static final byte BLOCKED_CORROSIVE = 1;
-	public static final byte BLOCKED_POLLUTING = 2;
-	public static final byte BLOCKED_NO_GAS    = 3;
+	public static final byte BLOCKED_NONE         = 0;
+	public static final byte BLOCKED_CORROSIVE    = 1;
+	public static final byte BLOCKED_POLLUTING    = 2;
+	public static final byte BLOCKED_NO_GAS       = 3;
+	public static final byte BLOCKED_LOW_PRESSURE = 4;
 
 	/** 最大采集速率：100 mB/tick = 2,000 mB/s。 */
 	public static final int MAX_EXTRACT_PER_TICK = 100;
@@ -49,6 +52,8 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase
 	public long power;
 	private boolean userConfigured = false;
 	public byte blockedReason = BLOCKED_NONE;
+	/** 欧罗巴室外暴风降效状态（效率 -75%，保留 25% 速率），同步至客户端 HUD 提示。 */
+	public boolean stormReduced = false;
 
 	public float fan = 0.0F;
 	public float prevFan = 0.0F;
@@ -109,6 +114,7 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase
 				this.blockedReason = tryExtractAndFill();
 				this.power -= cost;
 			} else {
+				this.stormReduced = false;
 				FluidType target = this.compair != null ? this.compair.getTankType() : Fluids.NONE;
 				if(EuropaRoomAtmosphere.isHighCorrosiveFluid(target)) {
 					this.blockedReason = BLOCKED_CORROSIVE;
@@ -153,6 +159,7 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase
 
 	/** 按维度与所在环境检查并执行气体抽取，返回停抽原因码（{@link #BLOCKED_NONE} 表示正常）。 */
 	private byte tryExtractAndFill() {
+		this.stormReduced = false;
 		if(this.compair == null || worldObj == null) return BLOCKED_NO_GAS;
 		FluidType target = this.compair.getTankType();
 		if(target == null || target == Fluids.NONE) return BLOCKED_NO_GAS;
@@ -161,29 +168,47 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase
 		int space = Math.max(0, this.compair.getMaxFill() - this.compair.getFill());
 		int toExtract = Math.min(MAX_EXTRACT_PER_TICK, space);
 
-		if(EuropaLostMode.isEuropaWorld(worldObj)) {
+		if(EuropaCleanRoomManager.isMultiGasSystemEnabled(worldObj)) {
+			if(EuropaRoomAtmosphere.isSmokeOrPollutingFluid(target)) {
+				return BLOCKED_POLLUTING;
+			}
 			EuropaRoomAtmosphere room = findRoomAtmosphere(worldObj, xCoord, yCoord, zCoord);
-			if(room != null && room.getRawAirRatio() < 0.35F) {
-				if(EuropaRoomAtmosphere.isSmokeOrPollutingFluid(target)) {
-					return BLOCKED_POLLUTING;
+			if(room == null && toExtract > 0) {
+				room = EuropaCleanRoomManager.tryActivateRoomAt(worldObj, xCoord, yCoord + 1, zCoord);
+				if(room == null) {
+					room = EuropaCleanRoomManager.tryActivateRoomAt(worldObj, xCoord, yCoord, zCoord);
 				}
+			}
+			if(room != null && room.isAcidMistCleared()) {
 				if(!room.canExtractFluid(target)) {
 					return BLOCKED_NO_GAS;
+				}
+				boolean isVacuumWorld = PlanetAtmosphereProfile.forWorld(worldObj).isVacuumWorld;
+				if(room.isBelowIntakePressureFloor(target, isVacuumWorld)) {
+					return BLOCKED_LOW_PRESSURE;
 				}
 				if(toExtract <= 0) {
 					return BLOCKED_NONE;
 				}
-				int taken = room.extractFluidExact(target, toExtract);
+				int taken = room.extractFluidExact(target, toExtract, isVacuumWorld);
 				if(taken <= 0) {
-					return BLOCKED_NO_GAS;
+					return room.isBelowIntakePressureFloor(target, isVacuumWorld) ? BLOCKED_LOW_PRESSURE : BLOCKED_NO_GAS;
 				}
 				this.compair.setFill(Math.min(this.compair.getMaxFill(), this.compair.getFill() + taken));
 				return BLOCKED_NONE;
 			}
+		}
 
-			// 欧罗巴室外：禁止烟雾与污染气体；仅允许 Eeloo大气（及航天版环境内实际存在的其他非烟雾气体）
+		if(EuropaLostMode.isEuropaWorld(worldObj)) {
+			// 欧罗巴室外：禁止烟雾与污染气体；暴风期间室外采集效率降低 75%（保留 25% 速率：25 mB/t）
 			if(EuropaRoomAtmosphere.isSmokeOrPollutingFluid(target)) {
 				return BLOCKED_POLLUTING;
+			}
+			boolean outdoorStorm = EuropaStormManager.isStormActive(worldObj)
+					&& !EuropaSpaceCompat.isBreathableBySpaceModAt(worldObj, xCoord, yCoord + 1, zCoord);
+			if(outdoorStorm) {
+				this.stormReduced = true;
+				toExtract = Math.min(MAX_EXTRACT_PER_TICK / 4, space);
 			}
 			if(target == getEelooAir()) {
 				if(toExtract > 0) {
@@ -241,7 +266,7 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase
 		FluidType eelooAir = getEelooAir();
 		if(world == null || world.isRemote) return eelooAir;
 		EuropaRoomAtmosphere room = findRoomAtmosphere(world, x, y, z);
-		if(room != null && room.getRawAirRatio() < 0.35F) {
+		if(room != null && room.isAcidMistCleared()) {
 			return Fluids.CARBONDIOXIDE;
 		}
 		return eelooAir;
@@ -283,6 +308,7 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase
 		buf.writeLong(this.power);
 		this.compair.serialize(buf);
 		buf.writeByte(this.blockedReason);
+		buf.writeBoolean(this.stormReduced);
 	}
 
 	@Override
@@ -292,6 +318,7 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase
 		FluidType prevType = this.compair != null ? this.compair.getTankType() : Fluids.NONE;
 		this.compair.deserialize(buf);
 		this.blockedReason = buf.readByte();
+		this.stormReduced = buf.readBoolean();
 		FluidType nextType = this.compair != null ? this.compair.getTankType() : Fluids.NONE;
 		if(prevType != nextType && this.worldObj != null && this.worldObj.isRemote) {
 			this.worldObj.markBlockRangeForRenderUpdate(

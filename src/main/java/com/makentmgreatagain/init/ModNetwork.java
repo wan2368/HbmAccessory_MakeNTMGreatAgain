@@ -114,6 +114,12 @@ public class ModNetwork {
 				com.makentmgreatagain.packet.ServerAuthoritySyncPacket.class,
 				16,
 				Side.CLIENT);
+		// 单刻逐玩家 BufPacket 合包压缩传输（S→C，降低 95%+ 小包数与 TCP ACK 放大）
+		NETWORK.registerMessage(
+				com.makentmgreatagain.packet.BufBatchPacket.Handler.class,
+				com.makentmgreatagain.packet.BufBatchPacket.class,
+				17,
+				Side.CLIENT);
 		// 成就走 Minecraft 原生的 S37PacketStatistics，不再需要自定义包
 	}
 }

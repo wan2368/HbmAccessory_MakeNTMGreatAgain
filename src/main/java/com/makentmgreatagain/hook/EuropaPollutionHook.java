@@ -58,8 +58,9 @@ public final class EuropaPollutionHook {
 	 */
 	public static boolean shouldDivertPollution(World world, int x, int y, int z, PollutionType type, float amount) {
 		if(Boolean.TRUE.equals(DIRECT_OUTDOOR_BYPASS.get())) return false;
-		if(world == null || world.isRemote || type == null || amount <= 0.0F) return false;
-		if(!EuropaLostMode.isEuropaWorld(world)) return false;
+		if(world == null || world.isRemote || world.provider == null || type == null || amount <= 0.0F) return false;
+		if(!EuropaCleanRoomManager.isMultiGasSystemEnabled(world)) return false;
+		if(!EuropaCleanRoomManager.hasAnyRoomsInDimension(world.provider.dimensionId)) return false;
 
 		// 烟囱底座常位于室内，但烟囱顶口若已伸出屋顶到室外，应正常写入室外 PollutionHandler
 		if(world.blockExists(x, y, z)) {
@@ -132,10 +133,11 @@ public final class EuropaPollutionHook {
 	 * 实体位于欧罗巴达标正压洁净室内时，屏蔽原版 64×64 柱状网格穿墙施加的毒气、铅中毒与咳嗽效果。
 	 */
 	public static boolean shouldSkipEntityPollution(EntityLivingBase entity) {
-		if(entity == null || entity.worldObj == null || entity.worldObj.isRemote) return false;
+		if(entity == null || entity.worldObj == null || entity.worldObj.isRemote || entity.worldObj.provider == null) return false;
 		// EntityEffectHandler.handlePollution 仅在 ticksExisted % 60 == 0 时生效，提前短路可削减 60 倍锁争用
 		if((entity.ticksExisted % 60) != 0) return false;
-		if(!EuropaLostMode.isEuropaWorld(entity.worldObj)) return false;
+		if(!EuropaCleanRoomManager.isMultiGasSystemEnabled(entity.worldObj)) return false;
+		if(!EuropaCleanRoomManager.hasAnyRoomsInDimension(entity.worldObj.provider.dimensionId)) return false;
 		int px = MathHelper.floor_double(entity.posX);
 		int py = MathHelper.floor_double(entity.posY + entity.getEyeHeight());
 		int pz = MathHelper.floor_double(entity.posZ);

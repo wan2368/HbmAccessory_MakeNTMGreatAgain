@@ -8,20 +8,39 @@ import java.util.List;
 import java.util.Map;
 
 import com.hbm.blocks.BlockDummyable;
+import com.hbm.blocks.ModBlocks;
 import com.hbm.handler.MultiblockHandlerXR;
 import com.hbm.tileentity.TileEntityLoadedBase;
 import com.hbm.tileentity.TileEntityMachineBase;
+import com.hbm.tileentity.TileEntityProxyBase;
+import com.hbm.tileentity.bomb.TileEntityLaunchPadBase;
+import com.hbm.tileentity.machine.TileEntityLaunchpadSoyuz;
+import com.hbm.tileentity.machine.TileEntityMachineRadarNT;
+import com.hbm.tileentity.machine.TileEntityMachineSatDock;
+import com.hbm.tileentity.machine.TileEntityMachineSatLink;
+import com.hbm.tileentity.machine.TileEntityMachineTrackingRadar;
+import com.hbm.tileentity.machine.TileEntitySolarBoiler;
+import com.hbm.tileentity.machine.TileEntitySolarMirror;
+import com.hbm.tileentity.machine.TileEntitySoyuzLauncher;
+import com.hbm.tileentity.machine.storage.TileEntityMachineBAT9000;
+import com.hbm.tileentity.machine.storage.TileEntityMachineBigAssTank;
 import com.hbm.tileentity.network.TileEntityCableBaseNT;
 import com.hbm.tileentity.network.TileEntityPipeBaseNT;
 import com.hbm.tileentity.network.TileEntityPipelineBase;
+import com.hbm.tileentity.network.TileEntityPylonBase;
+import com.hbm.tileentity.network.TileEntitySubstation;
 import com.hbm.tileentity.turret.TileEntityTurretBaseNT;
 import com.makentmgreatagain.init.ModNetwork;
 import com.makentmgreatagain.packet.EuropaStormSyncPacket;
+import com.makentmgreatagain.tileentity.TileEntityBat9000Reborn;
 import com.makentmgreatagain.tileentity.TileEntityBrewVat;
 import com.makentmgreatagain.tileentity.TileEntityDeepSeaNodule;
 import com.makentmgreatagain.tileentity.TileEntityDisplayBottle;
+import com.makentmgreatagain.tileentity.TileEntityElectricFencePost;
+import com.makentmgreatagain.tileentity.TileEntityUndergroundDrill;
 import com.makentmgreatagain.tileentity.TileEntityWineCabinet;
 import com.makentmgreatagain.tileentity.TileEntityZircaloyBarrel;
+import com.makentmgreatagain.turbine.TileEntityModularTurbineCore;
 
 import net.minecraft.block.Block;
 import net.minecraft.entity.Entity;
@@ -45,12 +64,12 @@ import net.minecraft.world.WorldSavedData;
 import net.minecraftforge.common.util.ForgeDirection;
 
 /**
- * 欧罗巴失联「周期性氟氯强风 / 酸雾暴」与迎风机器风蚀损毁管理器：
+ * 欧罗巴失联「周期性氟氯强风 / 酸雾暴」与露天酸雨腐蚀管理器：
  * <ul>
- *   <li><b>三段周期（存档持久化）</b>：平静期（3.5~5.5 星球日）→ 提前预警期（整整 <b>1 个星球日</b>：航天版读 Eeloo 自转周期，原版 HBM 为 24,000 ticks）→ 强风酸雾暴爆发期（3~4.5 分钟）；</li>
+ *   <li><b>三段周期（存档持久化）</b>：平静期 → 提前预警期 → 强风酸雾暴爆发期；</li>
  *   <li><b>每次随机新风向</b>：每轮风暴抽取全新的水平风向角（与上次至少偏移 45°），气压从 101.3 kPa 骤降至 76.0 kPa（预警末期）与 68.5 kPa（风暴峰值）；</li>
- *   <li><b>迎风强风气动力</b>：未在洁净室内且迎风侧无墙体掩护的室外生物/玩家/载具会受到强劲顺风推力；</li>
- *   <li><b>机器按实际碰撞体积风蚀损毁</b>：风暴期间，迎风方向（上风 24 格内）无实心墙体阻挡的机器每 <b>5 秒</b> 损失 1 格体积；累计损失达到机器全部实际碰撞体积格数后，播放解体音效并使机器直接消失（含多方块全部填充块无残留）。</li>
+ *   <li><b>迎风强风气动力与设备干扰</b>：暴风期间室外实体/载具受顺风推力，特定发射/光学/雷达/无人机/进气设备受强风干扰停摆或降效，但<b>暴风本身不再对任何机器扣血或解体</b>；</li>
+ *   <li><b>酸雨按碰撞体积腐蚀非白名单露天机器</b>：降雨期间，不在白名单内且无顶棚/洁净室/火山热区遮护的露天机器每 2 秒损失 1 格体积，满体积后解体。</li>
  * </ul>
  */
 public final class EuropaStormManager {
@@ -60,25 +79,19 @@ public final class EuropaStormManager {
 	public static final int STATE_STORM = 2;
 
 	private static final String DATA_NAME = "mnga_europa_storm";
-	/** 机器暴露于迎风面时，每损失 1 格碰撞体积的间隔：1 秒 = 20 ticks */
-	private static final int EROSION_INTERVAL_TICKS = 20;
-	/** 酸雨期间露天机器受酸蚀损失 1 格碰撞体积的间隔：2 秒 = 40 ticks（风暴的一半效率） */
-	private static final int RAIN_EROSION_INTERVAL_TICKS = EROSION_INTERVAL_TICKS * 2;
-	/** 迎风防风墙最大有效遮挡距离（格） */
-	private static final int WINDBREAK_RANGE = 24;
+	/** 酸雨期间露天非白名单机器受酸蚀损失 1 格碰撞体积的间隔：2 秒 = 40 ticks */
+	private static final int RAIN_EROSION_INTERVAL_TICKS = 40;
 	/** 每次风暴结束后触发「暴风后蚀墙酸鸦远距袭扰」的有效窗口：30 分钟 = 36,000 ticks */
 	public static final int POST_STORM_SHRIKE_WINDOW_TICKS = 36_000;
 	/** 暴风后窗口内的袭扰判定间隔：每 5 分钟 = 6,000 ticks */
 	public static final int POST_STORM_SHRIKE_CHECK_INTERVAL = 6_000;
 
-	/** 按风暴周期缓存机器的实际碰撞体积与防风墙遮挡结果，避免每秒重复扫描大型多方块 3D 体积造成 TPS 损耗。 */
+	/** 缓存机器的实际碰撞体积与顶棚遮挡结果，避免酸雨期重复扫描大型多方块 3D 体积造成 TPS 损耗。 */
 	private static final class MachineCacheEntry {
 		final Block block;
 		final int meta;
 		final int minX, maxX, minY, maxY, minZ, maxZ;
 		final int volumeBlocks;
-		long lastShieldCheckTick = -1000L;
-		boolean shielded = false;
 		long lastRainCheckTick = -1000L;
 		boolean rainShielded = false;
 
@@ -96,7 +109,8 @@ public final class EuropaStormManager {
 	}
 
 	private static final Map<String, MachineCacheEntry> MACHINE_CACHE = new HashMap<String, MachineCacheEntry>();
-	private static float cachedWindAngle = Float.NaN;
+	/** 客户端最近一次同步到的风暴激活标记（零客户端类依赖，专用服安全，供火箭发射台 GUI 等双端读状态）。 */
+	private static volatile boolean clientStormActive = false;
 
 	private static boolean spacePeriodChecked = false;
 	private static Method mGetRotationalPeriod = null;
@@ -287,11 +301,15 @@ public final class EuropaStormManager {
 		return 1.0F;
 	}
 
-	/** 计算当前大气压读数（kPa）：平静 ~101.3，预警骤降 101.3 → 76.0，风暴最低 68.5。 */
-	public static float computePressureKpa(StormData data, long worldTick) {
-		float ripple = (float) Math.sin(worldTick * 0.015D) * 0.25F;
+	/** 客户端表盘微幅气压呼吸波（±0.25 kPa），移至客户端展示层叠加，避免击穿服务端同步去重。 */
+	public static float computePressureRipple(long worldTick) {
+		return (float) Math.sin(worldTick * 0.015D) * 0.25F;
+	}
+
+	/** 计算当前稳态大气压基线（不含微幅正弦波动，供服务端网络同步去重使用）。 */
+	public static float computeSteadyPressureKpa(StormData data) {
 		if(data == null || data.state == STATE_CALM) {
-			return 101.3F + ripple;
+			return 101.3F;
 		}
 		float prog = (data.stateDuration > 0L)
 				? MathHelper.clamp_float((float) data.stateElapsed / (float) data.stateDuration, 0.0F, 1.0F)
@@ -299,11 +317,21 @@ public final class EuropaStormManager {
 		if(data.state == STATE_WARNING) {
 			// 非线性加速骤降：前段微降、临近爆发大幅跌落
 			float drop = (float) Math.pow(prog, 1.35D) * 25.3F;
-			return 101.3F - drop + ripple;
+			return 101.3F - drop;
 		}
 		// STORM
 		float inten = computeIntensity(data);
-		return 76.0F - inten * 7.5F + (1.0F - inten) * 20.0F + ripple;
+		return 76.0F - inten * 7.5F + (1.0F - inten) * 20.0F;
+	}
+
+	/** 计算当前大气压读数（kPa）：平静 ~101.3，预警骤降 101.3 → 76.0，风暴最低 68.5。 */
+	public static float computePressureKpa(StormData data, long worldTick) {
+		return computeSteadyPressureKpa(data) + computePressureRipple(worldTick);
+	}
+
+	/** 更新客户端同步到的风暴激活状态（由 EuropaClientHandler 调用）。 */
+	public static void setClientStormActive(boolean active) {
+		clientStormActive = active;
 	}
 
 	/** 判断该欧罗巴世界当前是否正处于强风风暴爆发期。 */
@@ -311,6 +339,13 @@ public final class EuropaStormManager {
 		if(world == null || world.isRemote || !EuropaLostMode.isEuropaWorld(world)) return false;
 		StormData data = getData(world);
 		return data != null && data.state == STATE_STORM && computeIntensity(data) > 0.15F;
+	}
+
+	/** 双端安全判断该欧罗巴世界是否正处于强风风暴爆发期（服务端读真实数据，客户端读同步状态）。 */
+	public static boolean isStormActiveEitherSide(World world) {
+		if(world == null || !EuropaLostMode.isEuropaWorld(world)) return false;
+		if(world.isRemote) return clientStormActive;
+		return isStormActive(world);
 	}
 
 	/** 服务端每 tick 驱动欧罗巴风暴状态机、实体风压推力、机器迎风风蚀与客户端状态同步。 */
@@ -353,14 +388,11 @@ public final class EuropaStormManager {
 			data.markDirty();
 		}
 
-		// 风暴爆发期间：1) 顺风气动力推力；2) 每 1 秒 (20 ticks) 结算无遮挡机器体积风蚀
+		// 风暴爆发期间：顺风气动力推力（暴风不再对任何机器扣血/解体）
 		if(data.state == STATE_STORM) {
 			float intensity = computeIntensity(data);
 			if(intensity > 0.15F) {
 				applyWindPushToEntities(world, data.windAngle, intensity);
-			}
-			if((world.getTotalWorldTime() % EROSION_INTERVAL_TICKS) == 0L && intensity > 0.25F) {
-				tickExposedMachineErosion(world, data);
 			}
 		} else if(data.postStormShrikeWindowTicks > 0) {
 			// 暴风结束后 30 分钟内：每 5 分钟触发一次 45% 蚀墙酸鸦远距来袭判定
@@ -470,7 +502,7 @@ public final class EuropaStormManager {
 		int rem = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, data.stateDuration - data.stateElapsed));
 		ModNetwork.NETWORK.sendTo(
 				new EuropaStormSyncPacket(data.state, data.windAngle, computeIntensity(data),
-						computePressureKpa(data, player.worldObj.getTotalWorldTime()), rem),
+						computeSteadyPressureKpa(data), rem),
 				(EntityPlayerMP) player);
 	}
 
@@ -478,7 +510,7 @@ public final class EuropaStormManager {
 		if(world == null || world.playerEntities == null || ModNetwork.NETWORK == null) return;
 		int rem = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, data.stateDuration - data.stateElapsed));
 		float inten = computeIntensity(data);
-		float press = computePressureKpa(data, world.getTotalWorldTime());
+		float press = computeSteadyPressureKpa(data);
 		for(int i = 0; i < world.playerEntities.size(); i++) {
 			Object o = world.playerEntities.get(i);
 			if(o instanceof EntityPlayerMP) {
@@ -567,123 +599,14 @@ public final class EuropaStormManager {
 	}
 
 	// =========================================================================
-	// 2. 迎风无墙遮挡机器：按实际碰撞体积格数，每 1 秒损失 1 格，损毁完立即带音效消失（带结构与遮挡缓存保性能）
+	// 2. 绿色酸雨露天非白名单机器腐蚀（每 2 秒损失 1 格碰撞体积，扣满解体；暴风不再对任何机器扣血）
 	// =========================================================================
 
-	private static void tickExposedMachineErosion(World world, StormData data) {
-		if(world.loadedTileEntityList == null || world.loadedTileEntityList.isEmpty()) return;
-		double wx = Math.cos(data.windAngle);
-		double wz = Math.sin(data.windAngle);
-		if(Float.isNaN(cachedWindAngle) || Math.abs(cachedWindAngle - data.windAngle) > 0.001F) {
-			MACHINE_CACHE.clear();
-			cachedWindAngle = data.windAngle;
-		}
-		long now = world.getTotalWorldTime();
-		int dim = world.provider != null ? world.provider.dimensionId : 0;
-
-		List<TileEntity> snapshot = new ArrayList<TileEntity>(world.loadedTileEntityList);
-		boolean dirty = false;
-
-		for(int i = 0; i < snapshot.size(); i++) {
-			TileEntity te = snapshot.get(i);
-			if(te == null || te.isInvalid()) continue;
-			int cx = te.xCoord, cy = te.yCoord, cz = te.zCoord;
-			if(!world.blockExists(cx, cy, cz)) continue;
-			Block blk = world.getBlock(cx, cy, cz);
-			if(!isStormVulnerableMachine(world, te, blk, cx, cy, cz)) continue;
-			// 所有防御炮塔、原版与附属排液管及多用途大气采集机在暴风中免疫风蚀损毁（但露天酸雨仍会正常腐蚀）
-			if(isTurretMachine(te, blk)) continue;
-			if(isDrainPipeMachine(te, blk)) continue;
-			if(te instanceof com.makentmgreatagain.tileentity.TileEntitySelectiveIntake) continue;
-
-			// 正压洁净室内完全受墙体与气压保护
-			if(EuropaCleanRoomManager.getAtmosphereHaze(world, cx, cy, cz) < 0.35F) continue;
-
-			String cacheKey = dim + ":" + cx + "," + cy + "," + cz;
-			int meta = world.getBlockMetadata(cx, cy, cz);
-			MachineCacheEntry entry = MACHINE_CACHE.get(cacheKey);
-			if(entry == null || entry.block != blk || entry.meta != meta) {
-				entry = new MachineCacheEntry(blk, meta, computeMachineCollisionFootprint(world, blk, cx, cy, cz));
-				MACHINE_CACHE.put(cacheKey, entry);
-			}
-
-			// 防风墙遮挡每 40 tick (2 秒) 按节点错峰复检一次，大幅降低射线查询开销
-			if(now - entry.lastShieldCheckTick >= 40L) {
-				entry.shielded = isMachineShieldedByWall(world, blk,
-						entry.minX, entry.maxX, entry.minY, entry.maxY, entry.minZ, entry.maxZ, wx, wz);
-				entry.lastShieldCheckTick = now + ((cx ^ cz) & 1) * 20L;
-			}
-			if(entry.shielded) continue;
-
-			// 补齐头顶遮挡检测（getPrecipitationHeight）与海床地下拦截，确保海床下方/洞穴内机器不受风蚀
-			if(now - entry.lastRainCheckTick >= 40L) {
-				entry.rainShielded = isMachineShieldedFromRain(world,
-						entry.minX, entry.maxX, entry.maxY, entry.minZ, entry.maxZ);
-				entry.lastRainCheckTick = now + ((cx ^ cz) & 1) * 20L;
-			}
-			if(entry.rainShielded) continue;
-			if(entry.maxY < EuropaLostMode.SEA_LEVEL) {
-				int midX = (entry.minX + entry.maxX) >> 1;
-				int midZ = (entry.minZ + entry.maxZ) >> 1;
-				if(!world.canBlockSeeTheSky(midX, entry.maxY + 1, midZ)) continue;
-			}
-
-			String dmgKey = cx + "," + cy + "," + cz;
-			Integer prev = data.machineDamage.get(dmgKey);
-			int next = (prev == null ? 0 : prev.intValue()) + 1;
-			dirty = true;
-
-			if(next >= entry.volumeBlocks) {
-				data.machineDamage.remove(dmgKey);
-				MACHINE_CACHE.remove(cacheKey);
-				destroyMachineByWind(world, blk, cx, cy, cz,
-						entry.minX, entry.maxX, entry.minY, entry.maxY, entry.minZ, entry.maxZ);
-			} else {
-				data.machineDamage.put(dmgKey, Integer.valueOf(next));
-				// 每 3 秒播放一次轻微金属受风震颤声，既提醒玩家又不刷屏音轨
-				if((next % 3) == 1) {
-					double midX = (entry.minX + entry.maxX) * 0.5D + 0.5D;
-					double midY = (entry.minY + entry.maxY) * 0.5D + 0.5D;
-					double midZ = (entry.minZ + entry.maxZ) * 0.5D + 0.5D;
-					world.playSoundEffect(midX, midY, midZ, "mob.irongolem.hit", 0.48F, 0.72F + world.rand.nextFloat() * 0.22F);
-				}
-			}
-		}
-
-		// 每 5 秒做一次轻量清理（移除已被拆走的机器残留记录）
-		if((now % 100L) == 0L && !data.machineDamage.isEmpty()) {
-			Iterator<Map.Entry<String, Integer>> it = data.machineDamage.entrySet().iterator();
-			while(it.hasNext()) {
-				String[] parts = it.next().getKey().split(",");
-				if(parts.length != 3) {
-					it.remove();
-					dirty = true;
-					continue;
-				}
-				try {
-					int x = Integer.parseInt(parts[0]);
-					int y = Integer.parseInt(parts[1]);
-					int z = Integer.parseInt(parts[2]);
-					if(world.blockExists(x, y, z) && world.getTileEntity(x, y, z) == null) {
-						it.remove();
-						dirty = true;
-					}
-				} catch(NumberFormatException ex) {
-					it.remove();
-					dirty = true;
-				}
-			}
-		}
-		if(dirty) {
-			data.markDirty();
-		}
-	}
-
 	/**
-	 * 绿色酸雨露天机器腐蚀（效率为强风酸雾暴的一半：每 2 秒累计损失 1 格碰撞体积）。
+	 * 绿色酸雨露天机器腐蚀（每 2 秒累计损失 1 格碰撞体积）。
 	 * <ul>
-	 *   <li>只要机器正上方有任意挡雨方块（石顶、金属顶、玻璃顶、台阶等）或处于正压洁净室内，即完全免疫酸雨腐蚀；</li>
-	 *   <li>共享 {@link StormData#machineDamage} 与 {@link #MACHINE_CACHE}，损毁至满体积后同样无残留解体。</li>
+	 *   <li>只要机器正上方有任意挡雨顶棚（石顶、金属顶、玻璃顶、台阶等）、处于正压洁净室内、位于火山高温无雨区，或属于耐酸/露天白名单设备，即完全免疫酸雨腐蚀；</li>
+	 *   <li>共享 {@link StormData#machineDamage} 与 {@link #MACHINE_CACHE}，损毁至满体积后无残留解体。</li>
 	 * </ul>
 	 */
 	private static void tickRainExposedMachineErosion(World world, StormData data) {
@@ -703,7 +626,7 @@ public final class EuropaStormManager {
 			int cx = te.xCoord, cy = te.yCoord, cz = te.zCoord;
 			if(!world.blockExists(cx, cy, cz)) continue;
 			Block blk = world.getBlock(cx, cy, cz);
-			if(!isStormVulnerableMachine(world, te, blk, cx, cy, cz)) continue;
+			if(!isAcidRainVulnerableMachine(world, te, blk, cx, cy, cz)) continue;
 
 			// 正压洁净室内完全免受酸雨腐蚀
 			if(EuropaCleanRoomManager.getAtmosphereHaze(world, cx, cy, cz) < 0.35F) continue;
@@ -712,7 +635,7 @@ public final class EuropaStormManager {
 			int meta = world.getBlockMetadata(cx, cy, cz);
 			MachineCacheEntry entry = MACHINE_CACHE.get(cacheKey);
 			if(entry == null || entry.block != blk || entry.meta != meta) {
-				entry = new MachineCacheEntry(blk, meta, computeMachineCollisionFootprint(world, blk, cx, cy, cz));
+				entry = new MachineCacheEntry(blk, meta, computeMachineCollisionFootprint(world, te, blk, cx, cy, cz));
 				MACHINE_CACHE.put(cacheKey, entry);
 			}
 
@@ -735,7 +658,7 @@ public final class EuropaStormManager {
 			if(next >= entry.volumeBlocks) {
 				data.machineDamage.remove(dmgKey);
 				MACHINE_CACHE.remove(cacheKey);
-				destroyMachineByWind(world, blk, cx, cy, cz,
+				destroyMachineByAcidRain(world, blk, cx, cy, cz,
 						entry.minX, entry.maxX, entry.minY, entry.maxY, entry.minZ, entry.maxZ);
 			} else {
 				data.machineDamage.put(dmgKey, Integer.valueOf(next));
@@ -747,6 +670,32 @@ public final class EuropaStormManager {
 				}
 			}
 		}
+
+		// 定期轻量清理已拆除机器的历史损毁记录
+		if((now % 200L) == 0L && !data.machineDamage.isEmpty()) {
+			Iterator<Map.Entry<String, Integer>> it = data.machineDamage.entrySet().iterator();
+			while(it.hasNext()) {
+				String[] parts = it.next().getKey().split(",");
+				if(parts.length != 3) {
+					it.remove();
+					dirty = true;
+					continue;
+				}
+				try {
+					int x = Integer.parseInt(parts[0]);
+					int y = Integer.parseInt(parts[1]);
+					int z = Integer.parseInt(parts[2]);
+					if(world.blockExists(x, y, z) && world.getTileEntity(x, y, z) == null) {
+						it.remove();
+						dirty = true;
+					}
+				} catch(NumberFormatException ex) {
+					it.remove();
+					dirty = true;
+				}
+			}
+		}
+
 		if(dirty) {
 			data.markDirty();
 		}
@@ -786,31 +735,71 @@ public final class EuropaStormManager {
 		return false;
 	}
 
-	/** 判定该 TileEntity 是否属于暴露室外会被强风吹毁的机器（多方块仅在核心格计一次，排除自然地标/电缆管道/纯家具）。 */
-	private static boolean isStormVulnerableMachine(World world, TileEntity te, Block blk, int x, int y, int z) {
+	/** 判定该 TileEntity 是否属于白名单外、露天淋酸雨时会被腐蚀损毁的机器（多方块仅在核心格计一次）。 */
+	private static boolean isAcidRainVulnerableMachine(World world, TileEntity te, Block blk, int x, int y, int z) {
 		if(blk == null || blk.isAir(world, x, y, z)) return false;
-		// 排除欧罗巴自然地标与不可破坏生态块
+
+		// 1. 排除欧罗巴自然地标与不可破坏生态块
 		if(te instanceof TileEntityVolcanoHeart
 				|| te instanceof TileEntityHydrothermalVent
 				|| te instanceof TileEntityDeepSeaNodule) {
 			return false;
 		}
-		// 排除家具/酒桶/展示柜、风幕发生器与电缆管道网络节点
-		if(te instanceof TileEntityCableBaseNT
+
+		// 2. 排除代理格、电缆管道、输电塔/电线杆/变电站、酒桶与纯家具/箱子/门类
+		if(te instanceof TileEntityProxyBase
+				|| te instanceof TileEntityCableBaseNT
 				|| te instanceof TileEntityPipeBaseNT
 				|| te instanceof TileEntityPipelineBase
+				|| te instanceof TileEntityPylonBase
+				|| te instanceof TileEntitySubstation
 				|| te instanceof TileEntityWineCabinet
 				|| te instanceof TileEntityDisplayBottle
-				|| te instanceof TileEntityBrewVat
-				|| te instanceof TileEntityAirCurtainEmitter
-				|| te instanceof TileEntityAcidRainCollector
-				|| te instanceof TileEntityZircaloyBarrel) {
+				|| te instanceof TileEntityBrewVat) {
 			return false;
 		}
 		String cls = te.getClass().getName();
 		if(cls.contains("TileEntityProxy") || cls.contains("TileEntityDoor") || cls.contains("TileEntitySign")
-				|| cls.contains("TileEntityCrate") || cls.contains("TileEntityVault") || cls.contains("TileEntityRiserPipe")
-				|| cls.contains("TileEntityHotGasDuct") || cls.contains("TileEntityPipeAnchor")) {
+				|| cls.contains("TileEntityCrate") || cls.contains("TileEntityVault")
+				|| cls.contains("TileEntitySafe") || cls.contains("TileEntityFileCabinet")
+				|| cls.contains("TileEntityRiserPipe") || cls.contains("TileEntityHotGasDuct")
+				|| cls.contains("TileEntityPipeAnchor") || cls.contains("TileEntityPipeExhaust")
+				|| cls.contains("TileEntityPneumo") || cls.contains("TileEntityConnector")
+				|| cls.contains("TileEntityCableSwitch") || cls.contains("TileEntityFluidValve")
+				|| cls.contains("TileEntityFluidCounterValve")) {
+			return false;
+		}
+
+		// 3. 酸雨免疫白名单：集雨器、耐酸储罐/桶（锆钛合金桶、锝-钢合金桶、“巨尻”超大型储罐、大型储罐）、地下开采钻、全锆钛机壳模块化蒸汽涡轮
+		if(te instanceof TileEntityAcidRainCollector
+				|| te instanceof TileEntityZircaloyBarrel
+				|| blk == ModBlocks.barrel_tcalloy
+				|| te instanceof TileEntityMachineBigAssTank
+				|| te instanceof TileEntityMachineBAT9000
+				|| te instanceof TileEntityBat9000Reborn
+				|| te instanceof TileEntityUndergroundDrill) {
+			return false;
+		}
+		if(te instanceof TileEntityModularTurbineCore && ((TileEntityModularTurbineCore) te).isAllZircaloyCasing()) {
+			return false;
+		}
+
+		// 4. 酸雨免疫白名单：原版与附属排液管、全部防御炮塔、高压电网供电柱
+		if(isDrainPipeMachine(te, blk) || isTurretMachine(te, blk) || te instanceof TileEntityElectricFencePost) {
+			return false;
+		}
+
+		// 5. 酸雨免疫白名单：必须直视天空的发射/轨道/戴森云/雷达/星图/太阳能设施（原版 + 航天版）
+		if(te instanceof TileEntityLaunchPadBase
+				|| te instanceof TileEntityLaunchpadSoyuz
+				|| te instanceof TileEntitySoyuzLauncher
+				|| te instanceof TileEntityMachineSatDock
+				|| te instanceof TileEntityMachineRadarNT
+				|| te instanceof TileEntityMachineTrackingRadar
+				|| te instanceof TileEntityMachineSatLink
+				|| te instanceof TileEntitySolarMirror
+				|| te instanceof TileEntitySolarBoiler
+				|| isSpaceAcidRainImmuneClass(cls)) {
 			return false;
 		}
 
@@ -819,9 +808,11 @@ public final class EuropaStormManager {
 			return world.getBlockMetadata(x, y, z) >= BlockDummyable.offset;
 		}
 
-		// 单格机器（HBM 机器、本附属机器、正压洗涤机与原版功能方块）
+		// 单格机器（含正压风幕发生器、可调节通风口、非全锆钛模块化蒸汽涡轮、正压空气洗涤机、原版功能方块等）
 		if(te instanceof TileEntityMachineBase
 				|| te instanceof TileEntityPositiveAirScrubber
+				|| te instanceof TileEntityAirCurtainEmitter
+				|| te instanceof TileEntityModularTurbineCore
 				|| te instanceof TileEntityFurnace
 				|| te instanceof TileEntityBrewingStand
 				|| te instanceof TileEntityDispenser
@@ -836,11 +827,31 @@ public final class EuropaStormManager {
 		return cls.startsWith("com.makentmgreatagain.tileentity.");
 	}
 
+	/** 航天版独有且必须直视天空的露天设施酸雨免疫清单（按类名匹配，零编译期硬依赖）。 */
+	private static boolean isSpaceAcidRainImmuneClass(String cls) {
+		return "com.hbm.tileentity.bomb.TileEntityLaunchPadRocket".equals(cls)
+				|| "com.hbm.tileentity.machine.TileEntityMachineRocketAssembly".equals(cls)
+				|| "com.hbm.tileentity.machine.TileEntityTransporterRocket".equals(cls)
+				|| "com.hbm.tileentity.machine.TileEntityMachineGasDock".equals(cls)
+				|| "com.hbm.tileentity.machine.TileEntityDysonLauncher".equals(cls)
+				|| "com.hbm.tileentity.machine.TileEntityDysonReceiver".equals(cls)
+				|| "com.hbm.tileentity.machine.TileEntityMachineStardar".equals(cls)
+				|| "com.hbm.tileentity.machine.TileEntityDishControl".equals(cls)
+				|| "com.hbm.tileentity.machine.TileEntityMachineSolarPanel".equals(cls);
+	}
+
 	/**
 	 * 计算机器的实际碰撞体积包围盒与真实占用碰撞格数：
 	 * 返回 {@code [minX, maxX, minY, maxY, minZ, maxZ, volumeBlocks]}。
 	 */
-	private static int[] computeMachineCollisionFootprint(World world, Block blk, int cx, int cy, int cz) {
+	private static int[] computeMachineCollisionFootprint(World world, TileEntity te, Block blk, int cx, int cy, int cz) {
+		if(te instanceof TileEntityModularTurbineCore) {
+			TileEntityModularTurbineCore mt = (TileEntityModularTurbineCore) te;
+			if(mt.formed && mt.maxX >= mt.minX && mt.maxY >= mt.minY && mt.maxZ >= mt.minZ) {
+				int vol = Math.max(1, (mt.maxX - mt.minX + 1) * (mt.maxY - mt.minY + 1) * (mt.maxZ - mt.minZ + 1));
+				return new int[] { mt.minX, mt.maxX, mt.minY, mt.maxY, mt.minZ, mt.maxZ, vol };
+			}
+		}
 		if(blk instanceof BlockDummyable) {
 			BlockDummyable db = (BlockDummyable) blk;
 			int meta = world.getBlockMetadata(cx, cy, cz);
@@ -873,42 +884,6 @@ public final class EuropaStormManager {
 			}
 		}
 		return new int[] { cx, cx, cy, cy, cz, cz, 1 };
-	}
-
-	/** 检查机器迎风面是否被非自身的实心墙体完全遮挡（沿风来方向采样迎风面 1~3 个高度与端点）。 */
-	private static boolean isMachineShieldedByWall(World world, Block selfBlock,
-			int minX, int maxX, int minY, int maxY, int minZ, int maxZ,
-			double windX, double windZ) {
-		double midX = (minX + maxX) * 0.5D + 0.5D;
-		double midZ = (minZ + maxZ) * 0.5D + 0.5D;
-		double midY = (minY + maxY) * 0.5D + 0.5D;
-
-		// 采样迎风面：底、中、顶三层（单格机器去重只查中心点），任一暴露点未被墙体遮挡即视为无墙阻挡
-		double[] sampleYs = (maxY > minY)
-				? new double[] { minY + 0.5D, midY, maxY + 0.5D }
-				: new double[] { midY };
-
-		for(int i = 0; i < sampleYs.length; i++) {
-			if(!isPointShieldedUpwind(world, midX, sampleYs[i], midZ, windX, windZ, WINDBREAK_RANGE,
-					selfBlock, minX, maxX, minY, maxY, minZ, maxZ)) {
-				return false;
-			}
-		}
-		// 宽大机器额外检查左右两端中层，防止半截小柱子挡住整台巨型机器
-		if((maxX - minX) >= 3 || (maxZ - minZ) >= 3) {
-			double perpX = -windZ;
-			double perpZ = windX;
-			double span = Math.max(maxX - minX, maxZ - minZ) * 0.4D;
-			if(!isPointShieldedUpwind(world, midX + perpX * span, midY, midZ + perpZ * span,
-					windX, windZ, WINDBREAK_RANGE, selfBlock, minX, maxX, minY, maxY, minZ, maxZ)) {
-				return false;
-			}
-			if(!isPointShieldedUpwind(world, midX - perpX * span, midY, midZ - perpZ * span,
-					windX, windZ, WINDBREAK_RANGE, selfBlock, minX, maxX, minY, maxY, minZ, maxZ)) {
-				return false;
-			}
-		}
-		return true;
 	}
 
 	/**
@@ -958,17 +933,17 @@ public final class EuropaStormManager {
 		return false;
 	}
 
-	/** 机器被强风彻底吹毁：播放解体音效，完整清空机器核心与全部多方块填充格使其彻底消失（不掉落机器）。 */
-	private static void destroyMachineByWind(World world, Block blk, int cx, int cy, int cz,
+	/** 机器被酸雨彻底腐蚀解体：播放酸蚀解体音效，完整清空机器核心与全部多方块填充格使其彻底消失（不掉落机器）。 */
+	private static void destroyMachineByAcidRain(World world, Block blk, int cx, int cy, int cz,
 			int minX, int maxX, int minY, int maxY, int minZ, int maxZ) {
 		double midX = (minX + maxX) * 0.5D + 0.5D;
 		double midY = (minY + maxY) * 0.5D + 0.5D;
 		double midZ = (minZ + maxZ) * 0.5D + 0.5D;
 
-		// 强力金属解体坍塌音效
-		world.playSoundEffect(midX, midY, midZ, "hbm:block.debris", 2.4F, 0.78F);
-		world.playSoundEffect(midX, midY, midZ, "mob.irongolem.death", 1.8F, 0.65F);
-		world.playSoundEffect(midX, midY, midZ, "random.explode", 1.4F, 0.75F);
+		// 酸蚀坍塌音效
+		world.playSoundEffect(midX, midY, midZ, "random.fizz", 1.8F, 0.75F);
+		world.playSoundEffect(midX, midY, midZ, "hbm:block.debris", 2.0F, 0.80F);
+		world.playSoundEffect(midX, midY, midZ, "mob.irongolem.death", 1.5F, 0.68F);
 
 		// 清空内部库存，避免 breakBlock 往外喷散物品
 		clearInventoryQuietly(world.getTileEntity(cx, cy, cz));
@@ -1011,10 +986,9 @@ public final class EuropaStormManager {
 		}
 	}
 
-	/** 停服/切换存档时清空所有风蚀遮蔽缓存与瞬时风向缓存，防止跨存档残留冻结计时。 */
+	/** 停服/切换存档时清空所有酸雨遮蔽缓存，防止跨存档残留冻结计时。 */
 	public static void clearAllServerState() {
 		MACHINE_CACHE.clear();
-		cachedWindAngle = Float.NaN;
 	}
 
 	private static void clearInventoryQuietly(TileEntity te) {

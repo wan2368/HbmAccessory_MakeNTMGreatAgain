@@ -143,4 +143,13 @@ public class ElectrodeHook {
 		if (te.slots == null || slot < 0 || slot >= te.slots.length) return false;
 		return com.makentmgreatagain.forgesword.ItemCustomForgeSword.isHeatable(te.slots[slot]);
 	}
+
+	/** 由 TileEntityMachineArcFurnaceLarge.updateEntity 末尾直接触发，取代每刻全维度遍历 loadedTileEntityList。 */
+	public static void onArcFurnacePostTick(Object teObj) {
+		if (!(teObj instanceof com.hbm.tileentity.machine.TileEntityMachineArcFurnaceLarge)) return;
+		com.hbm.tileentity.machine.TileEntityMachineArcFurnaceLarge te =
+				(com.hbm.tileentity.machine.TileEntityMachineArcFurnaceLarge) teObj;
+		if (te.getWorldObj() == null || te.getWorldObj().isRemote) return;
+		com.makentmgreatagain.forgesword.ForgeSwordEventHandler.tickArcFurnaceFromHook(te);
+	}
 }

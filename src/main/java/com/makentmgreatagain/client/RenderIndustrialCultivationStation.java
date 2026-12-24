@@ -154,6 +154,21 @@ public class RenderIndustrialCultivationStation extends TileEntitySpecialRendere
 				continue;
 			}
 
+			// B2. HBM 毛地黄 / 颠茄：单格花（保留原始 meta 取贴图，不染色）
+			if(TileEntityIndustrialCultivationStation.isHbmFoxgloveOrNightshade(stack)) {
+				IIcon icon = safeGetIcon(ModBlocks.plant_flower, 0, stack.getItemDamage());
+				if(icon != null) {
+					double h = 0.25D + 0.60D * ratio;
+					double halfW = 0.36D;
+					GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+					tess.startDrawingQuads();
+					tess.setNormal(0.0F, 1.0F, 0.0F);
+					addCrossCrop(tess, px, y0, pz, halfW, h, icon);
+					tess.draw();
+				}
+				continue;
+			}
+
 			Block plantBlock = TileEntityIndustrialCultivationStation.resolvePlantBlock(stack);
 			if(plantBlock == null) plantBlock = Blocks.wheat;
 

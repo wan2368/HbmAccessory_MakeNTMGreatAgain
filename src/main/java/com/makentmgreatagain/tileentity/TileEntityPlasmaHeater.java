@@ -341,7 +341,7 @@ public class TileEntityPlasmaHeater extends TileEntityMachineBase
 		this.plasma.setFill(this.plasma.getFill() + outPerOp * ops);
 
 		this.power -= powerCost;
-		this.markDirty();
+		this.markChanged();
 	}
 
 	/** 红色速度升级（1~3 级）：速度分别增加 15%、25%、45% */
@@ -413,7 +413,7 @@ public class TileEntityPlasmaHeater extends TileEntityMachineBase
 	 */
 	private void updateDock() {
 
-		if(this.worldObj.getTotalWorldTime() % 20 != 0) return;
+		if(((this.worldObj.getTotalWorldTime() + this.xCoord * 7L + this.zCoord * 13L) % 20L) != 0L) return;
 
 		this.dockedStellarator = null;
 
@@ -422,11 +422,10 @@ public class TileEntityPlasmaHeater extends TileEntityMachineBase
 		TileEntityStellarator best = null;
 		double bestDist = Double.MAX_VALUE;
 
-		for(Object obj : this.worldObj.loadedTileEntityList) {
-
-			if(!(obj instanceof TileEntityStellarator)) continue;
-
-			TileEntityStellarator te = (TileEntityStellarator) obj;
+		java.util.List<TileEntityStellarator> candidates = TileEntityStellarator.getLoadedStellarators(this.worldObj);
+		for(int i = 0; i < candidates.size(); i++) {
+			TileEntityStellarator te = candidates.get(i);
+			if(te == null || te.isInvalid() || te.getWorldObj() != this.worldObj) continue;
 
 			// 严格：桶管口必须在这台仿星器的整机范围内
 			if(!te.acceptsNozzle(muzzle[0], muzzle[1], muzzle[2])) continue;
@@ -477,7 +476,7 @@ public class TileEntityPlasmaHeater extends TileEntityMachineBase
 
 		if(got > 0) {
 			this.plasma.setFill(fill - got);
-			this.markDirty();
+			this.markChanged();
 		}
 	}
 

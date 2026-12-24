@@ -311,10 +311,13 @@ public class TileEntityBatteryArray extends TileEntityBatteryBase implements IRO
 	@Override
 	public short getRelevantMode(boolean useCache) {
 		if(useCache) return this.localModeCache;
-		boolean powered = worldObj != null && worldObj.isBlockIndirectlyGettingPowered(xCoord, yCoord, zCoord);
-		if(!powered && worldObj != null) {
-			for(BlockPos pos : getPortPos()) {
-				if(worldObj.isBlockIndirectlyGettingPowered(pos.getX(), pos.getY(), pos.getZ())) {
+		boolean powered = worldObj != null && worldObj.blockExists(xCoord, yCoord, zCoord)
+				&& worldObj.isBlockIndirectlyGettingPowered(xCoord, yCoord, zCoord);
+		if(!powered && worldObj != null && !portPositions.isEmpty()) {
+			for(int i = 0; i < portPositions.size(); i++) {
+				BlockPos pos = portPositions.get(i);
+				if(pos != null && worldObj.blockExists(pos.getX(), pos.getY(), pos.getZ())
+						&& worldObj.isBlockIndirectlyGettingPowered(pos.getX(), pos.getY(), pos.getZ())) {
 					powered = true;
 					break;
 				}

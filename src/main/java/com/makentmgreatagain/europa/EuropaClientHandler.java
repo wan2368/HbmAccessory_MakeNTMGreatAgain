@@ -106,11 +106,29 @@ public final class EuropaClientHandler {
 		return smoothedRain;
 	}
 
+	/** 客户端是否处于欧罗巴/多组分密闭舱室可支持明火燃烧的环境（由服务端经 roomHazardFlags bit 4 权威同步）。 */
+	public static boolean canClientCombustOnEuropa() {
+		return (clientRoomHazard & 16) != 0;
+	}
+
+	/** 客户端所处密闭舱室是否存在达到闪燃阈值的可燃气体（由服务端经 roomHazardFlags bit 3 同步）。 */
+	public static boolean canClientFlashoverOnEuropa() {
+		return (clientRoomHazard & 8) != 0;
+	}
+
+	/** 客户端是否正处于已激活的多组分密闭/泄压舱室内（全星球通用）。 */
+	public static boolean isClientInActiveMultiGasRoom() {
+		return clientActiveRoomDim != Integer.MIN_VALUE
+				&& (clientRoomStatus == EuropaRoomAtmosphere.STATUS_SEALED
+				|| clientRoomStatus == EuropaRoomAtmosphere.STATUS_DEPRESSURIZING);
+	}
+
 	public static void setServerTargetHaze(float haze) {
 		serverTargetHaze = MathHelper.clamp_float(haze, 0.0F, 1.0F);
 	}
 
-	/** 服务端同步下来的当前玩家所在舱室气池状态（-1 = 室外/无舱室）。 */
+	/** 服务端同步下来的当前玩家所在舱室气池状态（-1 = 室外/无舱室，-2 = 航天版室外遥测，0 = 密闭，1 = 泄压中）。 */
+	private static volatile int clientActiveRoomDim = Integer.MIN_VALUE;
 	private static volatile int clientRoomStatus = -1;
 	private static volatile float clientRoomO2 = 0.0F;
 	private static volatile float clientRoomCO2 = 0.0F;
@@ -118,6 +136,7 @@ public final class EuropaClientHandler {
 	private static volatile int clientRoomHazard = 0;
 
 	/** 随身大气检测仪详细遥测快照（气压 kPa + 全部气态流体组分，与洗涤机完全一致）。 */
+	private static volatile int clientSpaceDetailDim = Integer.MIN_VALUE;
 	private static volatile float clientPressureKpa = 101.3F;
 	private static volatile int clientRoomVolume = 0;
 	private static volatile float clientRoomRaw = 1.0F;
@@ -127,6 +146,54 @@ public final class EuropaClientHandler {
 	private static volatile String[] clientOtherGasNames = new String[0];
 	private static volatile float[] clientOtherGasRatios = new float[0];
 	private static volatile byte[] clientOtherGasFlags = new byte[0];
+
+	/** 服务端权威同步的室内毒气/腐蚀/放射性气体视觉与听觉状态（仅欧罗巴洁净室内生效，离线/切维自动清零）。 */
+	private static volatile int serverGasFogColor = 0xBAB572;
+	private static volatile float serverGasFogDensity = 0.0F;
+	private static volatile byte serverGasBuoyancy = 0;
+	private static volatile float serverGasVignetteStrength = 0.0F;
+	private static volatile int serverGasVignetteColor = 0xA8C832;
+	private static volatile byte serverGasAudioFlags = 0;
+
+	private static float smoothedGasFog = 0.0F;
+	private static float smoothedGasR = 0.73F;
+	private static float smoothedGasG = 0.71F;
+	private static float smoothedGasB = 0.45F;
+	private static float smoothedGasVignette = 0.0F;
+	private static int gasCoughCooldown = 0;
+	private static int gasFizzCooldown = 0;
+	private static int gasGeigerCooldown = 0;
+
+	private static void resetGasVisualState() {
+		serverGasFogDensity = 0.0F;
+		serverGasBuoyancy = 0;
+		serverGasVignetteStrength = 0.0F;
+		serverGasAudioFlags = 0;
+		smoothedGasFog = 0.0F;
+		smoothedGasVignette = 0.0F;
+		gasCoughCooldown = 0;
+		gasFizzCooldown = 0;
+		gasGeigerCooldown = 0;
+	}
+
+	public static void setServerGasVisualState(boolean inEuropaWorld, int dimensionId,
+			int fogColorRgb, float fogDensity, byte buoyancy,
+			float vignetteStrength, int vignetteColorRgb, byte audioFlags) {
+		if(inEuropaWorld || clientActiveRoomDim == dimensionId) {
+			serverGasFogColor = fogColorRgb & 0xFFFFFF;
+			serverGasFogDensity = MathHelper.clamp_float(fogDensity, 0.0F, 1.0F);
+			serverGasBuoyancy = buoyancy;
+			serverGasVignetteStrength = MathHelper.clamp_float(vignetteStrength, 0.0F, 1.0F);
+			serverGasVignetteColor = vignetteColorRgb & 0xFFFFFF;
+			serverGasAudioFlags = audioFlags;
+		} else {
+			// 走出非欧罗巴多组分气密室时平滑淡出目标值，避免突兀跳变
+			serverGasFogDensity = 0.0F;
+			serverGasBuoyancy = 0;
+			serverGasVignetteStrength = 0.0F;
+			serverGasAudioFlags = 0;
+		}
+	}
 
 	public static void setServerDetectorDetail(float pressureKpa, int roomVolume,
 			float rawRatio, float smokeRatio, float steamRatio,
@@ -148,16 +215,20 @@ public final class EuropaClientHandler {
 
 	public static void setServerAtmosphereState(float haze, boolean inEuropa, int dimId,
 			byte roomStatus, float o2Ratio, float co2Ratio, float otherRatio, byte hazardFlags) {
+		boolean activeRoom = (roomStatus == EuropaRoomAtmosphere.STATUS_SEALED
+				|| roomStatus == EuropaRoomAtmosphere.STATUS_DEPRESSURIZING);
 		if(inEuropa) {
+			clientSpaceDetailDim = Integer.MIN_VALUE;
 			serverTargetHaze = MathHelper.clamp_float(haze, 0.0F, 1.0F);
 			serverTargetHazeDim = dimId;
+			clientActiveRoomDim = activeRoom ? dimId : Integer.MIN_VALUE;
 			clientRoomStatus = roomStatus;
 			clientRoomO2 = MathHelper.clamp_float(o2Ratio, 0.0F, 1.0F);
 			clientRoomCO2 = MathHelper.clamp_float(co2Ratio, 0.0F, 1.0F);
 			clientRoomOther = MathHelper.clamp_float(otherRatio, 0.0F, 1.0F);
 			clientRoomHazard = hazardFlags & 0xFF;
-			if(roomStatus != EuropaRoomAtmosphere.STATUS_SEALED
-					&& roomStatus != EuropaRoomAtmosphere.STATUS_DEPRESSURIZING) {
+			if(!activeRoom) {
+				clientPressureKpa = stormPressureKpa;
 				clientRoomVolume = 0;
 				clientRoomRaw = 1.0F;
 				clientRoomSmoke = 0.0F;
@@ -167,9 +238,34 @@ public final class EuropaClientHandler {
 				clientOtherGasRatios = new float[0];
 				clientOtherGasFlags = new byte[0];
 			}
-		} else if(serverTargetHazeDim == dimId || serverTargetHazeDim == Integer.MIN_VALUE) {
+		} else if(activeRoom) {
+			// 非欧罗巴星球（地球/Duna/Eve/Tekto/Laythe/真空星/轨道站）的已激活多组分气密/泄压舱室
 			serverTargetHaze = 0.0F;
 			serverTargetHazeDim = Integer.MIN_VALUE;
+			clientSpaceDetailDim = dimId;
+			clientActiveRoomDim = dimId;
+			clientRoomStatus = roomStatus;
+			clientRoomO2 = MathHelper.clamp_float(o2Ratio, 0.0F, 1.0F);
+			clientRoomCO2 = MathHelper.clamp_float(co2Ratio, 0.0F, 1.0F);
+			clientRoomOther = MathHelper.clamp_float(otherRatio, 0.0F, 1.0F);
+			clientRoomHazard = hazardFlags & 0xFF;
+		} else if(roomStatus == (byte) -2) {
+			// 航天版非欧罗巴维度（其他星球/轨道站/室外）服务端权威大气遥测
+			serverTargetHaze = 0.0F;
+			serverTargetHazeDim = Integer.MIN_VALUE;
+			clientSpaceDetailDim = dimId;
+			clientActiveRoomDim = Integer.MIN_VALUE;
+			clientRoomStatus = -2;
+			clientRoomO2 = MathHelper.clamp_float(o2Ratio, 0.0F, 1.0F);
+			clientRoomCO2 = MathHelper.clamp_float(co2Ratio, 0.0F, 1.0F);
+			clientRoomOther = MathHelper.clamp_float(otherRatio, 0.0F, 1.0F);
+			clientRoomHazard = hazardFlags & 0xFF;
+		} else if(serverTargetHazeDim == dimId || clientActiveRoomDim == dimId
+				|| clientSpaceDetailDim == dimId || serverTargetHazeDim == Integer.MIN_VALUE) {
+			serverTargetHaze = 0.0F;
+			serverTargetHazeDim = Integer.MIN_VALUE;
+			clientSpaceDetailDim = Integer.MIN_VALUE;
+			clientActiveRoomDim = Integer.MIN_VALUE;
 			clientRoomStatus = -1;
 			clientRoomO2 = 0.0F;
 			clientRoomCO2 = 0.0F;
@@ -190,6 +286,8 @@ public final class EuropaClientHandler {
 		stormIntensity = MathHelper.clamp_float(intensity, 0.0F, 1.0F);
 		stormPressureKpa = pressureKpa;
 		stormRemainingTicks = Math.max(0, remainingTicks);
+		EuropaStormManager.setClientStormActive(
+				stormState == EuropaStormManager.STATE_STORM && stormIntensity > 0.15F);
 	}
 
 	/** 航天版 Eeloo 专用天空渲染包装器：潜入酸腐核海/水下时跳过未受雾效遮挡的星空与土星环，彻底修复海底透视与剪影穿帮。 */
@@ -239,6 +337,8 @@ public final class EuropaClientHandler {
 		if(mc == null || mc.theWorld == null || mc.thePlayer == null) {
 			serverTargetHaze = 1.0F;
 			serverTargetHazeDim = Integer.MIN_VALUE;
+			clientSpaceDetailDim = Integer.MIN_VALUE;
+			clientActiveRoomDim = Integer.MIN_VALUE;
 			clientRoomStatus = -1;
 			clientRoomO2 = 0.0F;
 			clientRoomCO2 = 0.0F;
@@ -250,9 +350,11 @@ public final class EuropaClientHandler {
 			stormIntensity = 0.0F;
 			stormPressureKpa = 101.3F;
 			stormRemainingTicks = 0;
+			EuropaStormManager.setClientStormActive(false);
 			smoothedStormVis = 0.0F;
 			smoothedWindFactor = 0.0F;
 			smoothedRain = 0.0F;
+			resetGasVisualState();
 			VolcanoEruptionFX.clearAll();
 			HeadlampLightController.clear();
 			EuropaLostMode.clearClientSyncedState();
@@ -290,9 +392,46 @@ public final class EuropaClientHandler {
 			stormIntensity = 0.0F;
 			stormPressureKpa = 101.3F;
 			stormRemainingTicks = 0;
+			EuropaStormManager.setClientStormActive(false);
 			smoothedStormVis = 0.0F;
 			smoothedWindFactor = 0.0F;
 			smoothedRain = 0.0F;
+			if(clientActiveRoomDim != Integer.MIN_VALUE && clientActiveRoomDim != curDim) {
+				clientActiveRoomDim = Integer.MIN_VALUE;
+				clientRoomStatus = -1;
+				resetGasVisualState();
+			} else if(!mc.isGamePaused()) {
+				boolean inActiveRoomHere = (clientActiveRoomDim == curDim);
+				float targetGasFog = inActiveRoomHere ? serverGasFogDensity : 0.0F;
+				if(smoothedGasFog < targetGasFog) {
+					smoothedGasFog = Math.min(targetGasFog, smoothedGasFog + 0.030F);
+				} else if(smoothedGasFog > targetGasFog) {
+					smoothedGasFog = Math.max(targetGasFog, smoothedGasFog - 0.040F);
+				}
+				if(targetGasFog > 0.005F) {
+					float tr = ((serverGasFogColor >> 16) & 0xFF) / 255.0F;
+					float tg = ((serverGasFogColor >> 8) & 0xFF) / 255.0F;
+					float tb = (serverGasFogColor & 0xFF) / 255.0F;
+					if(smoothedGasFog <= 0.035F) {
+						smoothedGasR = tr;
+						smoothedGasG = tg;
+						smoothedGasB = tb;
+					} else {
+						smoothedGasR += (tr - smoothedGasR) * 0.10F;
+						smoothedGasG += (tg - smoothedGasG) * 0.10F;
+						smoothedGasB += (tb - smoothedGasB) * 0.10F;
+					}
+				}
+				float targetVig = inActiveRoomHere ? serverGasVignetteStrength : 0.0F;
+				if(smoothedGasVignette < targetVig) {
+					smoothedGasVignette = Math.min(targetVig, smoothedGasVignette + 0.035F);
+				} else if(smoothedGasVignette > targetVig) {
+					smoothedGasVignette = Math.max(targetVig, smoothedGasVignette - 0.045F);
+				}
+				if(inActiveRoomHere && (smoothedGasFog > 0.025F || serverGasAudioFlags != 0)) {
+					tickIndoorGasParticlesAndAudio(mc);
+				}
+			}
 			return;
 		}
 		// 客户端同步瞬清夜视效果，防止喝药水/装备触发瞬间出现 1 帧闪烁
@@ -362,6 +501,143 @@ public final class EuropaClientHandler {
 		// 强风预警与风暴期间：凄厉风啸声 + 沿风向高速横飞的酸绿风沙粒子
 		if(smoothedStormVis > 0.08F && !mc.thePlayer.isInWater()) {
 			tickStormWindAudioAndParticles(mc);
+		}
+
+		// 平滑插值室内有毒/腐蚀/放射性气体雾效与生理晕影，并驱动浮力气体粒子与听觉提示
+		float targetGasFog = (smoothedHaze < 0.45F) ? serverGasFogDensity : 0.0F;
+		if(smoothedGasFog < targetGasFog) {
+			smoothedGasFog = Math.min(targetGasFog, smoothedGasFog + 0.030F);
+		} else if(smoothedGasFog > targetGasFog) {
+			smoothedGasFog = Math.max(targetGasFog, smoothedGasFog - 0.035F);
+		}
+		if(targetGasFog > 0.005F) {
+			float tr = ((serverGasFogColor >> 16) & 0xFF) / 255.0F;
+			float tg = ((serverGasFogColor >> 8) & 0xFF) / 255.0F;
+			float tb = (serverGasFogColor & 0xFF) / 255.0F;
+			if(smoothedGasFog <= 0.035F) {
+				smoothedGasR = tr;
+				smoothedGasG = tg;
+				smoothedGasB = tb;
+			} else {
+				smoothedGasR += (tr - smoothedGasR) * 0.10F;
+				smoothedGasG += (tg - smoothedGasG) * 0.10F;
+				smoothedGasB += (tb - smoothedGasB) * 0.10F;
+			}
+		}
+		float targetVig = (smoothedHaze < 0.45F) ? serverGasVignetteStrength : 0.0F;
+		if(smoothedGasVignette < targetVig) {
+			smoothedGasVignette = Math.min(targetVig, smoothedGasVignette + 0.035F);
+		} else if(smoothedGasVignette > targetVig) {
+			smoothedGasVignette = Math.max(targetVig, smoothedGasVignette - 0.045F);
+		}
+		if(smoothedHaze < 0.45F && (smoothedGasFog > 0.025F || serverGasAudioFlags != 0)) {
+			tickIndoorGasParticlesAndAudio(mc);
+		}
+	}
+
+	/**
+	 * 欧罗巴洁净室内部有色毒气/腐蚀气/放射性气体粒子与生理听觉提示（参数完全由服务端同步驱动，零客户端不同步）：
+	 * <ul>
+	 *   <li>按气体真实密度浮力分层：氯气/光气/芥子气/六氟化铀等重气贴地沉积，蒸汽/氨/氚等轻气上浮；</li>
+	 *   <li>粒子颜色直接取自服务端按分压加权的流体真实 RGB 颜色；</li>
+	 *   <li>咳嗽/腐蚀嘶嘶声仅在服务端判定玩家防护不足时触发，佩戴有效面具/防化服后自动静默。</li>
+	 * </ul>
+	 */
+	private static void tickIndoorGasParticlesAndAudio(Minecraft mc) {
+		if(mc == null || mc.theWorld == null || mc.thePlayer == null || mc.thePlayer.isInWater()) return;
+		WorldClient world = mc.theWorld;
+		EntityPlayer player = mc.thePlayer;
+
+		// 1. 室内彩色漂浮气体粒子（尊重粒子画质设置，低开销）
+		if(smoothedGasFog > 0.025F && mc.effectRenderer != null
+				&& mc.gameSettings != null && mc.gameSettings.particleSetting < 2
+				&& (clientTickCounter & 1) == 0) {
+			int count = 1 + (int) (smoothedGasFog * 3.5F);
+			if(mc.gameSettings.particleSetting == 1) {
+				count = Math.max(1, count / 2);
+			}
+			byte buoy = serverGasBuoyancy;
+			double baseFootY = player.boundingBox != null ? player.boundingBox.minY : (player.posY - player.yOffset);
+			for(int i = 0; i < count; i++) {
+				double angle = world.rand.nextDouble() * Math.PI * 2.0D;
+				double dist = 1.4D + world.rand.nextDouble() * 7.2D;
+				double px = player.posX + Math.cos(angle) * dist;
+				double pz = player.posZ + Math.sin(angle) * dist;
+				double py;
+				double vx = (world.rand.nextDouble() - 0.5D) * 0.026D;
+				double vy;
+				double vz = (world.rand.nextDouble() - 0.5D) * 0.026D;
+				float scale;
+				if(buoy < 0) {
+					// 重毒气贴地沉降翻涌（距地面 0.15~1.55 格）
+					py = baseFootY + 0.15D + world.rand.nextDouble() * 1.40D;
+					vy = -0.008D - world.rand.nextDouble() * 0.008D;
+					scale = 1.45F + world.rand.nextFloat() * 1.05F;
+				} else if(buoy > 0) {
+					// 轻气体向上飘散
+					py = baseFootY + 0.70D + world.rand.nextDouble() * 2.50D;
+					vy = 0.020D + world.rand.nextDouble() * 0.018D;
+					scale = 1.25F + world.rand.nextFloat() * 0.85F;
+				} else {
+					py = baseFootY + 0.30D + world.rand.nextDouble() * 2.30D;
+					vy = (world.rand.nextDouble() - 0.45D) * 0.014D;
+					scale = 1.35F + world.rand.nextFloat() * 0.95F;
+				}
+				int bx = MathHelper.floor_double(px);
+				int by = MathHelper.floor_double(py);
+				int bz = MathHelper.floor_double(pz);
+				if(by < 1 || by > 253 || !world.blockExists(bx, by, bz)) continue;
+				if(world.getBlock(bx, by, bz).isOpaqueCube()) continue;
+				// 避免薄墙另一侧露天室外刷出室内毒气粒子
+				if(world.getPrecipitationHeight(bx, bz) <= by + 1 && world.canBlockSeeTheSky(bx, by, bz)) continue;
+
+				EntitySmokeFX fx = new EntitySmokeFX(world, px, py, pz, vx, vy, vz, scale);
+				float shade = 0.82F + world.rand.nextFloat() * 0.24F;
+				fx.setRBGColorF(
+						MathHelper.clamp_float(smoothedGasR * shade, 0.06F, 1.0F),
+						MathHelper.clamp_float(smoothedGasG * shade, 0.06F, 1.0F),
+						MathHelper.clamp_float(smoothedGasB * shade, 0.06F, 1.0F));
+				mc.effectRenderer.addEffect(fx);
+			}
+		}
+
+		// 2. 服务端状态驱动的生理/环境听觉提示（bit0 呛咳喘息, bit1 酸蚀嘶嘶声, bit2 放射性轻脆盖革声）
+		int aFlags = serverGasAudioFlags & 0xFF;
+		if((aFlags & 1) != 0) {
+			if(gasCoughCooldown > 0) {
+				gasCoughCooldown--;
+			} else {
+				float vol = 0.20F + smoothedGasVignette * 0.14F;
+				float pitch = 0.56F + world.rand.nextFloat() * 0.14F;
+				world.playSound(player.posX, player.posY, player.posZ, "mob.blaze.breathe", vol, pitch, false);
+				gasCoughCooldown = 50 + world.rand.nextInt(35);
+			}
+		} else {
+			gasCoughCooldown = 0;
+		}
+		if((aFlags & 2) != 0) {
+			if(gasFizzCooldown > 0) {
+				gasFizzCooldown--;
+			} else {
+				float vol = 0.22F + smoothedGasVignette * 0.14F;
+				float pitch = 1.15F + world.rand.nextFloat() * 0.25F;
+				world.playSound(player.posX, player.posY, player.posZ, "random.fizz", vol, pitch, false);
+				gasFizzCooldown = 36 + world.rand.nextInt(26);
+			}
+		} else {
+			gasFizzCooldown = 0;
+		}
+		if((aFlags & 4) != 0) {
+			if(gasGeigerCooldown > 0) {
+				gasGeigerCooldown--;
+			} else {
+				int idx = 1 + world.rand.nextInt(6);
+				world.playSound(player.posX, player.posY, player.posZ,
+						"hbm:item.geiger" + idx, 0.18F, 0.95F + world.rand.nextFloat() * 0.14F, false);
+				gasGeigerCooldown = 18 + world.rand.nextInt(20);
+			}
+		} else {
+			gasGeigerCooldown = 0;
 		}
 	}
 
@@ -666,6 +942,12 @@ public final class EuropaClientHandler {
 					event.setCanceled(true);
 				}
 			}
+		} else if(smoothedGasFog > 0.008F && event.isCanceled()) {
+			// 非欧罗巴航天版有大气行星（Duna/Eve/Tekto/Laythe）上，若航天版取消了 FogDensity 导致跳过 RenderFogEvent，在此兜底接管室内毒气雾
+			Minecraft mc = Minecraft.getMinecraft();
+			float far = (mc != null && mc.gameSettings != null) ? Math.max(32.0F, mc.gameSettings.renderDistanceChunks * 16.0F) : 128.0F;
+			applyNonEuropaIndoorGasFog(far);
+			event.density = 0.0F;
 		}
 	}
 
@@ -674,11 +956,30 @@ public final class EuropaClientHandler {
 		if(event.entity == null || event.entity.worldObj == null) return;
 		if(isAcidSeaBlock(event.block) || isNonAcidLiquidBlock(event.block)
 				|| event.entity.isPotionActive(Potion.blindness)) return;
-		if(!EuropaLostMode.isEuropaWorld(event.entity.worldObj)) return;
+		if(!EuropaLostMode.isEuropaWorld(event.entity.worldObj)) {
+			if(smoothedGasFog > 0.008F && event.fogMode != -1) {
+				applyNonEuropaIndoorGasFog(Math.max(32.0F, event.farPlaneDistance));
+			}
+			return;
+		}
 
 		lastRenderFogTick = clientTickCounter;
 		float far = Math.max(32.0F, event.farPlaneDistance);
 		applyEuropaAtmosphericFog(far, event.fogMode == -1, event.entity);
+	}
+
+	/** 非欧罗巴星球已激活多组分气密室内的彩色气体线性雾（室外完全不干预）。 */
+	private static void applyNonEuropaIndoorGasFog(float far) {
+		float gasFactor = MathHelper.clamp_float(smoothedGasFog, 0.0F, 1.0F);
+		float indoorStart = Math.min(far * 0.55F, 40.0F) / (1.0F + gasFactor * 55.0F);
+		float indoorEnd = Math.max(10.5F, Math.min(far, 110.0F) / (1.0F + gasFactor * 9.0F));
+		if(GLContext.getCapabilities().GL_NV_fog_distance) {
+			GL11.glFogi(0x855A, 0x855B);
+		}
+		float minSpan = (gasFactor > 0.10F) ? 8.5F : 16.0F;
+		GL11.glFogi(GL11.GL_FOG_MODE, GL11.GL_LINEAR);
+		GL11.glFogf(GL11.GL_FOG_START, Math.max(0.0F, indoorStart));
+		GL11.glFogf(GL11.GL_FOG_END, Math.max(indoorStart + minSpan, indoorEnd));
 	}
 
 	/**
@@ -711,23 +1012,30 @@ public final class EuropaClientHandler {
 		// 室外平静期 3~50 格浓重异星雾霾，风暴期收拢至 ~22~26 格
 		float indoorStart = Math.min(far * 0.55F, 40.0F);
 		float indoorEnd = Math.min(far, Math.max(indoorStart + 28.0F, 110.0F - sv * 32.0F - rain * 8.0F));
+		// 室内存在有色毒气/腐蚀/放射性/烟雾气体时，按浓度平滑收拢室内能见度（0.05 kPa 氯气即见微薄黄绿轻雾，高浓度压至 ~11 格仍保留近身辨识）
+		float gasFactor = MathHelper.clamp_float(smoothedGasFog * (1.0F - haze), 0.0F, 1.0F);
+		if(gasFactor > 0.005F) {
+			indoorStart = indoorStart / (1.0F + gasFactor * 55.0F);
+			indoorEnd = Math.max(10.5F, indoorEnd / (1.0F + gasFactor * 9.0F));
+		}
 		float outdoorStart = Math.max(1.5F, 3.0F - sv * 1.5F - rain * 0.5F);
 		float outdoorEnd = Math.min(far, Math.max(22.0F, (50.0F - sv * 24.0F) * (1.0F - rainCompress)));
 
 		float fogStart = indoorStart + (outdoorStart - indoorStart) * haze;
 		float fogEnd = indoorEnd + (outdoorEnd - indoorEnd) * haze;
 
-		// 附近存在正在喷发的火山时，临时拉远远景雾限，保证百格炽焰喷柱与火山弹在任意 360° 视角穿透雾霾可见
-		if(volcanoActive) {
+		// 附近存在正在喷发的火山时，临时拉远远景雾限，保证百格炽焰喷柱与火山弹在任意 360° 视角穿透雾霾可见（室内毒气弥漫时不冲淡室内雾）
+		if(volcanoActive && gasFactor < 0.12F) {
 			fogEnd = Math.min(far, Math.max(fogEnd + 80.0F, 136.0F));
 		}
 
 		if(GLContext.getCapabilities().GL_NV_fog_distance) {
 			GL11.glFogi(0x855A, 0x855B);
 		}
+		float minSpan = (gasFactor > 0.10F) ? 8.5F : 16.0F;
 		GL11.glFogi(GL11.GL_FOG_MODE, GL11.GL_LINEAR);
 		GL11.glFogf(GL11.GL_FOG_START, Math.max(0.0F, fogStart));
-		GL11.glFogf(GL11.GL_FOG_END, Math.max(fogStart + 16.0F, fogEnd));
+		GL11.glFogf(GL11.GL_FOG_END, Math.max(fogStart + minSpan, fogEnd));
 	}
 
 	@SubscribeEvent(priority = EventPriority.LOWEST)
@@ -768,6 +1076,45 @@ public final class EuropaClientHandler {
 			event.red   = event.red   + (targetR - event.red)   * blend;
 			event.green = event.green + (targetG - event.green) * blend;
 			event.blue  = event.blue  + (targetB - event.blue)  * blend;
+
+			// 室内有毒/腐蚀/放射性/烟雾气体雾色混合：按流体真实颜色并结合室内局部光照自然着色
+			if(smoothedGasFog > 0.008F && smoothedHaze < 0.65F) {
+				float localBright = 0.74F;
+				int bx = MathHelper.floor_double(event.entity.posX);
+				int by = MathHelper.floor_double(event.entity.posY + event.entity.getEyeHeight());
+				int bz = MathHelper.floor_double(event.entity.posZ);
+				if(by >= 0 && by <= 255 && event.entity.worldObj.blockExists(bx, by, bz)) {
+					float light = event.entity.worldObj.getLightBrightness(bx, by, bz);
+					localBright = 0.44F + light * 0.50F;
+				}
+				float gasR = MathHelper.clamp_float(smoothedGasR * localBright, 0.06F, 0.96F);
+				float gasG = MathHelper.clamp_float(smoothedGasG * localBright, 0.06F, 0.96F);
+				float gasB = MathHelper.clamp_float(smoothedGasB * localBright, 0.06F, 0.96F);
+				float indoorFactor = 1.0F - MathHelper.clamp_float(smoothedHaze / 0.65F, 0.0F, 1.0F);
+				float ramp = Math.min(1.0F, smoothedGasFog * 5.0F);
+				float gasBlend = MathHelper.clamp_float(ramp * (0.55F + smoothedGasFog * 0.40F) * indoorFactor, 0.0F, 0.94F);
+				event.red   = event.red   + (gasR - event.red)   * gasBlend;
+				event.green = event.green + (gasG - event.green) * gasBlend;
+				event.blue  = event.blue  + (gasB - event.blue)  * gasBlend;
+			}
+		} else if(event.entity.worldObj != null && smoothedGasFog > 0.008F) {
+			// 非欧罗巴星球已激活多组分气密室内的彩色气体雾色混合（室外不干扰原版/航天版天空与雾色）
+			float localBright = 0.74F;
+			int bx = MathHelper.floor_double(event.entity.posX);
+			int by = MathHelper.floor_double(event.entity.posY + event.entity.getEyeHeight());
+			int bz = MathHelper.floor_double(event.entity.posZ);
+			if(by >= 0 && by <= 255 && event.entity.worldObj.blockExists(bx, by, bz)) {
+				float light = event.entity.worldObj.getLightBrightness(bx, by, bz);
+				localBright = 0.44F + light * 0.50F;
+			}
+			float gasR = MathHelper.clamp_float(smoothedGasR * localBright, 0.06F, 0.96F);
+			float gasG = MathHelper.clamp_float(smoothedGasG * localBright, 0.06F, 0.96F);
+			float gasB = MathHelper.clamp_float(smoothedGasB * localBright, 0.06F, 0.96F);
+			float ramp = Math.min(1.0F, smoothedGasFog * 5.0F);
+			float gasBlend = MathHelper.clamp_float(ramp * (0.55F + smoothedGasFog * 0.40F), 0.0F, 0.94F);
+			event.red   = event.red   + (gasR - event.red)   * gasBlend;
+			event.green = event.green + (gasG - event.green) * gasBlend;
+			event.blue  = event.blue  + (gasB - event.blue)  * gasBlend;
 		}
 	}
 
@@ -777,7 +1124,13 @@ public final class EuropaClientHandler {
 		Minecraft mc = Minecraft.getMinecraft();
 		if(mc == null || mc.theWorld == null || mc.renderViewEntity == null) return;
 		ScrubberRangeRenderer.render(event.partialTicks);
-		if(!EuropaLostMode.isEuropaWorld(mc.theWorld)) return;
+		if(!EuropaLostMode.isEuropaWorld(mc.theWorld)) {
+			if(smoothedGasFog > 0.005F) {
+				GL11.glDisable(GL11.GL_FOG);
+				GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+			}
+			return;
+		}
 		EuropaAcidRainRenderer.INSTANCE.render(event.partialTicks, mc.theWorld, mc);
 		GL11.glDisable(GL11.GL_FOG);
 		GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
@@ -788,7 +1141,8 @@ public final class EuropaClientHandler {
 	public void onOverlaySanitizeGlState(RenderGameOverlayEvent.Pre event) {
 		if(event.type != RenderGameOverlayEvent.ElementType.ALL) return;
 		Minecraft mc = Minecraft.getMinecraft();
-		if(mc == null || mc.theWorld == null || !EuropaLostMode.isEuropaWorld(mc.theWorld)) return;
+		if(mc == null || mc.theWorld == null) return;
+		if(!EuropaLostMode.isEuropaWorld(mc.theWorld) && smoothedGasFog <= 0.005F) return;
 		GL11.glDisable(GL11.GL_FOG);
 		GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 	}
@@ -797,7 +1151,8 @@ public final class EuropaClientHandler {
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public void onGuiScreenSanitizeGlState(GuiScreenEvent.DrawScreenEvent.Pre event) {
 		Minecraft mc = Minecraft.getMinecraft();
-		if(mc == null || mc.theWorld == null || !EuropaLostMode.isEuropaWorld(mc.theWorld)) return;
+		if(mc == null || mc.theWorld == null) return;
+		if(!EuropaLostMode.isEuropaWorld(mc.theWorld) && smoothedGasFog <= 0.005F) return;
 		GL11.glDisable(GL11.GL_FOG);
 		GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 	}
@@ -829,17 +1184,82 @@ public final class EuropaClientHandler {
 			// 极淡的同色半透明水下轻纱（14% 不透明度，穿防化/夜视降至 8%），绝不遮挡视线
 			int alpha = hasEnhancedUnderseaVision(mc.thePlayer) ? 0x16 : 0x24;
 			color = (alpha << 24) | 0x6F843C;
-		} else {
-			// 空气中改由真实 3D OpenGL 线性大气雾呈现雾霾，不再叠放会糊平全屏 3D 光影/火焰/酸雨的 2D 绿膜
+			int w = event.resolution.getScaledWidth();
+			int h = event.resolution.getScaledHeight();
+			GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT);
+			GL11.glDisable(GL11.GL_DEPTH_TEST);
+			GL11.glEnable(GL11.GL_BLEND);
+			Gui.drawRect(0, 0, w, h, color);
+			GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+			GL11.glPopAttrib();
 			return;
 		}
 
-		int w = event.resolution.getScaledWidth();
-		int h = event.resolution.getScaledHeight();
-		GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT);
+		// 室内毒气/腐蚀/糜烂生理冲击：屏幕四周脉动式渐变晕影（全星球气密室通用；佩戴有效防护时服务端归零）
+		if(smoothedGasVignette > 0.01F && (!EuropaLostMode.isEuropaWorld(mc.theWorld) || smoothedHaze < 0.55F)) {
+			renderIndoorGasVignette(event.resolution.getScaledWidth(), event.resolution.getScaledHeight(), event.partialTicks);
+		}
+	}
+
+	/** 绘制四边无缝梯形渐变生理晕影（严守 OpenGL 状态保存与恢复，不干扰任何 HUD / GUI 渲染）。 */
+	private static void renderIndoorGasVignette(int w, int h, float partialTicks) {
+		double phase = (clientTickCounter + partialTicks) * (0.14D + smoothedGasVignette * 0.10D);
+		float pulse = 0.82F + 0.18F * (float) Math.sin(phase);
+		float edgeAlpha = MathHelper.clamp_float(smoothedGasVignette * 0.46F * pulse, 0.0F, 0.52F);
+		if(edgeAlpha <= 0.005F) return;
+
+		float vr = (((serverGasVignetteColor >> 16) & 0xFF) / 255.0F) * 0.86F;
+		float vg = (((serverGasVignetteColor >> 8) & 0xFF) / 255.0F) * 0.86F;
+		float vb = ((serverGasVignetteColor & 0xFF) / 255.0F) * 0.86F;
+
+		double bx = w * (0.12D + smoothedGasVignette * 0.10D);
+		double by = h * (0.14D + smoothedGasVignette * 0.11D);
+
+		GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_LIGHTING_BIT | GL11.GL_CURRENT_BIT);
+		GL11.glDisable(GL11.GL_TEXTURE_2D);
 		GL11.glDisable(GL11.GL_DEPTH_TEST);
+		GL11.glDisable(GL11.GL_ALPHA_TEST);
+		GL11.glDisable(GL11.GL_CULL_FACE);
 		GL11.glEnable(GL11.GL_BLEND);
-		Gui.drawRect(0, 0, w, h, color);
+		GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+		GL11.glShadeModel(GL11.GL_SMOOTH);
+
+		Tessellator tess = Tessellator.instance;
+		tess.startDrawingQuads();
+		// 顶边梯形
+		tess.setColorRGBA_F(vr, vg, vb, edgeAlpha);
+		tess.addVertex(0.0D, 0.0D, 0.0D);
+		tess.setColorRGBA_F(vr, vg, vb, 0.0F);
+		tess.addVertex(bx, by, 0.0D);
+		tess.addVertex(w - bx, by, 0.0D);
+		tess.setColorRGBA_F(vr, vg, vb, edgeAlpha);
+		tess.addVertex(w, 0.0D, 0.0D);
+		// 底边梯形
+		tess.setColorRGBA_F(vr, vg, vb, 0.0F);
+		tess.addVertex(bx, h - by, 0.0D);
+		tess.setColorRGBA_F(vr, vg, vb, edgeAlpha);
+		tess.addVertex(0.0D, h, 0.0D);
+		tess.addVertex(w, h, 0.0D);
+		tess.setColorRGBA_F(vr, vg, vb, 0.0F);
+		tess.addVertex(w - bx, h - by, 0.0D);
+		// 左边梯形
+		tess.setColorRGBA_F(vr, vg, vb, edgeAlpha);
+		tess.addVertex(0.0D, 0.0D, 0.0D);
+		tess.addVertex(0.0D, h, 0.0D);
+		tess.setColorRGBA_F(vr, vg, vb, 0.0F);
+		tess.addVertex(bx, h - by, 0.0D);
+		tess.addVertex(bx, by, 0.0D);
+		// 右边梯形
+		tess.setColorRGBA_F(vr, vg, vb, 0.0F);
+		tess.addVertex(w - bx, by, 0.0D);
+		tess.addVertex(w - bx, h - by, 0.0D);
+		tess.setColorRGBA_F(vr, vg, vb, edgeAlpha);
+		tess.addVertex(w, h, 0.0D);
+		tess.addVertex(w, 0.0D, 0.0D);
+		tess.draw();
+
+		GL11.glShadeModel(GL11.GL_FLAT);
+		GL11.glEnable(GL11.GL_TEXTURE_2D);
 		GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 		GL11.glPopAttrib();
 	}
@@ -933,7 +1353,53 @@ public final class EuropaClientHandler {
 				inEuropa, clientRoomStatus);
 	}
 
-	private static String resolveRoomWarningLine() {
+	private static void appendDetectorExtraGasLines(java.util.ArrayList<String> lines,
+			java.util.ArrayList<Integer> colors, float totalKpa) {
+		if(clientRoomRaw >= 0.001F) {
+			lines.add(String.format(java.util.Locale.US, "%s: %.1f%% (%.1f kPa)",
+					I18n.format("mnga.europa.fluid.eeloo_raw"),
+					Float.valueOf(clientRoomRaw * 100.0F), Float.valueOf(totalKpa * clientRoomRaw)));
+			colors.add(Integer.valueOf(0xAADD44));
+		}
+		if(clientRoomSteam >= 0.001F) {
+			lines.add(String.format(java.util.Locale.US, "%s: %.1f%% (%.1f kPa)",
+					com.hbm.inventory.fluid.Fluids.STEAM.getLocalizedName(),
+					Float.valueOf(clientRoomSteam * 100.0F), Float.valueOf(totalKpa * clientRoomSteam)));
+			colors.add(Integer.valueOf(0xFFFFFF));
+		}
+		if(clientRoomSmoke >= 0.001F) {
+			lines.add(String.format(java.util.Locale.US, "%s: %.1f%% (%.1f kPa)",
+					com.hbm.inventory.fluid.Fluids.SMOKE.getLocalizedName(),
+					Float.valueOf(clientRoomSmoke * 100.0F), Float.valueOf(totalKpa * clientRoomSmoke)));
+			colors.add(Integer.valueOf(0xAAAAAA));
+		}
+
+		String[] names = clientOtherGasNames;
+		float[] ratios = clientOtherGasRatios;
+		byte[] flags = clientOtherGasFlags;
+		int shown = Math.min(names.length, ratios.length);
+		for(int i = 0; i < shown; i++) {
+			float gasKpa = totalKpa * ratios[i];
+			if(ratios[i] < 0.0005F && gasKpa < 0.02F) continue;
+			com.hbm.inventory.fluid.FluidType ft = com.hbm.inventory.fluid.Fluids.fromName(names[i]);
+			String disp = (ft != null && ft != com.hbm.inventory.fluid.Fluids.NONE) ? ft.getLocalizedName() : names[i];
+			byte f = (i < flags.length) ? flags[i] : 0;
+			int gc = ((f & 1) != 0) ? 0xFF55FF : (((f & 2) != 0) ? 0xAAFF44
+					: (ft != null && EuropaRoomAtmosphere.isRadioactiveGas(ft) ? 0xFFFF55
+					: (ft != null && EuropaRoomAtmosphere.isBreathableAirMixFluid(ft) ? 0x55FFFF : 0xFFAA00)));
+			String fmt = (gasKpa > 0.0F && gasKpa < 1.0F) ? "%s: %.2f%% (%.2f kPa)" : "%s: %.1f%% (%.1f kPa)";
+			lines.add(String.format(java.util.Locale.US, fmt,
+					disp, Float.valueOf(ratios[i] * 100.0F), Float.valueOf(gasKpa)));
+			colors.add(Integer.valueOf(gc));
+		}
+		if(clientOtherGasTotalTypes > shown) {
+			lines.add(I18n.format("item.atmosphere_detector.hud.more_gases",
+					Integer.valueOf(clientOtherGasTotalTypes - shown)));
+			colors.add(Integer.valueOf(0x999999));
+		}
+	}
+
+	private static String resolveRoomWarningLine(float o2Kpa, float co2Kpa) {
 		if((clientRoomHazard & 1) != 0 && (clientRoomHazard & 2) != 0) {
 			return I18n.format("mnga.europa.hud.warn_toxic_corrosive");
 		}
@@ -943,24 +1409,41 @@ public final class EuropaClientHandler {
 		if((clientRoomHazard & 2) != 0) {
 			return I18n.format("mnga.europa.hud.warn_corrosive");
 		}
-		if(clientRoomO2 < 0.05F) {
+		if(o2Kpa < EuropaRoomAtmosphere.O2_SUFFOCATE_KPA) {
 			return I18n.format("mnga.europa.hud.warn_suffocation");
 		}
-		if(clientRoomO2 < 0.10F) {
+		if(co2Kpa >= EuropaRoomAtmosphere.CO2_SEVERE_KPA) {
+			return I18n.format("mnga.europa.hud.warn_co2_severe");
+		}
+		if(o2Kpa > EuropaRoomAtmosphere.O2_HYPEROXIA_SEVERE_KPA) {
+			return I18n.format("mnga.europa.hud.warn_hyperoxia_severe");
+		}
+		if(o2Kpa < EuropaRoomAtmosphere.O2_SEVERE_LOW_KPA) {
 			return I18n.format("mnga.europa.hud.warn_hypoxia");
 		}
-		if(clientRoomO2 < 0.15F) {
+		if(co2Kpa >= EuropaRoomAtmosphere.CO2_MODERATE_KPA) {
+			return I18n.format("mnga.europa.hud.warn_co2_moderate");
+		}
+		if(o2Kpa > EuropaRoomAtmosphere.O2_HYPEROXIA_MILD_KPA) {
+			return I18n.format("mnga.europa.hud.warn_hyperoxia");
+		}
+		if(co2Kpa >= EuropaRoomAtmosphere.CO2_MILD_KPA) {
+			return I18n.format("mnga.europa.hud.warn_co2_mild");
+		}
+		if(o2Kpa < EuropaRoomAtmosphere.O2_MILD_LOW_KPA) {
 			return I18n.format("mnga.europa.hud.warn_low_o2");
 		}
 		return null;
 	}
 
-	private static int resolveRoomWarningColor() {
+	private static int resolveRoomWarningColor(float o2Kpa, float co2Kpa) {
 		if((clientRoomHazard & 1) != 0 && (clientRoomHazard & 2) != 0) return 0xFF55FF;
 		if((clientRoomHazard & 1) != 0) return 0xDD66FF;
 		if((clientRoomHazard & 2) != 0) return 0xBBFF44;
-		if(clientRoomO2 < 0.05F) return 0xFF3333;
-		if(clientRoomO2 < 0.10F) return 0xFF8844;
+		if(o2Kpa < EuropaRoomAtmosphere.O2_SUFFOCATE_KPA || co2Kpa >= EuropaRoomAtmosphere.CO2_SEVERE_KPA) return 0xFF3333;
+		if(o2Kpa > EuropaRoomAtmosphere.O2_HYPEROXIA_SEVERE_KPA || o2Kpa < EuropaRoomAtmosphere.O2_SEVERE_LOW_KPA
+				|| co2Kpa >= EuropaRoomAtmosphere.CO2_MODERATE_KPA) return 0xFF6644;
+		if(o2Kpa > EuropaRoomAtmosphere.O2_HYPEROXIA_MILD_KPA) return 0xFFAA00;
 		return 0xFFDD55;
 	}
 
@@ -969,77 +1452,143 @@ public final class EuropaClientHandler {
 		java.util.ArrayList<Integer> colors = new java.util.ArrayList<Integer>(10);
 
 		if(!inEuropa) {
-			lines.add("101.3 kPa (1.00 atm)");
-			colors.add(Integer.valueOf(0x55FFFF));
-			lines.add(I18n.format("item.atmosphere_detector.hud.overworld_air"));
-			colors.add(Integer.valueOf(0xCCCCCC));
+			int curDim = (mc.theWorld != null && mc.theWorld.provider != null)
+					? mc.theWorld.provider.dimensionId : Integer.MIN_VALUE;
+			if(EuropaSpaceCompat.isSpaceModLoaded() && clientSpaceDetailDim == curDim) {
+				boolean inManagedRoom = (st == EuropaRoomAtmosphere.STATUS_SEALED || st == EuropaRoomAtmosphere.STATUS_DEPRESSURIZING);
+				float kpa = Math.max(0.0F, clientPressureKpa);
+				String kpaStr = String.format(java.util.Locale.US, "%.1f", Float.valueOf(kpa));
+				String atmStr = String.format(java.util.Locale.US, "%.2f", Float.valueOf(kpa / 101.325F));
+				String tag = (st == EuropaRoomAtmosphere.STATUS_DEPRESSURIZING)
+						? " [" + I18n.format("item.atmosphere_detector.hud.tag_dep") + "]" : "";
+				int pCol = (kpa > 125.0F) ? 0xFFAA00 : (kpa < 15.0F ? 0xFF5555 : (kpa < 95.0F ? 0xFFFF55 : 0x55FFFF));
+				lines.add(kpaStr + " kPa (" + atmStr + " atm)" + tag);
+				colors.add(Integer.valueOf(pCol));
+
+				if(!inManagedRoom && kpa < 0.05F) {
+					lines.add(I18n.format("item.atmosphere_detector.hud.vacuum"));
+					colors.add(Integer.valueOf(0xFF5555));
+				} else if(inManagedRoom) {
+					float o2Kpa = kpa * clientRoomO2;
+					float co2Kpa = kpa * clientRoomCO2;
+					int o2Col = (o2Kpa < EuropaRoomAtmosphere.O2_SUFFOCATE_KPA) ? 0xFF3333
+							: (o2Kpa < EuropaRoomAtmosphere.O2_SEVERE_LOW_KPA ? 0xFF6644
+							: (o2Kpa < EuropaRoomAtmosphere.O2_MILD_LOW_KPA ? 0xFFFF55
+							: (o2Kpa > EuropaRoomAtmosphere.O2_HYPEROXIA_SEVERE_KPA ? 0xFF3333
+							: (o2Kpa > EuropaRoomAtmosphere.O2_HYPEROXIA_MILD_KPA ? 0xFFAA00 : 0x55FFFF))));
+					int co2Col = (co2Kpa >= EuropaRoomAtmosphere.CO2_SEVERE_KPA) ? 0xFF3333
+							: (co2Kpa >= EuropaRoomAtmosphere.CO2_MODERATE_KPA ? 0xFF6644
+							: (co2Kpa >= EuropaRoomAtmosphere.CO2_MILD_KPA ? 0xFFFF55 : 0xCCCCCC));
+					lines.add(String.format(java.util.Locale.US, "%s: %.1f%% (%.1f kPa)",
+							I18n.format("mnga.europa.fluid.oxygen"),
+							Float.valueOf(clientRoomO2 * 100.0F), Float.valueOf(o2Kpa)));
+					colors.add(Integer.valueOf(o2Col));
+					lines.add(String.format(java.util.Locale.US, "%s: %.1f%% (%.1f kPa)",
+							com.hbm.inventory.fluid.Fluids.CARBONDIOXIDE.getLocalizedName(),
+							Float.valueOf(clientRoomCO2 * 100.0F), Float.valueOf(co2Kpa)));
+					colors.add(Integer.valueOf(co2Col));
+					appendDetectorExtraGasLines(lines, colors, kpa);
+
+					if(clientRoomVolume > 0) {
+						String warn = resolveRoomWarningLine(o2Kpa, co2Kpa);
+						if(warn != null) {
+							lines.add(warn);
+							colors.add(Integer.valueOf(resolveRoomWarningColor(o2Kpa, co2Kpa)));
+						}
+						if((clientRoomHazard & 4) != 0) {
+							lines.add(I18n.format("mnga.europa.hud.warn_rad"));
+							colors.add(Integer.valueOf(0xFFFF55));
+						}
+						if((clientRoomHazard & 8) != 0) {
+							lines.add(I18n.format("mnga.europa.hud.warn_flammable"));
+							colors.add(Integer.valueOf(0xFFAA00));
+						}
+					}
+				} else {
+					if(clientRoomO2 >= 0.001F) {
+						lines.add(String.format(java.util.Locale.US, "%s: %.1f%% (%.1f kPa)",
+								I18n.format("mnga.europa.fluid.oxygen"),
+								Float.valueOf(clientRoomO2 * 100.0F), Float.valueOf(kpa * clientRoomO2)));
+						colors.add(Integer.valueOf(0x55FFFF));
+					}
+					if(clientRoomCO2 >= 0.001F) {
+						lines.add(String.format(java.util.Locale.US, "%s: %.1f%% (%.1f kPa)",
+								com.hbm.inventory.fluid.Fluids.CARBONDIOXIDE.getLocalizedName(),
+								Float.valueOf(clientRoomCO2 * 100.0F), Float.valueOf(kpa * clientRoomCO2)));
+						colors.add(Integer.valueOf(0xCCCCCC));
+					}
+					appendDetectorExtraGasLines(lines, colors, kpa);
+				}
+			} else {
+				lines.add("101.3 kPa (1.00 atm)");
+				colors.add(Integer.valueOf(0x55FFFF));
+				lines.add(I18n.format("item.atmosphere_detector.hud.overworld_air"));
+				colors.add(Integer.valueOf(0xCCCCCC));
+			}
 		} else {
 			boolean inRoom = (st == EuropaRoomAtmosphere.STATUS_SEALED || st == EuropaRoomAtmosphere.STATUS_DEPRESSURIZING);
-			float kpa = inRoom ? clientPressureKpa : (clientPressureKpa > 1.0F ? clientPressureKpa : stormPressureKpa);
+			float kpa = inRoom ? clientPressureKpa : stormPressureKpa;
+			// 仅室外大气叠加 ±0.25 kPa 气象微波动；密闭舱室保持与服务端分析报告一致的真实稳态气压与分压
+			if(!inRoom && kpa > 1.0F && mc.theWorld != null) {
+				kpa = Math.max(0.0F, kpa + EuropaStormManager.computePressureRipple(mc.theWorld.getTotalWorldTime()));
+			}
 			String kpaStr = String.format(java.util.Locale.US, "%.1f", Float.valueOf(kpa));
 			String atmStr = String.format(java.util.Locale.US, "%.2f", Float.valueOf(kpa / 101.325F));
 
 			String tag = (st == EuropaRoomAtmosphere.STATUS_DEPRESSURIZING)
 					? " [" + I18n.format("item.atmosphere_detector.hud.tag_dep") + "]"
 					: (!inRoom ? " [" + I18n.format("item.atmosphere_detector.hud.tag_out") + "]" : "");
-			int pCol = (kpa > 125.0F) ? 0xFFAA00 : (kpa < 80.0F ? 0xFF5555 : (kpa < 98.0F ? 0xFFFF55 : 0x55FFFF));
+			int pCol = (kpa > 125.0F) ? 0xFFAA00 : (kpa < 15.0F ? 0xFF5555 : (kpa < 95.0F ? 0xFFFF55 : 0x55FFFF));
 			lines.add(kpaStr + " kPa (" + atmStr + " atm)" + tag);
 			colors.add(Integer.valueOf(pCol));
 
 			if(!inRoom) {
-				lines.add(I18n.format("mnga.europa.fluid.eeloo_raw") + ": 100.0%");
+				lines.add(String.format(java.util.Locale.US, "%s: 100.0%% (%.1f kPa)",
+						I18n.format("mnga.europa.fluid.eeloo_raw"), Float.valueOf(kpa)));
 				colors.add(Integer.valueOf(0xAADD44));
 			} else {
+				boolean ownCleanRoom = (clientRoomVolume > 0);
 				String o2Name = I18n.format("mnga.europa.fluid.oxygen");
 				String co2Name = com.hbm.inventory.fluid.Fluids.CARBONDIOXIDE.getLocalizedName();
-				int o2Col = (clientRoomO2 < 0.05F) ? 0xFF3333
-						: (clientRoomO2 < 0.10F ? 0xFF6644
-						: (clientRoomO2 < 0.15F ? 0xFFFF55 : 0x55FFFF));
-				lines.add(String.format(java.util.Locale.US, "%s: %.1f%%", o2Name, Float.valueOf(clientRoomO2 * 100.0F)));
-				colors.add(Integer.valueOf(o2Col));
-
-				lines.add(String.format(java.util.Locale.US, "%s: %.1f%%", co2Name, Float.valueOf(clientRoomCO2 * 100.0F)));
-				colors.add(Integer.valueOf(0xCCCCCC));
-
-				if(clientRoomRaw >= 0.001F) {
-					lines.add(String.format(java.util.Locale.US, "%s: %.1f%%",
-							I18n.format("mnga.europa.fluid.eeloo_raw"), Float.valueOf(clientRoomRaw * 100.0F)));
-					colors.add(Integer.valueOf(0xAADD44));
+				float o2Kpa = kpa * clientRoomO2;
+				float co2Kpa = kpa * clientRoomCO2;
+				if(ownCleanRoom || clientRoomO2 >= 0.001F) {
+					int o2Col = !ownCleanRoom ? 0x55FFFF
+							: ((o2Kpa < EuropaRoomAtmosphere.O2_SUFFOCATE_KPA) ? 0xFF3333
+							: (o2Kpa < EuropaRoomAtmosphere.O2_SEVERE_LOW_KPA ? 0xFF6644
+							: (o2Kpa < EuropaRoomAtmosphere.O2_MILD_LOW_KPA ? 0xFFFF55
+							: (o2Kpa > EuropaRoomAtmosphere.O2_HYPEROXIA_SEVERE_KPA ? 0xFF3333
+							: (o2Kpa > EuropaRoomAtmosphere.O2_HYPEROXIA_MILD_KPA ? 0xFFAA00 : 0x55FFFF)))));
+					lines.add(String.format(java.util.Locale.US, "%s: %.1f%% (%.1f kPa)",
+							o2Name, Float.valueOf(clientRoomO2 * 100.0F), Float.valueOf(o2Kpa)));
+					colors.add(Integer.valueOf(o2Col));
 				}
-				if(clientRoomSteam >= 0.001F) {
-					lines.add(String.format(java.util.Locale.US, "%s: %.1f%%",
-							com.hbm.inventory.fluid.Fluids.STEAM.getLocalizedName(), Float.valueOf(clientRoomSteam * 100.0F)));
-					colors.add(Integer.valueOf(0xFFFFFF));
-				}
-				if(clientRoomSmoke >= 0.001F) {
-					lines.add(String.format(java.util.Locale.US, "%s: %.1f%%",
-							com.hbm.inventory.fluid.Fluids.SMOKE.getLocalizedName(), Float.valueOf(clientRoomSmoke * 100.0F)));
-					colors.add(Integer.valueOf(0xAAAAAA));
+				if(ownCleanRoom || clientRoomCO2 >= 0.001F) {
+					int co2Col = !ownCleanRoom ? 0xCCCCCC
+							: ((co2Kpa >= EuropaRoomAtmosphere.CO2_SEVERE_KPA) ? 0xFF3333
+							: (co2Kpa >= EuropaRoomAtmosphere.CO2_MODERATE_KPA ? 0xFF6644
+							: (co2Kpa >= EuropaRoomAtmosphere.CO2_MILD_KPA ? 0xFFFF55 : 0xCCCCCC)));
+					lines.add(String.format(java.util.Locale.US, "%s: %.1f%% (%.1f kPa)",
+							co2Name, Float.valueOf(clientRoomCO2 * 100.0F), Float.valueOf(co2Kpa)));
+					colors.add(Integer.valueOf(co2Col));
 				}
 
-				String[] names = clientOtherGasNames;
-				float[] ratios = clientOtherGasRatios;
-				byte[] flags = clientOtherGasFlags;
-				int shown = Math.min(names.length, ratios.length);
-				for(int i = 0; i < shown; i++) {
-					if(ratios[i] < 0.0005F) continue;
-					com.hbm.inventory.fluid.FluidType ft = com.hbm.inventory.fluid.Fluids.fromName(names[i]);
-					String disp = (ft != null && ft != com.hbm.inventory.fluid.Fluids.NONE) ? ft.getLocalizedName() : names[i];
-					byte f = (i < flags.length) ? flags[i] : 0;
-					int gc = ((f & 1) != 0) ? 0xFF55FF : (((f & 2) != 0) ? 0xAAFF44 : 0xFFAA00);
-					lines.add(String.format(java.util.Locale.US, "%s: %.1f%%", disp, Float.valueOf(ratios[i] * 100.0F)));
-					colors.add(Integer.valueOf(gc));
-				}
-				if(clientOtherGasTotalTypes > shown) {
-					lines.add(I18n.format("item.atmosphere_detector.hud.more_gases",
-							Integer.valueOf(clientOtherGasTotalTypes - shown)));
-					colors.add(Integer.valueOf(0x999999));
-				}
+				appendDetectorExtraGasLines(lines, colors, kpa);
 
-				String warn = resolveRoomWarningLine();
-				if(warn != null) {
-					lines.add(warn);
-					colors.add(Integer.valueOf(resolveRoomWarningColor()));
+				if(ownCleanRoom) {
+					String warn = resolveRoomWarningLine(o2Kpa, co2Kpa);
+					if(warn != null) {
+						lines.add(warn);
+						colors.add(Integer.valueOf(resolveRoomWarningColor(o2Kpa, co2Kpa)));
+					}
+					if((clientRoomHazard & 4) != 0) {
+						lines.add(I18n.format("mnga.europa.hud.warn_rad"));
+						colors.add(Integer.valueOf(0xFFFF55));
+					}
+					if((clientRoomHazard & 8) != 0) {
+						lines.add(I18n.format("mnga.europa.hud.warn_flammable"));
+						colors.add(Integer.valueOf(0xFFAA00));
+					}
 				}
 			}
 		}

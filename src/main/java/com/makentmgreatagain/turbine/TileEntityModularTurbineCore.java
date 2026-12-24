@@ -106,11 +106,16 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 	private double flywheelEnergy = 0.0D;
 	private double flywheelMaxEnergy = 1.0e7D;
 	private double casingEffBonus = 0.0D;
+	/** 成型后是否全部机壳均为锆钛合金涡轮机壳（用于欧罗巴露天酸雨免疫判定）。 */
+	private boolean allZircaloyCasing = false;
 	/** 默认不自动成型；仅当玩家右键定子成型成功（或从已成型存档读回）后才保持成型与周期完整性校验。 */
 	private boolean assembled = false;
 	private int scanCooldown = 0;
 	private boolean needsPortRebuild = true;
 	private int lastSyncTick = 0;
+	private transient int lastSyncedGeoHash = Integer.MIN_VALUE;
+	private transient FluidTank[] cachedReceivingTanks;
+	private transient FluidTank[] cachedSendingTanks;
 	private ModularTurbineMath.TurbineMetrics metrics = new ModularTurbineMath.TurbineMetrics();
 	private ModularTurbineMath.SliceSpec[] cachedSliceSpecs = new ModularTurbineMath.SliceSpec[0];
 
@@ -226,6 +231,7 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 
 		this.assembled = false;
 		this.formed = false;
+		this.allZircaloyCasing = false;
 		this.status = STATUS_INCOMPLETE;
 		this.failKey = (reasonKey != null && !reasonKey.isEmpty()) ? reasonKey : "mnga.mturbine.err.not_assembled";
 		this.spin = 0.0D;
@@ -435,7 +441,7 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 					this.tanks[1].setFill(this.tanks[1].getFill() + this.lastExhaustOut);
 					generated = (long) Math.floor(ops * trait.heatEnergy * eff);
 					this.flywheelEnergy += generated;
-					this.markDirty();
+					this.markChanged();
 				}
 
 				long theoreticalMax = (long) Math.max(1L, Math.floor(this.metrics.maxOpsPerTick * trait.heatEnergy * eff));
@@ -887,6 +893,7 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 		this.casingEffBonus = (casingCount > 0)
 				? (0.03D * duraCount + 0.02D * zircCount) / (double) casingCount
 				: 0.0D;
+		this.allZircaloyCasing = (casingCount > 0 && zircCount == casingCount);
 		this.minX = bMinX; this.minY = bMinY; this.minZ = bMinZ;
 		this.maxX = bMaxX; this.maxY = bMaxY; this.maxZ = bMaxZ;
 		System.arraycopy(counts, 0, this.bladeCounts, 0, counts.length);
@@ -895,6 +902,11 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 		this.cachedPowerPorts.addAll(pwrPorts);
 		this.failKey = "";
 		return true;
+	}
+
+	/** 是否已成型且全部外机壳均为锆钛合金涡轮机壳（免疫欧罗巴露天酸雨腐蚀）。 */
+	public boolean isAllZircaloyCasing() {
+		return this.formed && this.allZircaloyCasing;
 	}
 
 	private static List<ForgeDirection> computeOutDirs(ForgeDirection axis, ForgeDirection perp,
@@ -1075,6 +1087,31 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 		return findClientCoreContaining(realWorld, x, y, z);
 	}
 
+	private int computeGeometrySyncHash() {
+		int h = this.formed ? 1231 : 1237;
+		h = h * 31 + this.diameter;
+		h = h * 31 + this.length;
+		h = h * 31 + this.negLen;
+		h = h * 31 + this.posLen;
+		h = h * 31 + this.stageCount;
+		h = h * 31 + this.axisDirOrd;
+		h = h * 31 + this.minX; h = h * 31 + this.minY; h = h * 31 + this.minZ;
+		h = h * 31 + this.maxX; h = h * 31 + this.maxY; h = h * 31 + this.maxZ;
+		h = h * 31 + this.endOuterR0;
+		h = h * 31 + this.endOuterR1;
+		h = h * 31 + this.profileType;
+		h = h * 31 + this.inletD;
+		h = h * 31 + this.exitD;
+		h = h * 31 + this.cavityCount;
+		h = h * 31 + this.dominantCasingMeta;
+		h = h * 31 + java.util.Arrays.hashCode(this.sliceMats);
+		h = h * 31 + java.util.Arrays.hashCode(this.sliceOuterR);
+		h = h * 31 + java.util.Arrays.hashCode(this.sliceBladeR);
+		h = h * 31 + java.util.Arrays.hashCode(this.windowCoords);
+		h = h * 31 + java.util.Arrays.hashCode(this.portCoords);
+		return h;
+	}
+
 	@Override
 	public void serialize(ByteBuf buf) {
 		super.serialize(buf);
@@ -1097,31 +1134,39 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 		buf.writeInt(this.lastSteamUsed);
 		buf.writeInt(this.lastExhaustOut);
 		buf.writeLong(this.maxOutputCap);
-		buf.writeByte(this.sliceMats != null ? this.sliceMats.length : 0);
-		if(this.sliceMats != null && this.sliceMats.length > 0) {
-			buf.writeBytes(this.sliceMats);
+		int geoHash = computeGeometrySyncHash();
+		boolean includeGeo = (geoHash != this.lastSyncedGeoHash)
+				|| (this.worldObj == null)
+				|| ((this.worldObj.getTotalWorldTime() % 40L) == 0L);
+		buf.writeBoolean(includeGeo);
+		if(includeGeo) {
+			this.lastSyncedGeoHash = geoHash;
+			buf.writeByte(this.sliceMats != null ? this.sliceMats.length : 0);
+			if(this.sliceMats != null && this.sliceMats.length > 0) {
+				buf.writeBytes(this.sliceMats);
+			}
+			buf.writeByte(this.sliceOuterR != null ? this.sliceOuterR.length : 0);
+			if(this.sliceOuterR != null && this.sliceOuterR.length > 0) {
+				buf.writeBytes(this.sliceOuterR);
+			}
+			buf.writeByte(this.sliceBladeR != null ? this.sliceBladeR.length : 0);
+			if(this.sliceBladeR != null && this.sliceBladeR.length > 0) {
+				buf.writeBytes(this.sliceBladeR);
+			}
+			buf.writeByte(this.endOuterR0);
+			buf.writeByte(this.endOuterR1);
+			buf.writeByte(this.profileType);
+			buf.writeByte(this.inletD);
+			buf.writeByte(this.exitD);
+			buf.writeByte(this.cavityCount);
+			buf.writeByte(this.dominantCasingMeta);
+			int winLen = this.windowCoords != null ? Math.min(this.windowCoords.length, 768) : 0;
+			buf.writeShort(winLen);
+			if(winLen > 0) buf.writeBytes(this.windowCoords, 0, winLen);
+			int portLen = this.portCoords != null ? Math.min(this.portCoords.length, 512) : 0;
+			buf.writeShort(portLen);
+			if(portLen > 0) buf.writeBytes(this.portCoords, 0, portLen);
 		}
-		buf.writeByte(this.sliceOuterR != null ? this.sliceOuterR.length : 0);
-		if(this.sliceOuterR != null && this.sliceOuterR.length > 0) {
-			buf.writeBytes(this.sliceOuterR);
-		}
-		buf.writeByte(this.sliceBladeR != null ? this.sliceBladeR.length : 0);
-		if(this.sliceBladeR != null && this.sliceBladeR.length > 0) {
-			buf.writeBytes(this.sliceBladeR);
-		}
-		buf.writeByte(this.endOuterR0);
-		buf.writeByte(this.endOuterR1);
-		buf.writeByte(this.profileType);
-		buf.writeByte(this.inletD);
-		buf.writeByte(this.exitD);
-		buf.writeByte(this.cavityCount);
-		buf.writeByte(this.dominantCasingMeta);
-		int winLen = this.windowCoords != null ? Math.min(this.windowCoords.length, 768) : 0;
-		buf.writeShort(winLen);
-		if(winLen > 0) buf.writeBytes(this.windowCoords, 0, winLen);
-		int portLen = this.portCoords != null ? Math.min(this.portCoords.length, 512) : 0;
-		buf.writeShort(portLen);
-		if(portLen > 0) buf.writeBytes(this.portCoords, 0, portLen);
 		byte[] failBytes = (this.failKey != null ? this.failKey : "").getBytes(java.nio.charset.Charset.forName("UTF-8"));
 		buf.writeShort(failBytes.length);
 		buf.writeBytes(failBytes);
@@ -1155,61 +1200,66 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 		this.lastSteamUsed = buf.readInt();
 		this.lastExhaustOut = buf.readInt();
 		this.maxOutputCap = buf.readLong();
-		int sliceCountLen = buf.readUnsignedByte();
-		if(sliceCountLen > 0 && buf.readableBytes() >= sliceCountLen) {
-			this.sliceMats = new byte[sliceCountLen];
-			buf.readBytes(this.sliceMats);
-		} else {
-			this.sliceMats = new byte[0];
-		}
-		int prevOuterHash = java.util.Arrays.hashCode(this.sliceOuterR);
-		int prevBladeRHash = java.util.Arrays.hashCode(this.sliceBladeR);
-		int outerRLen = buf.readableBytes() >= 1 ? buf.readUnsignedByte() : 0;
-		if(outerRLen > 0 && buf.readableBytes() >= outerRLen) {
-			this.sliceOuterR = new byte[outerRLen];
-			buf.readBytes(this.sliceOuterR);
-		} else {
-			this.sliceOuterR = new byte[0];
-		}
-		int bladeRLen = buf.readableBytes() >= 1 ? buf.readUnsignedByte() : 0;
-		if(bladeRLen > 0 && buf.readableBytes() >= bladeRLen) {
-			this.sliceBladeR = new byte[bladeRLen];
-			buf.readBytes(this.sliceBladeR);
-		} else {
-			this.sliceBladeR = new byte[0];
-		}
-		this.endOuterR0 = buf.readableBytes() >= 1 ? buf.readByte() : 1;
-		this.endOuterR1 = buf.readableBytes() >= 1 ? buf.readByte() : 1;
-		this.profileType = buf.readableBytes() >= 1 ? buf.readByte() : 0;
-		this.inletD = buf.readableBytes() >= 1 ? buf.readByte() : 3;
-		this.exitD = buf.readableBytes() >= 1 ? buf.readByte() : 3;
-		this.cavityCount = buf.readableBytes() >= 1 ? buf.readByte() : 0;
-		byte prevCas = this.dominantCasingMeta;
-		int prevWinHash = java.util.Arrays.hashCode(this.windowCoords);
-		int prevPortHash = java.util.Arrays.hashCode(this.portCoords);
-		this.dominantCasingMeta = buf.readableBytes() >= 1 ? buf.readByte() : 0;
-		int winLen = buf.readableBytes() >= 2 ? buf.readUnsignedShort() : 0;
-		if(winLen > 0 && buf.readableBytes() >= winLen) {
-			this.windowCoords = new byte[winLen];
-			buf.readBytes(this.windowCoords);
-		} else {
-			this.windowCoords = new byte[0];
-		}
-		int portLen = buf.readableBytes() >= 2 ? buf.readUnsignedShort() : 0;
-		if(portLen > 0 && buf.readableBytes() >= portLen) {
-			this.portCoords = new byte[portLen];
-			buf.readBytes(this.portCoords);
-		} else {
-			this.portCoords = new byte[0];
+		boolean hasGeo = buf.readableBytes() >= 1 && buf.readBoolean();
+		boolean geoChanged = false;
+		if(hasGeo) {
+			int sliceCountLen = buf.readUnsignedByte();
+			if(sliceCountLen > 0 && buf.readableBytes() >= sliceCountLen) {
+				this.sliceMats = new byte[sliceCountLen];
+				buf.readBytes(this.sliceMats);
+			} else {
+				this.sliceMats = new byte[0];
+			}
+			int prevOuterHash = java.util.Arrays.hashCode(this.sliceOuterR);
+			int prevBladeRHash = java.util.Arrays.hashCode(this.sliceBladeR);
+			int outerRLen = buf.readableBytes() >= 1 ? buf.readUnsignedByte() : 0;
+			if(outerRLen > 0 && buf.readableBytes() >= outerRLen) {
+				this.sliceOuterR = new byte[outerRLen];
+				buf.readBytes(this.sliceOuterR);
+			} else {
+				this.sliceOuterR = new byte[0];
+			}
+			int bladeRLen = buf.readableBytes() >= 1 ? buf.readUnsignedByte() : 0;
+			if(bladeRLen > 0 && buf.readableBytes() >= bladeRLen) {
+				this.sliceBladeR = new byte[bladeRLen];
+				buf.readBytes(this.sliceBladeR);
+			} else {
+				this.sliceBladeR = new byte[0];
+			}
+			this.endOuterR0 = buf.readableBytes() >= 1 ? buf.readByte() : 1;
+			this.endOuterR1 = buf.readableBytes() >= 1 ? buf.readByte() : 1;
+			this.profileType = buf.readableBytes() >= 1 ? buf.readByte() : 0;
+			this.inletD = buf.readableBytes() >= 1 ? buf.readByte() : 3;
+			this.exitD = buf.readableBytes() >= 1 ? buf.readByte() : 3;
+			this.cavityCount = buf.readableBytes() >= 1 ? buf.readByte() : 0;
+			byte prevCas = this.dominantCasingMeta;
+			int prevWinHash = java.util.Arrays.hashCode(this.windowCoords);
+			int prevPortHash = java.util.Arrays.hashCode(this.portCoords);
+			this.dominantCasingMeta = buf.readableBytes() >= 1 ? buf.readByte() : 0;
+			int winLen = buf.readableBytes() >= 2 ? buf.readUnsignedShort() : 0;
+			if(winLen > 0 && buf.readableBytes() >= winLen) {
+				this.windowCoords = new byte[winLen];
+				buf.readBytes(this.windowCoords);
+			} else {
+				this.windowCoords = new byte[0];
+			}
+			int portLen = buf.readableBytes() >= 2 ? buf.readUnsignedShort() : 0;
+			if(portLen > 0 && buf.readableBytes() >= portLen) {
+				this.portCoords = new byte[portLen];
+				buf.readBytes(this.portCoords);
+			} else {
+				this.portCoords = new byte[0];
+			}
+			geoChanged = (prevCas != this.dominantCasingMeta
+					|| prevOuterHash != java.util.Arrays.hashCode(this.sliceOuterR)
+					|| prevBladeRHash != java.util.Arrays.hashCode(this.sliceBladeR)
+					|| prevWinHash != java.util.Arrays.hashCode(this.windowCoords)
+					|| prevPortHash != java.util.Arrays.hashCode(this.portCoords));
 		}
 		if(worldObj != null && worldObj.isRemote && (prevFormed != this.formed || pStage != this.stageCount
 				|| pMinX != this.minX || pMaxX != this.maxX || pMinZ != this.minZ || pMaxZ != this.maxZ
 				|| prevIn != this.tanks[0].getTankType() || prevOut != this.tanks[1].getTankType()
-				|| prevCas != this.dominantCasingMeta
-				|| prevOuterHash != java.util.Arrays.hashCode(this.sliceOuterR)
-				|| prevBladeRHash != java.util.Arrays.hashCode(this.sliceBladeR)
-				|| prevWinHash != java.util.Arrays.hashCode(this.windowCoords)
-				|| prevPortHash != java.util.Arrays.hashCode(this.portCoords))) {
+				|| geoChanged)) {
 			if(prevFormed) {
 				worldObj.markBlockRangeForRenderUpdate(pMinX - 1, pMinY - 1, pMinZ - 1, pMaxX + 1, pMaxY + 1, pMaxZ + 1);
 			}
@@ -1217,7 +1267,7 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 				worldObj.markBlockRangeForRenderUpdate(this.minX - 1, this.minY - 1, this.minZ - 1, this.maxX + 1, this.maxY + 1, this.maxZ + 1);
 			}
 		}
-		int len = buf.readShort();
+		int len = buf.readableBytes() >= 2 ? buf.readShort() : 0;
 		if(len > 0 && buf.readableBytes() >= len) {
 			byte[] bytes = new byte[len];
 			buf.readBytes(bytes);
@@ -1269,8 +1319,14 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 	@Override public long getMaxPower() { return this.maxOutputCap; }
 
 	@Override public FluidTank[] getAllTanks() { return this.tanks; }
-	@Override public FluidTank[] getReceivingTanks() { return new FluidTank[] { this.tanks[0] }; }
-	@Override public FluidTank[] getSendingTanks() { return new FluidTank[] { this.tanks[1] }; }
+	@Override public FluidTank[] getReceivingTanks() {
+		if(cachedReceivingTanks == null) cachedReceivingTanks = new FluidTank[] { this.tanks[0] };
+		return cachedReceivingTanks;
+	}
+	@Override public FluidTank[] getSendingTanks() {
+		if(cachedSendingTanks == null) cachedSendingTanks = new FluidTank[] { this.tanks[1] };
+		return cachedSendingTanks;
+	}
 
 	@Override
 	@SideOnly(Side.CLIENT)

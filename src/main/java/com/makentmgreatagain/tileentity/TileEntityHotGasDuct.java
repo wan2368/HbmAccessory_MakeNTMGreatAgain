@@ -81,6 +81,20 @@ public class TileEntityHotGasDuct extends TileEntityMachineBase implements IExha
 
 	/** 供 {@link HotGasNetworkSolver} 按 worldTotalTime 去重，确保每 tick 全网只求解一次 */
 	public long lastGasSimTick = -1L;
+	private transient long lastConnMaskTick = Long.MIN_VALUE;
+	private transient long lastOpenAreaScanTick = Long.MIN_VALUE;
+	private transient int lastOpenAreaMask = -1;
+
+	/** 本刻最多重算一次连接掩码，消除 updateEntity 与 HotGasNetworkSolver 的重复探测。 */
+	public int getOrComputeConnectionMask() {
+		if(worldObj == null) return connMask;
+		long now = worldObj.getTotalWorldTime();
+		if(lastConnMaskTick != now) {
+			connMask = computeConnectionMask();
+			lastConnMaskTick = now;
+		}
+		return connMask;
+	}
 
 	public TileEntityHotGasDuct() {
 		super(0);
@@ -228,6 +242,15 @@ public class TileEntityHotGasDuct extends TileEntityMachineBase implements IExha
 			return;
 		}
 		int openMask = getEffectiveOpenMask();
+		long now = worldObj.getTotalWorldTime();
+		if(!interiorBoundaryUnknown && lastOpenAreaMask == openMask
+				&& lastOpenAreaScanTick != Long.MIN_VALUE
+				&& (now - lastOpenAreaScanTick) < 10L) {
+			return;
+		}
+		boolean firstScan = (lastOpenAreaScanTick == Long.MIN_VALUE);
+		lastOpenAreaMask = openMask;
+		lastOpenAreaScanTick = firstScan ? (now - Math.abs((xCoord * 3 + yCoord * 5 + zCoord * 7) % 10)) : now;
 		boolean checkZ = (openMask & (BIT_N | BIT_S)) != 0;
 		boolean checkX = (openMask & (BIT_E | BIT_W)) != 0;
 		boolean checkY = (openMask & (BIT_U | BIT_D)) != 0;
@@ -586,9 +609,9 @@ public class TileEntityHotGasDuct extends TileEntityMachineBase implements IExha
 			return;
 		}
 
-		int newMask = computeConnectionMask();
-		boolean maskChanged = (newMask != connMask);
-		connMask = newMask;
+		int prevMask = connMask;
+		int newMask = getOrComputeConnectionMask();
+		boolean maskChanged = (newMask != prevMask);
 		ensureHollowInterior();
 
 		HotGasNetworkSolver.stepNetworkIfNeeded(this);

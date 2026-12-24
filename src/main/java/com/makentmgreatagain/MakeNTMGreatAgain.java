@@ -77,7 +77,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 
     public static final String MODID = "makentmgreatagain";
     public static final String NAME = "Make NTM Great Again";
-    public static final String VERSION = "1.0.481_5911-5853H261";
+    public static final String VERSION = "1.0.491_5911-5911H261";
 
     /** 统一用这个 logger 打日志，输出会带上模组名，比 System.out.println 好排查。 */
     public static final Logger LOG = LogManager.getLogger(NAME);
@@ -828,6 +828,8 @@ public class MakeNTMGreatAgain implements IGuiHandler {
         com.makentmgreatagain.herosword.HeroSwordWorldEvents.clearAllServerState();
         com.makentmgreatagain.europa.EuropaSaveRecipeController.setActive(false);
         com.makentmgreatagain.europa.EuropaLostEventHandler.clearAllServerState();
+        com.makentmgreatagain.hook.PerfNetworkHook.clearAllServerState();
+        com.makentmgreatagain.hook.PerfCpuHook.clearAllServerState();
     }
 }
 

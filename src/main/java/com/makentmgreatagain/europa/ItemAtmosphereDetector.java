@@ -1,5 +1,8 @@
 package com.makentmgreatagain.europa;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -57,17 +60,44 @@ public class ItemAtmosphereDetector extends Item {
 		return false;
 	}
 
-	/** 计算某世界坐标处的室外环境基准气压（kPa）。 */
+	/** 计算某世界坐标处的室外环境基准气压（kPa，含瞬时微幅气压波动，供一次性报告读取）。 */
 	public static float getOutdoorPressureKpa(World world) {
-		if(world == null || !EuropaLostMode.isEuropaWorld(world)) return 101.3F;
-		EuropaStormManager.StormData data = EuropaStormManager.getData(world);
-		if(data == null) return 101.3F;
-		return EuropaStormManager.computePressureKpa(data, world.getTotalWorldTime());
+		if(world == null) return 101.3F;
+		if(EuropaLostMode.isEuropaWorld(world)) {
+			EuropaStormManager.StormData data = EuropaStormManager.getData(world);
+			if(data == null) return 101.3F;
+			return EuropaStormManager.computePressureKpa(data, world.getTotalWorldTime());
+		}
+		if(EuropaSpaceCompat.isSpaceModLoaded()) {
+			return PlanetAtmosphereProfile.forWorld(world).outdoorPressureKpa;
+		}
+		return 101.3F;
 	}
 
-	/** 统一计算某房间气池的当前大气压（kPa），供洗涤机与随身大气检测仪共用，保证两者读数完全一致。 */
+	/** 计算稳态室外气压基线（kPa，不含正弦微波动，供服务端周期同步避免击穿去重）。 */
+	public static float getSteadyOutdoorPressureKpa(World world) {
+		if(world == null) return 101.3F;
+		if(EuropaLostMode.isEuropaWorld(world)) {
+			EuropaStormManager.StormData data = EuropaStormManager.getData(world);
+			if(data == null) return 101.3F;
+			return EuropaStormManager.computeSteadyPressureKpa(data);
+		}
+		if(EuropaSpaceCompat.isSpaceModLoaded()) {
+			return PlanetAtmosphereProfile.forWorld(world).outdoorPressureKpa;
+		}
+		return 101.3F;
+	}
+
+	/** 统一计算某房间气池的当前大气压（kPa），供一次性详细报告使用。 */
 	public static float computeCurrentPressureKpa(World world, EuropaRoomAtmosphere room) {
 		float outdoor = getOutdoorPressureKpa(world);
+		if(room == null) return outdoor;
+		return room.computePressureKpa(outdoor);
+	}
+
+	/** 统一计算稳态房间气压（kPa，不含室外正弦微波动，供服务端网络同步去重，客户端展示层叠加同等微波动）。 */
+	public static float computeSteadyCurrentPressureKpa(World world, EuropaRoomAtmosphere room) {
+		float outdoor = getSteadyOutdoorPressureKpa(world);
 		if(room == null) return outdoor;
 		return room.computePressureKpa(outdoor);
 	}
@@ -75,7 +105,8 @@ public class ItemAtmosphereDetector extends Item {
 	@Override
 	public void onUpdate(ItemStack stack, World world, Entity entity, int slot, boolean inHand) {
 		if(world == null || world.isRemote || !(entity instanceof EntityPlayer)) return;
-		if(!EuropaLostMode.isEuropaWorld(world)) return;
+		if(!EuropaCleanRoomManager.isMultiGasSystemEnabled(world)) return;
+		if(world.provider == null || !EuropaCleanRoomManager.hasAnyRoomsInDimension(world.provider.dimensionId)) return;
 		if(world.getTotalWorldTime() % 40L != 0L) return;
 
 		EntityPlayer player = (EntityPlayer) entity;
@@ -88,14 +119,23 @@ public class ItemAtmosphereDetector extends Item {
 		EuropaRoomAtmosphere room = EuropaCleanRoomManager.getRoomAtmosphereAt(world, px, py, pz);
 		if(room == null) return;
 
-		float o2 = room.getO2Ratio();
-		float[] hz = room.computeHazardGasRatios();
-		boolean hazard = hz[0] >= 0.02F || hz[1] >= 0.02F;
+		float o2Kpa = room.getO2Kpa();
+		float co2Kpa = room.getCO2Kpa();
+		EuropaRoomAtmosphere.HazardSummary hz = room.computeHazardSummary();
+		boolean hazard = hz.hasToxicAlert() || hz.hasCorrosiveAlert() || hz.hasRadAlert();
+		boolean flammable = hz.hasFlammableAlert() && o2Kpa >= EuropaRoomAtmosphere.FLAMMABLE_MIN_O2_KPA;
 		boolean dep = room.getStatus() == EuropaRoomAtmosphere.STATUS_DEPRESSURIZING;
 
-		if(o2 < 0.05F || hazard) {
+		if(o2Kpa < EuropaRoomAtmosphere.O2_SUFFOCATE_KPA
+				|| o2Kpa > EuropaRoomAtmosphere.O2_HYPEROXIA_SEVERE_KPA
+				|| co2Kpa >= EuropaRoomAtmosphere.CO2_MODERATE_KPA
+				|| hazard) {
 			world.playSoundAtEntity(player, "hbm:item.techBleep", 0.45F, 1.35F);
-		} else if(o2 < 0.15F || dep) {
+		} else if(o2Kpa < EuropaRoomAtmosphere.O2_MILD_LOW_KPA
+				|| o2Kpa > EuropaRoomAtmosphere.O2_HYPEROXIA_MILD_KPA
+				|| co2Kpa >= EuropaRoomAtmosphere.CO2_MILD_KPA
+				|| flammable
+				|| dep) {
 			world.playSoundAtEntity(player, "hbm:item.techBleep", 0.30F, 0.95F);
 		}
 	}
@@ -122,7 +162,19 @@ public class ItemAtmosphereDetector extends Item {
 	private static void printDetailedReport(World world, EntityPlayer player) {
 		sendLine(player, EnumChatFormatting.GOLD, "item.atmosphere_detector.report.header");
 
-		if(!EuropaLostMode.isEuropaWorld(world)) {
+		int px = MathHelper.floor_double(player.posX);
+		int py = MathHelper.floor_double(player.posY + player.getEyeHeight());
+		int pz = MathHelper.floor_double(player.posZ);
+
+		EuropaRoomAtmosphere room = EuropaCleanRoomManager.isMultiGasSystemEnabled(world)
+				? EuropaCleanRoomManager.getRoomAtmosphereAt(world, px, py, pz) : null;
+
+		if(room == null && !EuropaLostMode.isEuropaWorld(world)) {
+			if(EuropaSpaceCompat.isSpaceModLoaded()) {
+				Map<String, Double> spaceAtmo = EuropaSpaceCompat.readSpaceAtmosphereEntries(world, px, py, pz);
+				printSpaceAtmosphereReport(player, spaceAtmo, "item.atmosphere_detector.report.space_atmo");
+				return;
+			}
 			sendLine(player, EnumChatFormatting.GREEN, "item.atmosphere_detector.report.overworld");
 			sendLine(player, EnumChatFormatting.AQUA, "item.atmosphere_detector.report.pressure",
 					"101.3", "1.00");
@@ -130,20 +182,23 @@ public class ItemAtmosphereDetector extends Item {
 			return;
 		}
 
-		int px = MathHelper.floor_double(player.posX);
-		int py = MathHelper.floor_double(player.posY + player.getEyeHeight());
-		int pz = MathHelper.floor_double(player.posZ);
-		EuropaRoomAtmosphere room = EuropaCleanRoomManager.getRoomAtmosphereAt(world, px, py, pz);
 		float pressureKpa = computeCurrentPressureKpa(world, room);
 		String kpaStr = String.format(Locale.US, "%.1f", Float.valueOf(pressureKpa));
 		String atmStr = String.format(Locale.US, "%.2f", Float.valueOf(pressureKpa / 101.325F));
 
 		if(room == null) {
+			if(EuropaSpaceCompat.isSpaceModLoaded() && EuropaSpaceCompat.isBreathableByNativeSpaceMod(player)) {
+				Map<String, Double> spaceAtmo = EuropaSpaceCompat.readSpaceAtmosphereEntries(world, px, py, pz);
+				if(spaceAtmo != null && !spaceAtmo.isEmpty()) {
+					printSpaceAtmosphereReport(player, spaceAtmo, "item.atmosphere_detector.report.space_sealed");
+					return;
+				}
+			}
 			sendLine(player, EnumChatFormatting.YELLOW, "item.atmosphere_detector.report.outdoor");
 			EnumChatFormatting pCol = pressureKpa < 80.0F ? EnumChatFormatting.RED
 					: (pressureKpa < 98.0F ? EnumChatFormatting.YELLOW : EnumChatFormatting.AQUA);
 			sendLine(player, pCol, "item.atmosphere_detector.report.pressure", kpaStr, atmStr);
-			sendLine(player, EnumChatFormatting.DARK_GREEN, "item.atmosphere_detector.report.outdoor_eeloo");
+			sendFluidEntryKpaOnly(player, EnumChatFormatting.DARK_GREEN, "mnga.europa.fluid.eeloo_raw", 100.0F, pressureKpa);
 
 			float soot = PollutionHandler.getPollution(world, px, py, pz, PollutionType.SOOT);
 			float heavy = PollutionHandler.getPollution(world, px, py, pz, PollutionType.HEAVYMETAL);
@@ -167,63 +222,175 @@ public class ItemAtmosphereDetector extends Item {
 		}
 
 		EnumChatFormatting pCol = pressureKpa > 125.0F ? EnumChatFormatting.GOLD
-				: (pressureKpa < 95.0F ? EnumChatFormatting.YELLOW : EnumChatFormatting.AQUA);
+				: (pressureKpa < 15.0F ? EnumChatFormatting.RED
+				: (pressureKpa < 95.0F ? EnumChatFormatting.YELLOW : EnumChatFormatting.AQUA));
 		sendLine(player, pCol, "item.atmosphere_detector.report.pressure", kpaStr, atmStr);
 
 		float total = room.getTotalGasMb();
 		float o2Pct = room.getO2Ratio() * 100.0F;
 		float co2Pct = room.getCO2Ratio() * 100.0F;
+		float o2Kpa = room.getO2Kpa();
+		float co2Kpa = room.getCO2Kpa();
 		float rawPct = room.getRawAirRatio() * 100.0F;
 		float smokePct = room.getSmokeRatio() * 100.0F;
-		float steamPct = (room.getSteamMb() / total) * 100.0F;
+		float steamPct = total > 0.001F ? (room.getSteamMb() / total) * 100.0F : 0.0F;
 
-		EnumChatFormatting o2Col = room.getO2Ratio() < 0.05F ? EnumChatFormatting.DARK_RED
-				: (room.getO2Ratio() < 0.10F ? EnumChatFormatting.RED
-				: (room.getO2Ratio() < 0.15F ? EnumChatFormatting.YELLOW : EnumChatFormatting.AQUA));
-		sendFluidEntry(player, o2Col, "mnga.europa.fluid.oxygen", o2Pct, room.getOxygenMb());
-		sendFluidEntry(player, EnumChatFormatting.GRAY, Fluids.CARBONDIOXIDE.getConditionalName(), co2Pct, room.getCo2Mb());
+		EnumChatFormatting o2Col = o2Kpa < EuropaRoomAtmosphere.O2_SUFFOCATE_KPA ? EnumChatFormatting.DARK_RED
+				: (o2Kpa < EuropaRoomAtmosphere.O2_SEVERE_LOW_KPA ? EnumChatFormatting.RED
+				: (o2Kpa < EuropaRoomAtmosphere.O2_MILD_LOW_KPA ? EnumChatFormatting.YELLOW
+				: (o2Kpa > EuropaRoomAtmosphere.O2_HYPEROXIA_SEVERE_KPA ? EnumChatFormatting.RED
+				: (o2Kpa > EuropaRoomAtmosphere.O2_HYPEROXIA_MILD_KPA ? EnumChatFormatting.GOLD : EnumChatFormatting.AQUA))));
+		EnumChatFormatting co2Col = co2Kpa >= EuropaRoomAtmosphere.CO2_SEVERE_KPA ? EnumChatFormatting.DARK_RED
+				: (co2Kpa >= EuropaRoomAtmosphere.CO2_MODERATE_KPA ? EnumChatFormatting.RED
+				: (co2Kpa >= EuropaRoomAtmosphere.CO2_MILD_KPA ? EnumChatFormatting.YELLOW : EnumChatFormatting.GRAY));
+		sendFluidEntryWithKpa(player, o2Col, "mnga.europa.fluid.oxygen", o2Pct, o2Kpa, room.getOxygenMb());
+		sendFluidEntryWithKpa(player, co2Col, Fluids.CARBONDIOXIDE.getConditionalName(), co2Pct, co2Kpa, room.getCo2Mb());
 
+		float baseCap = Math.max(1000.0F, room.getBaseCapacity());
 		if(rawPct >= 0.1F) {
-			sendFluidEntry(player, EnumChatFormatting.DARK_GREEN, "mnga.europa.fluid.eeloo_raw", rawPct, room.getRawEelooAirMb());
+			sendFluidEntryWithKpa(player, EnumChatFormatting.DARK_GREEN, "mnga.europa.fluid.eeloo_raw", rawPct, room.getRawAirKpa(), room.getRawEelooAirMb());
 		}
 		if(steamPct >= 0.1F) {
-			sendFluidEntry(player, EnumChatFormatting.WHITE, Fluids.STEAM.getConditionalName(), steamPct, room.getSteamMb());
+			float steamKpa = (room.getSteamMb() / baseCap) * EuropaRoomAtmosphere.STD_ATM_KPA;
+			sendFluidEntryWithKpa(player, EnumChatFormatting.WHITE, Fluids.STEAM.getConditionalName(), steamPct, steamKpa, room.getSteamMb());
 		}
 		if(smokePct >= 0.1F) {
-			sendFluidEntry(player, EnumChatFormatting.DARK_GRAY, Fluids.SMOKE.getConditionalName(), smokePct, room.getSmokeMb());
+			float smokeKpa = (room.getSmokeMb() / baseCap) * EuropaRoomAtmosphere.STD_ATM_KPA;
+			sendFluidEntryWithKpa(player, EnumChatFormatting.DARK_GRAY, Fluids.SMOKE.getConditionalName(), smokePct, smokeKpa, room.getSmokeMb());
 		}
 
 		List<Map.Entry<String, Float>> others = room.getTopOtherGases(32);
 		for(Map.Entry<String, Float> e : others) {
 			float mb = e.getValue().floatValue();
-			float pct = (mb / total) * 100.0F;
-			if(pct < 0.05F) continue;
+			float pct = total > 0.001F ? (mb / total) * 100.0F : 0.0F;
+			float gasKpa = (mb / baseCap) * EuropaRoomAtmosphere.STD_ATM_KPA;
+			if(pct < 0.05F && gasKpa < 0.02F) continue;
 			FluidType ft = Fluids.fromName(e.getKey());
 			String nameKey = (ft != null && ft != Fluids.NONE) ? ft.getConditionalName() : e.getKey();
 			EnumChatFormatting col = EnumChatFormatting.GOLD;
 			if(ft != null && EuropaRoomAtmosphere.isToxicGas(ft)) col = EnumChatFormatting.LIGHT_PURPLE;
 			else if(ft != null && EuropaRoomAtmosphere.isCorrosiveGas(ft)) col = EnumChatFormatting.GREEN;
-			sendFluidEntry(player, col, nameKey, pct, mb);
+			else if(ft != null && EuropaRoomAtmosphere.isRadioactiveGas(ft)) col = EnumChatFormatting.YELLOW;
+			sendFluidEntryWithKpa(player, col, nameKey, pct, gasKpa, mb);
 		}
 
-		float[] hz = room.computeHazardGasRatios();
-		if(hz[1] >= 0.02F) {
+		EuropaRoomAtmosphere.HazardSummary hz = room.computeHazardSummary();
+		if(hz.hasCorrosiveAlert()) {
 			sendLine(player, EnumChatFormatting.GREEN, "mnga.europa.gas.corrosive_warn");
 		}
-		if(hz[0] >= 0.02F) {
-			sendLine(player, EnumChatFormatting.LIGHT_PURPLE, "mnga.europa.gas.toxic_warn");
-		} else if(hz[1] < 0.02F && room.getO2Ratio() < 0.15F) {
+		if(hz.hasToxicAlert()) {
+			sendLine(player, EnumChatFormatting.LIGHT_PURPLE,
+					hz.toxinKpa >= EuropaRoomAtmosphere.TOXIN_MILD_KPA ? "mnga.europa.gas.toxin_leak" : "mnga.europa.gas.toxic_warn");
+		}
+		if(hz.hasRadAlert()) {
+			sendLine(player, EnumChatFormatting.YELLOW, "mnga.europa.gas.rad_warn");
+		}
+		if(hz.hasFlammableAlert() && o2Kpa >= EuropaRoomAtmosphere.FLAMMABLE_MIN_O2_KPA) {
+			sendLine(player, EnumChatFormatting.GOLD, "mnga.europa.gas.flammable_warn");
+		}
+		if(o2Kpa > EuropaRoomAtmosphere.O2_HYPEROXIA_SEVERE_KPA) {
+			sendLine(player, EnumChatFormatting.RED, "mnga.europa.hyperoxia.severe");
+		} else if(o2Kpa > EuropaRoomAtmosphere.O2_HYPEROXIA_MILD_KPA) {
+			sendLine(player, EnumChatFormatting.GOLD, "mnga.europa.hyperoxia.mild");
+		} else if(o2Kpa < EuropaRoomAtmosphere.O2_SUFFOCATE_KPA) {
+			sendLine(player, EnumChatFormatting.DARK_RED, "mnga.europa.hypoxia.suffocating");
+		} else if(o2Kpa < EuropaRoomAtmosphere.O2_SEVERE_LOW_KPA) {
+			sendLine(player, EnumChatFormatting.RED, "mnga.europa.hypoxia.severe");
+		} else if(o2Kpa < EuropaRoomAtmosphere.O2_MILD_LOW_KPA) {
 			sendLine(player, EnumChatFormatting.YELLOW, "mnga.europa.hypoxia.mild");
+		}
+		if(co2Kpa >= EuropaRoomAtmosphere.CO2_SEVERE_KPA) {
+			sendLine(player, EnumChatFormatting.DARK_RED, "mnga.europa.hypercapnia.severe");
+		} else if(co2Kpa >= EuropaRoomAtmosphere.CO2_MODERATE_KPA) {
+			sendLine(player, EnumChatFormatting.RED, "mnga.europa.hypercapnia.moderate");
+		} else if(co2Kpa >= EuropaRoomAtmosphere.CO2_MILD_KPA) {
+			sendLine(player, EnumChatFormatting.YELLOW, "mnga.europa.hypercapnia.mild");
 		}
 	}
 
-	private static void sendFluidEntry(EntityPlayer player, EnumChatFormatting color, String fluidLangKey, float pct, float mb) {
+	/** 航天版（NTM: Space）其他星球/轨道站/原生空气泵舱室报告：按服务端实时 CBT_Atmosphere 输出各气体占比与 kPa 分压（全客户端本地化）。 */
+	private static void printSpaceAtmosphereReport(EntityPlayer player, Map<String, Double> entries, String statusKey) {
+		double totalAtm = 0.0D;
+		if(entries != null && !entries.isEmpty()) {
+			for(Double v : entries.values()) {
+				if(v != null && v.doubleValue() > 0.0D) totalAtm += v.doubleValue();
+			}
+		}
+		if(totalAtm <= 0.0001D) {
+			sendLine(player, EnumChatFormatting.RED, "item.atmosphere_detector.report.vacuum");
+			sendLine(player, EnumChatFormatting.RED, "item.atmosphere_detector.report.pressure", "0.0", "0.00");
+			return;
+		}
+		float totalKpa = (float) (totalAtm * EuropaRoomAtmosphere.STD_ATM_KPA);
+		String kpaStr = String.format(Locale.US, "%.1f", Float.valueOf(totalKpa));
+		String atmStr = String.format(Locale.US, "%.2f", Double.valueOf(totalAtm));
+		sendLine(player, EnumChatFormatting.AQUA, statusKey);
+		EnumChatFormatting pCol = totalKpa > 125.0F ? EnumChatFormatting.GOLD
+				: (totalKpa < 15.0F ? EnumChatFormatting.RED
+				: (totalKpa < 95.0F ? EnumChatFormatting.YELLOW : EnumChatFormatting.AQUA));
+		sendLine(player, pCol, "item.atmosphere_detector.report.pressure", kpaStr, atmStr);
+
+		List<Map.Entry<String, Double>> sorted = new ArrayList<Map.Entry<String, Double>>(entries.entrySet());
+		Collections.sort(sorted, new Comparator<Map.Entry<String, Double>>() {
+			@Override
+			public int compare(Map.Entry<String, Double> a, Map.Entry<String, Double> b) {
+				double va = a.getValue() != null ? a.getValue().doubleValue() : 0.0D;
+				double vb = b.getValue() != null ? b.getValue().doubleValue() : 0.0D;
+				return Double.compare(vb, va);
+			}
+		});
+		for(int i = 0; i < sorted.size(); i++) {
+			Map.Entry<String, Double> e = sorted.get(i);
+			double atm = e.getValue() != null ? e.getValue().doubleValue() : 0.0D;
+			if(atm <= 0.00005D) continue;
+			float pct = (float) ((atm / totalAtm) * 100.0D);
+			if(pct < 0.05F) continue;
+			float gasKpa = (float) (atm * EuropaRoomAtmosphere.STD_ATM_KPA);
+			FluidType ft = Fluids.fromName(e.getKey());
+			String nameKey;
+			EnumChatFormatting col = EnumChatFormatting.GOLD;
+			if(ft == Fluids.OXYGEN) {
+				nameKey = "mnga.europa.fluid.oxygen";
+				col = EnumChatFormatting.AQUA;
+			} else if(EuropaRoomAtmosphere.isRawEelooAirFluid(ft)) {
+				nameKey = "mnga.europa.fluid.eeloo_raw";
+				col = EnumChatFormatting.DARK_GREEN;
+			} else if(ft != null && ft != Fluids.NONE) {
+				nameKey = ft.getConditionalName();
+				if(ft == Fluids.CARBONDIOXIDE) col = EnumChatFormatting.GRAY;
+				else if(ft == Fluids.STEAM) col = EnumChatFormatting.WHITE;
+				else if(ft == Fluids.SMOKE) col = EnumChatFormatting.DARK_GRAY;
+				else if(EuropaRoomAtmosphere.isBreathableAirMixFluid(ft)) col = EnumChatFormatting.AQUA;
+				else if(EuropaRoomAtmosphere.isToxicGas(ft)) col = EnumChatFormatting.LIGHT_PURPLE;
+				else if(EuropaRoomAtmosphere.isCorrosiveGas(ft)) col = EnumChatFormatting.GREEN;
+			} else {
+				nameKey = e.getKey();
+			}
+			sendFluidEntryKpaOnly(player, col, nameKey, pct, gasKpa);
+		}
+	}
+
+	private static void sendFluidEntryWithKpa(EntityPlayer player, EnumChatFormatting color, String fluidLangKey, float pct, float kpa, float mb) {
 		ChatComponentText line = new ChatComponentText("  - ");
 		line.getChatStyle().setColor(EnumChatFormatting.DARK_GRAY);
 		ChatComponentTranslation nameComp = new ChatComponentTranslation(fluidLangKey);
 		nameComp.getChatStyle().setColor(color);
-		ChatComponentText valComp = new ChatComponentText(String.format(Locale.US, ": %.1f%% (%.0f mB)",
-				Float.valueOf(pct), Float.valueOf(mb)));
+		String fmt = (kpa > 0.0F && kpa < 1.0F) ? ": %.2f%% (%.2f kPa / %.0f mB)" : ": %.1f%% (%.1f kPa / %.0f mB)";
+		ChatComponentText valComp = new ChatComponentText(String.format(Locale.US, fmt,
+				Float.valueOf(pct), Float.valueOf(kpa), Float.valueOf(mb)));
+		valComp.getChatStyle().setColor(EnumChatFormatting.RESET);
+		line.appendSibling(nameComp);
+		line.appendSibling(valComp);
+		player.addChatComponentMessage(line);
+	}
+
+	private static void sendFluidEntryKpaOnly(EntityPlayer player, EnumChatFormatting color, String fluidLangKey, float pct, float kpa) {
+		ChatComponentText line = new ChatComponentText("  - ");
+		line.getChatStyle().setColor(EnumChatFormatting.DARK_GRAY);
+		ChatComponentTranslation nameComp = new ChatComponentTranslation(fluidLangKey);
+		nameComp.getChatStyle().setColor(color);
+		ChatComponentText valComp = new ChatComponentText(String.format(Locale.US, ": %.1f%% (%.1f kPa)",
+				Float.valueOf(pct), Float.valueOf(kpa)));
 		valComp.getChatStyle().setColor(EnumChatFormatting.RESET);
 		line.appendSibling(nameComp);
 		line.appendSibling(valComp);

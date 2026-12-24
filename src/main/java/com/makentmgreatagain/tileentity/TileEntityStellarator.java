@@ -40,7 +40,12 @@ import net.minecraft.network.Packet;
 import net.minecraft.network.play.server.S35PacketUpdateTileEntity;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
+
+import java.util.Collections;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 /**
  * 仿星器核心格。
@@ -365,6 +370,8 @@ public class TileEntityStellarator extends TileEntityMachineBase
 			return;
 		}
 
+		registerServerStellarator(this);
+
 		this.ensurePortExtras();
 		this.trimLegacyStructure();
 		this.sanitizeRecipe();
@@ -488,7 +495,7 @@ public class TileEntityStellarator extends TileEntityMachineBase
 		this.produce(r);
 		this.breed(r);
 		this.boil(r);
-		this.markDirty();
+		this.markChanged();
 	}
 
 	/** 熄火，并让启动读条从右往左收回（{@link HydrogenFusion#SHUTDOWN_TICKS} = 100 tick = 5 s 收完） */
@@ -1352,19 +1359,56 @@ public class TileEntityStellarator extends TileEntityMachineBase
 		}
 	}
 
+	private static final WeakHashMap<World, Set<TileEntityStellarator>> SERVER_STELLARATORS =
+			new WeakHashMap<World, Set<TileEntityStellarator>>();
+
+	private static void registerServerStellarator(TileEntityStellarator te) {
+		if(te == null || te.worldObj == null || te.worldObj.isRemote) return;
+		synchronized(SERVER_STELLARATORS) {
+			Set<TileEntityStellarator> set = SERVER_STELLARATORS.get(te.worldObj);
+			if(set == null) {
+				set = Collections.newSetFromMap(new WeakHashMap<TileEntityStellarator, Boolean>());
+				SERVER_STELLARATORS.put(te.worldObj, set);
+			}
+			set.add(te);
+		}
+	}
+
+	private static void unregisterServerStellarator(TileEntityStellarator te) {
+		if(te == null || te.worldObj == null || te.worldObj.isRemote) return;
+		synchronized(SERVER_STELLARATORS) {
+			Set<TileEntityStellarator> set = SERVER_STELLARATORS.get(te.worldObj);
+			if(set != null) set.remove(te);
+		}
+	}
+
+	/** O(仿星器数量) 获取指定服务端世界已加载的仿星器，取代等离子加热器全图扫描 loadedTileEntityList。 */
+	public static java.util.List<TileEntityStellarator> getLoadedStellarators(World world) {
+		if(world == null || world.isRemote) return Collections.emptyList();
+		synchronized(SERVER_STELLARATORS) {
+			Set<TileEntityStellarator> set = SERVER_STELLARATORS.get(world);
+			if(set == null || set.isEmpty()) return Collections.emptyList();
+			return new java.util.ArrayList<TileEntityStellarator>(set);
+		}
+	}
+
 	@Override
 	public void onChunkUnload() {
 		super.onChunkUnload();
-		if(this.worldObj.isRemote) {
+		if(this.worldObj != null && this.worldObj.isRemote) {
 			this.stopAudio();
+		} else {
+			unregisterServerStellarator(this);
 		}
 	}
 
 	@Override
 	public void invalidate() {
 		super.invalidate();
-		if(this.worldObj.isRemote) {
+		if(this.worldObj != null && this.worldObj.isRemote) {
 			this.stopAudio();
+		} else {
+			unregisterServerStellarator(this);
 		}
 	}
 }

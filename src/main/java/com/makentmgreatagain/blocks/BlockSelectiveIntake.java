@@ -139,8 +139,13 @@ public class BlockSelectiveIntake extends BlockDummyable implements ILookOverlay
 				|| EuropaRoomAtmosphere.isSmokeOrPollutingFluid(target)) {
 			text.add(EnumChatFormatting.RED + I18nUtil.resolveKey("mnga.intake.hud.polluting_blocked"));
 		} else if(intake.power >= intake.getMaxPower() / 20L
+				&& intake.blockedReason == TileEntitySelectiveIntake.BLOCKED_LOW_PRESSURE) {
+			text.add(EnumChatFormatting.YELLOW + I18nUtil.resolveKey("mnga.intake.hud.low_pressure"));
+		} else if(intake.power >= intake.getMaxPower() / 20L
 				&& intake.blockedReason == TileEntitySelectiveIntake.BLOCKED_NO_GAS) {
 			text.add(EnumChatFormatting.RED + I18nUtil.resolveKey("mnga.intake.hud.no_target_gas"));
+		} else if(intake.power >= intake.getMaxPower() / 20L && intake.stormReduced) {
+			text.add(EnumChatFormatting.YELLOW + I18nUtil.resolveKey("mnga.intake.hud.storm_reduced"));
 		}
 
 		ILookOverlay.printGeneric(event, I18nUtil.resolveKey(getUnlocalizedName() + ".name"), 0x4CE0D2, 0x0E3A3E, text);
