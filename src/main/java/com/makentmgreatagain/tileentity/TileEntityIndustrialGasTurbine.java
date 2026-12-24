@@ -1235,6 +1235,8 @@ public class TileEntityIndustrialGasTurbine extends TileEntityMachineBase
 		}
 
 		double warmFrac = depressurizing ? blowdownLogCurve(getPreheatRatio()) : startupEaseIn(getPreheatRatio());
+		lastBurnedFuelMb = burnedFuelMb;
+		emitFuelBurnPollution(burnedFuelMb);
 		updateExhaustSupply(burnedFuelMb, ratedFuelMb, effectiveHePerMb, warmFrac);
 
 		// 出风口堵死检测与内部气体积压自动停机保护
@@ -1367,6 +1369,46 @@ public class TileEntityIndustrialGasTurbine extends TileEntityMachineBase
 	/** 排气口外相邻区块是否处于未加载的未知边界态 */
 	public boolean exhaustBoundaryUnknown;
 	private long lastNetworkReportTick = -1L;
+	/** 连通热气管网中是否接入了尾气处理机（不管是否串联余热锅炉） */
+	private boolean exhaustHasTreatmentUnit;
+	/** 上 tick 实际燃烧消耗的燃料量（mB/t），供耗氧/产二氧化碳按流量动态缩放 */
+	private double lastBurnedFuelMb;
+
+	public double getCurrentCombustionFlowMb() {
+		if(lastBurnedFuelMb > 0.0D) return lastBurnedFuelMb;
+		double est = ratedFuelFlowMb(afterburnMult()) * (Math.max(0.0D, throttle) / MAX_THROTTLE);
+		return Math.max(0.0D, est);
+	}
+
+	public boolean hasExhaustTreatmentConnected() {
+		return worldObj != null
+				&& lastNetworkReportTick >= worldObj.getTotalWorldTime() - 2L
+				&& exhaustHasTreatmentUnit;
+	}
+
+	/**
+	 * 未接入尾气处理机时，按燃料原版 {@link com.hbm.inventory.fluid.trait.FT_Polluting#burnMap}
+	 * 数值 × 实际燃烧流量（已含油门与加力倍率）直接向排气口大气排放污染物。
+	 */
+	private void emitFuelBurnPollution(double burnedMb) {
+		if(burnedMb <= 0.0D || worldObj == null || worldObj.isRemote) return;
+		if(hasExhaustTreatmentConnected()) return;
+		FluidType fuel = tanks[1].getTankType();
+		if(fuel == null || sameFluid(fuel, Fluids.NONE)) return;
+		com.hbm.inventory.fluid.trait.FT_Polluting poll = fuel.getTrait(com.hbm.inventory.fluid.trait.FT_Polluting.class);
+		if(poll == null || poll.burnMap == null || poll.burnMap.isEmpty()) return;
+		ForgeDirection dir = getExhaustDirection();
+		int px = (dir != ForgeDirection.UNKNOWN) ? (xCoord + dir.offsetX * 10) : xCoord;
+		int py = yCoord + 2;
+		int pz = (dir != ForgeDirection.UNKNOWN) ? (zCoord + dir.offsetZ * 10) : zCoord;
+		for(java.util.Map.Entry<com.hbm.handler.pollution.PollutionHandler.PollutionType, Float> e : poll.burnMap.entrySet()) {
+			if(e.getKey() == null || e.getValue() == null) continue;
+			float amt = (float) (e.getValue().doubleValue() * burnedMb);
+			if(amt > 0.0F) {
+				com.hbm.handler.pollution.PollutionHandler.incrementPollution(worldObj, px, py, pz, e.getKey(), amt);
+			}
+		}
+	}
 
 	@Override
 	public double getExhaustGasStrengthAt(int portX, int portY, int portZ, ForgeDirection outDir) {
@@ -1408,6 +1450,11 @@ public class TileEntityIndustrialGasTurbine extends TileEntityMachineBase
 		this.lastNetworkReportTick = worldObj != null ? worldObj.getTotalWorldTime() : -1L;
 		this.liveOutletBackpressureKPa = Math.max(0.0D, gaugePressurePa / 1000.0D);
 		this.liveOutletMassFlowKgS = Math.max(0.0D, actualMassFlowKgS);
+	}
+
+	@Override
+	public void reportExhaustTreatmentConnected(boolean hasTreatmentUnit) {
+		this.exhaustHasTreatmentUnit = hasTreatmentUnit;
 	}
 
 	/**
@@ -2052,11 +2099,10 @@ public class TileEntityIndustrialGasTurbine extends TileEntityMachineBase
 		public boolean isLoaded() { return TileEntityIndustrialGasTurbine.this.isLoaded(); }
 	}
 
-	/** Only join a fluid network while a matching tank has room for this fluid. */
+	/** 保持流体网络视觉与拓扑稳定连接（满罐停收由 getDemand / transferFluid 把关，避免接口随满罐反复断连闪烁）。 */
 	@Override
 	public boolean canConnect(FluidType type, ForgeDirection dir) {
-		return getDemand(type, tanks[0].getPressure()) > 0 || getDemand(type, tanks[1].getPressure()) > 0
-				|| (isClaiming(type) && tanks[1].getFill() < tanks[1].getMaxFill());
+		return dir != ForgeDirection.UNKNOWN;
 	}
 
 	@Override

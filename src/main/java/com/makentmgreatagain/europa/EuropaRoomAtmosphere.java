@@ -546,21 +546,21 @@ public final class EuropaRoomAtmosphere {
 	}
 
 	/**
-	 * 隐藏机制：按室内二氧化碳分压（kPa）返回世界方块作物的额外生长加速倍率（0.0 = 无加成，1.0 = +100% 翻倍）：
+	 * 隐藏机制：按室内二氧化碳分压（kPa）返回世界方块作物的额外生长加速倍率（0.0 = 无加成，1.0 = +100% 翻倍，2.5 = +250%）：
 	 * <ul>
 	 *   <li>&lt; 2 kPa：+0%</li>
-	 *   <li>2 ~ 5 kPa：+25%</li>
-	 *   <li>5 ~ 10 kPa：+35%</li>
-	 *   <li>10 ~ 15 kPa：+45%</li>
-	 *   <li>&ge; 15 kPa：+100%</li>
+	 *   <li>2 ~ 5 kPa：+50%</li>
+	 *   <li>5 ~ 10 kPa：+100%</li>
+	 *   <li>10 ~ 15 kPa：+150%</li>
+	 *   <li>&ge; 15 kPa：+250%</li>
 	 * </ul>
 	 */
 	public static float getCo2CropGrowthBonus(float co2Kpa) {
 		if(co2Kpa < CO2_CROP_BOOST_MIN_KPA) return 0.0F;
-		if(co2Kpa < CO2_MILD_KPA) return 0.25F;
-		if(co2Kpa < CO2_MODERATE_KPA) return 0.35F;
-		if(co2Kpa < CO2_SEVERE_KPA) return 0.45F;
-		return 1.00F;
+		if(co2Kpa < CO2_MILD_KPA) return 0.50F;
+		if(co2Kpa < CO2_MODERATE_KPA) return 1.00F;
+		if(co2Kpa < CO2_SEVERE_KPA) return 1.50F;
+		return 2.50F;
 	}
 
 	/** 富氧环境下室内燃烧设备的耗氧倍率：<=35 kPa 为 1.0x，35~55 kPa 为 1.5x，>55 kPa 为 2.0x。 */

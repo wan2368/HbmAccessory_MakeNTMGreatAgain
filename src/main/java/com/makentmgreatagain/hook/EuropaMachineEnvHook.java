@@ -226,8 +226,16 @@ public final class EuropaMachineEnvHook {
 	 *  保证 1–3 台常见燃烧炉（加热炉/燃烧室/高炉）能在洁净室中正常运行，但会持续掉氧并积累二氧化碳。 */
 	public static float getCombustionO2PerSecond(TileEntity te) {
 		if(te == null) return 180.0F;
-		if(te instanceof TileEntityLargeThermalPowerStation) return 650.0F;
-		if(te instanceof TileEntityIndustrialGasTurbine) return 550.0F;
+		if(te instanceof TileEntityLargeThermalPowerStation) {
+			return 650.0F * ((TileEntityLargeThermalPowerStation) te).heatPerTick()
+					/ (float) TileEntityLargeThermalPowerStation.HEAT_PER_TICK;
+		}
+		if(te instanceof TileEntityIndustrialGasTurbine) {
+			TileEntityIndustrialGasTurbine gt = (TileEntityIndustrialGasTurbine) te;
+			double flowMb = gt.getCurrentCombustionFlowMb();
+			// 550 mB/s 为 50% 基准流量（0.5 * BASE_MAX_FUEL_FLOW_MB），故 100% 基准流量 = 1100 mB/s
+			return (float) (1100.0D * (flowMb / TileEntityIndustrialGasTurbine.BASE_MAX_FUEL_FLOW_MB));
+		}
 		if(te instanceof TileEntityMachineTurbineGas || te instanceof TileEntityMachineTurbofan) return 450.0F;
 		if(te instanceof TileEntityMachineBlastFurnace || te instanceof TileEntityMachineCombustionEngine) {
 			return 260.0F;
@@ -250,17 +258,33 @@ public final class EuropaMachineEnvHook {
 	public static int interceptSpaceBreatheAir(World world, int x, int y, int z, int amount) {
 		if(world == null || world.provider == null) return -1;
 		boolean isEuropa = EuropaLostMode.isEuropaWorld(world);
-		if(!isEuropa && !EuropaCleanRoomManager.hasAnyRoomsInDimension(world.provider.dimensionId)) return -1;
+		if(!isEuropa && !EuropaSpaceCompat.isSpaceModLoaded()) return -1;
 		if(world.isRemote) return isEuropa ? 1 : -1;
 
-		EuropaRoomAtmosphere room = findRoomAtMachine(world, x, y, z);
+		boolean hasRooms = EuropaCleanRoomManager.hasAnyRoomsInDimension(world.provider.dimensionId);
+		EuropaRoomAtmosphere room = hasRooms ? findRoomAtMachine(world, x, y, z) : null;
+		TileEntity te = null;
+		boolean teLoaded = false;
 		if(room == null) {
-			if(!isEuropa) return -1;
-			// 纯航天版原生空气泵房间（未放置本附属洗涤机）交回航天版原生 breatheAir 结算
-			if(com.makentmgreatagain.europa.EuropaSpaceCompat.isBreathableBySpaceModAt(world, x, y + 1, z)) {
-				return -1;
+			if(!isEuropa) {
+				// 非欧罗巴星球（含地球）：仅在机器实际燃烧耗氧时按 1 Hz 错峰探测是否处于严格密闭空间，
+				// 受露天秒拒 + 8 秒 4×4×4 粗粒度负缓存 + 全局 2 BFS/tick 预算保护，非密闭/露天几乎零开销
+				if(((world.getTotalWorldTime() + x + z) % 20L) == 0L) {
+					te = world.blockExists(x, y, z) ? world.getTileEntity(x, y, z) : null;
+					teLoaded = true;
+					boolean activelyBurning = (amount > 0) || shouldSpaceZeroAmountConsumeO2(te);
+					if(activelyBurning) {
+						room = EuropaCleanRoomManager.tryActivateRoomForMachine(world, x, y, z, 3, 160L);
+					}
+				}
+				if(room == null) return -1;
+			} else {
+				// 纯航天版原生空气泵房间（未放置本附属洗涤机）交回航天版原生 breatheAir 结算
+				if(com.makentmgreatagain.europa.EuropaSpaceCompat.isBreathableBySpaceModAt(world, x, y + 1, z)) {
+					return -1;
+				}
+				return 0;
 			}
-			return 0;
 		}
 		if(!room.isCompliantCleanRoom()) {
 			return 0;
@@ -270,7 +294,9 @@ public final class EuropaMachineEnvHook {
 				|| room.getOxygenMb() < 5.0F) {
 			return 0;
 		}
-		TileEntity te = world.blockExists(x, y, z) ? world.getTileEntity(x, y, z) : null;
+		if(!teLoaded) {
+			te = world.blockExists(x, y, z) ? world.getTileEntity(x, y, z) : null;
+		}
 		boolean shouldConsume = (amount > 0) || shouldSpaceZeroAmountConsumeO2(te);
 		if(!shouldConsume) {
 			return 1;
@@ -472,9 +498,7 @@ public final class EuropaMachineEnvHook {
 		if(furnace == null || furnace.getWorldObj() == null || furnace.getWorldObj().isRemote) return true;
 		World world = furnace.getWorldObj();
 		boolean isEuropa = EuropaLostMode.isEuropaWorld(world);
-		if(!isEuropa && (!EuropaSpaceCompat.isSpaceModLoaded()
-				|| world.provider == null
-				|| !EuropaCleanRoomManager.hasAnyRoomsInDimension(world.provider.dimensionId))) {
+		if(!isEuropa && !EuropaSpaceCompat.isSpaceModLoaded()) {
 			return true;
 		}
 		ItemStack fuel = furnace.getStackInSlot(1);
@@ -489,17 +513,22 @@ public final class EuropaMachineEnvHook {
 		if(te == null || te.getWorldObj() == null || te.getWorldObj().isRemote) return true;
 		World world = te.getWorldObj();
 		boolean isEuropa = EuropaLostMode.isEuropaWorld(world);
-		if(!isEuropa && (!EuropaSpaceCompat.isSpaceModLoaded()
-				|| world.provider == null
-				|| !EuropaCleanRoomManager.hasAnyRoomsInDimension(world.provider.dimensionId))) {
+		if(!isEuropa && (!EuropaSpaceCompat.isSpaceModLoaded() || world.provider == null)) {
 			return true;
 		}
 
-		EuropaRoomAtmosphere room = findRoomAtMachine(world, te.xCoord, te.yCoord, te.zCoord);
+		boolean hasRooms = world.provider != null && EuropaCleanRoomManager.hasAnyRoomsInDimension(world.provider.dimensionId);
+		EuropaRoomAtmosphere room = hasRooms ? findRoomAtMachine(world, te.xCoord, te.yCoord, te.zCoord) : null;
 		if(room == null) {
-			if(!isEuropa) return true;
-			// 纯航天版原生空气泵房间（未放置本附属洗涤机）兼容放行
-			return com.makentmgreatagain.europa.EuropaSpaceCompat.isBreathableBySpaceModAt(world, te.xCoord, te.yCoord + 1, te.zCoord);
+			if(!isEuropa) {
+				if(consumeNow && ((world.getTotalWorldTime() + te.xCoord + te.zCoord) % 20L) == 0L) {
+					room = EuropaCleanRoomManager.tryActivateRoomForMachine(world, te.xCoord, te.yCoord, te.zCoord, 3, 160L);
+				}
+				if(room == null) return true;
+			} else {
+				// 纯航天版原生空气泵房间（未放置本附属洗涤机）兼容放行
+				return com.makentmgreatagain.europa.EuropaSpaceCompat.isBreathableBySpaceModAt(world, te.xCoord, te.yCoord + 1, te.zCoord);
+			}
 		}
 		if(!room.isCompliantCleanRoom()) {
 			return false;

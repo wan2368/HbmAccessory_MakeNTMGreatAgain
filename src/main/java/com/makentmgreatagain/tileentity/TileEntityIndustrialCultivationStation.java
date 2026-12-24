@@ -24,6 +24,7 @@ import com.hbm.lib.Library;
 import com.hbm.tileentity.TileEntityMachineBase;
 import com.hbm.tileentity.IUpgradeInfoProvider;
 import com.hbm.tileentity.TilePort.PortDef;
+import com.makentmgreatagain.blocks.BlockGiantHbmFlora;
 import com.makentmgreatagain.blocks.BlockIndustrialCultivationStation;
 import com.makentmgreatagain.init.ModAchievements;
 
@@ -105,26 +106,12 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 	private final FluidTank[] receivingTanks = new FluidTank[] { tank };
 	private final FluidTank[] sendingTanks = new FluidTank[0];
 
-	/** 肥料缓冲分段条目：按投入顺序先进先出消耗，避免后投入的高级/低级肥料覆盖整池既有存量。 */
-	private static final class FertilizerDose {
-		int amount;
-		float speed;
-		int bonus;
-
-		FertilizerDose(int amount, float speed, int bonus) {
-			this.amount = amount;
-			this.speed = speed;
-			this.bonus = bonus;
-		}
-	}
-
 	public final int[] growthProgress = new int[CROP_COUNT];
 	private final float[] fluidCostRemainder = new float[CROP_COUNT];
 	public int fertilizerBuffer;
 	public float fertilizerSpeed = 1.0F;
 	public int fertilizerBonus = 0;
-	private final List<FertilizerDose> fertilizerQueue = new ArrayList<FertilizerDose>();
-	private float fertilizerBonusRemainder = 0.0F;
+	public boolean fertilizerIsJinkela = false;
 	public int activePowerCost;
 	public float activeSpeedMultiplier = 1.0F;
 
@@ -262,8 +249,8 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 					|| b instanceof BlockCrops || b instanceof BlockMushroom) {
 				return true;
 			}
-			// 适配 HBM 大麻（WEED）、毛地黄（FOXGLOVE）、颠茄（NIGHTSHADE）
-			if(isHbmHemp(stack) || isHbmFoxgloveOrNightshade(stack)) {
+			// 适配 HBM 大麻（WEED）、毛地黄（FOXGLOVE）、烟草（TOBACCO）、颠茄（NIGHTSHADE）
+			if(isHbmHemp(stack) || isHbmSpecialFlower(stack)) {
 				return true;
 			}
 		}
@@ -294,6 +281,17 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 		return false;
 	}
 
+	/** 判断是否为 HBM 毛地黄（FOXGLOVE）、烟草（TOBACCO）或颠茄（NIGHTSHADE） */
+	public static boolean isHbmSpecialFlower(ItemStack stack) {
+		if(stack == null || !(stack.getItem() instanceof ItemBlock)) return false;
+		Block b = ((ItemBlock) stack.getItem()).field_150939_a;
+		if(b != ModBlocks.plant_flower) return false;
+		int meta = stack.getItemDamage();
+		return meta == EnumFlowerType.FOXGLOVE.ordinal()
+				|| meta == EnumFlowerType.TOBACCO.ordinal()
+				|| meta == EnumFlowerType.NIGHTSHADE.ordinal();
+	}
+
 	/** 判断是否为 HBM 毛地黄（FOXGLOVE）或颠茄（NIGHTSHADE） */
 	public static boolean isHbmFoxgloveOrNightshade(ItemStack stack) {
 		if(stack == null || !(stack.getItem() instanceof ItemBlock)) return false;
@@ -301,6 +299,13 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 		if(b != ModBlocks.plant_flower) return false;
 		int meta = stack.getItemDamage();
 		return meta == EnumFlowerType.FOXGLOVE.ordinal() || meta == EnumFlowerType.NIGHTSHADE.ordinal();
+	}
+
+	/** 判断是否为 HBM 烟草（TOBACCO） */
+	public static boolean isHbmTobacco(ItemStack stack) {
+		if(stack == null || !(stack.getItem() instanceof ItemBlock)) return false;
+		Block b = ((ItemBlock) stack.getItem()).field_150939_a;
+		return b == ModBlocks.plant_flower && stack.getItemDamage() == EnumFlowerType.TOBACCO.ordinal();
 	}
 
 	/**
@@ -405,14 +410,130 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 		return getFertilizerSpeed(stack) > 0.0F;
 	}
 
+	public static boolean isJinkela(ItemStack stack) {
+		return stack != null
+				&& com.makentmgreatagain.init.ModItems.jinkela != null
+				&& stack.getItem() == com.makentmgreatagain.init.ModItems.jinkela;
+	}
+
+	/**
+	 * 肥料槽单型锁定判定：
+	 * 缓冲槽为 0 时允许放入任意有效肥料；
+	 * 一旦已有肥料缓冲尚未耗尽，只允许继续放入同增益类型（速度倍率、增产档位与金坷垃标志完全一致）的肥料。
+	 */
+	public boolean isCompatibleWithActiveFertilizer(ItemStack stack) {
+		if(!isValidFertilizer(stack)) return false;
+		if(this.fertilizerBuffer <= 0) return true;
+		if(isJinkela(stack) != this.fertilizerIsJinkela) return false;
+		return Math.abs(getFertilizerSpeed(stack) - this.fertilizerSpeed) < 1e-4F
+				&& getFertilizerBonusYield(stack) == this.fertilizerBonus;
+	}
+
+	/* ========================== 金坷垃巨型催熟产物表（与 NEI 共用） ========================== */
+
+	/**
+	 * 返回该作物在「金坷垃」催熟模式下的基础巨型产出列表（方案 B，不含二氧化碳额外 +1 概率）。
+	 * 若该作物没有金坷垃巨型形态（如小麦、胡萝卜等），返回 {@code null}，由调用方回退至常规高倍增产。
+	 */
+	public static List<ItemStack> getJinkelaGiantBaseDrops(ItemStack seed) {
+		if(seed == null || seed.getItem() == null) return null;
+		Item item = seed.getItem();
+		Block giantStem = com.makentmgreatagain.init.ModBlocks.giant_plant_stem;
+		Block giantCanopy = com.makentmgreatagain.init.ModBlocks.giant_plant_canopy;
+
+		// HBM 巨型特色植物（大麻 / 毛地黄 / 烟草 / 颠茄）
+		if(giantStem != null && giantCanopy != null) {
+			if(isHbmHemp(seed)) {
+				List<ItemStack> out = new ArrayList<ItemStack>(2);
+				out.add(new ItemStack(giantStem, 8, BlockGiantHbmFlora.STEM_HEMP));
+				out.add(new ItemStack(giantCanopy, 24, BlockGiantHbmFlora.CANOPY_HEMP));
+				return out;
+			}
+			if(item instanceof ItemBlock && ((ItemBlock) item).field_150939_a == ModBlocks.plant_flower) {
+				int meta = seed.getItemDamage();
+				if(meta == EnumFlowerType.FOXGLOVE.ordinal()) {
+					List<ItemStack> out = new ArrayList<ItemStack>(3);
+					out.add(new ItemStack(giantStem, 12, BlockGiantHbmFlora.STEM_FOXGLOVE));
+					out.add(new ItemStack(giantCanopy, 24, BlockGiantHbmFlora.CANOPY_FOXGLOVE_PETAL));
+					out.add(new ItemStack(giantCanopy, 3, BlockGiantHbmFlora.CANOPY_FOXGLOVE_STAMEN));
+					return out;
+				}
+				if(meta == EnumFlowerType.TOBACCO.ordinal()) {
+					List<ItemStack> out = new ArrayList<ItemStack>(2);
+					out.add(new ItemStack(giantStem, 10, BlockGiantHbmFlora.STEM_TOBACCO));
+					out.add(new ItemStack(giantCanopy, 24, BlockGiantHbmFlora.CANOPY_TOBACCO));
+					return out;
+				}
+				if(meta == EnumFlowerType.NIGHTSHADE.ordinal()) {
+					List<ItemStack> out = new ArrayList<ItemStack>(2);
+					out.add(new ItemStack(giantStem, 10, BlockGiantHbmFlora.STEM_NIGHTSHADE));
+					out.add(new ItemStack(giantCanopy, 18, BlockGiantHbmFlora.CANOPY_NIGHTSHADE));
+					return out;
+				}
+			}
+		}
+
+		// 西瓜 / 南瓜：四面结满 4 颗完整瓜
+		if(item == Items.melon_seeds) {
+			List<ItemStack> out = new ArrayList<ItemStack>(1);
+			out.add(new ItemStack(Blocks.melon_block, 4));
+			return out;
+		}
+		if(item == Items.pumpkin_seeds) {
+			List<ItemStack> out = new ArrayList<ItemStack>(1);
+			out.add(new ItemStack(Blocks.pumpkin, 4));
+			return out;
+		}
+
+		// 甘蔗 / 仙人掌：通天巨型株折中量
+		if(item == Items.reeds || Block.getBlockFromItem(item) == Blocks.reeds) {
+			List<ItemStack> out = new ArrayList<ItemStack>(1);
+			out.add(new ItemStack(Items.reeds, 12));
+			return out;
+		}
+		if(item instanceof ItemBlock) {
+			Block b = ((ItemBlock) item).field_150939_a;
+			if(b == Blocks.cactus) {
+				List<ItemStack> out = new ArrayList<ItemStack>(1);
+				out.add(new ItemStack(Blocks.cactus, 12));
+				return out;
+			}
+			// 超级巨型红/棕蘑菇：掉落蘑菇 + 一半数量对应蘑菇方块
+			if(b == Blocks.red_mushroom) {
+				List<ItemStack> out = new ArrayList<ItemStack>(2);
+				out.add(new ItemStack(Blocks.red_mushroom, 16));
+				out.add(new ItemStack(Blocks.red_mushroom_block, 8, 0));
+				return out;
+			}
+			if(b == Blocks.brown_mushroom) {
+				List<ItemStack> out = new ArrayList<ItemStack>(2);
+				out.add(new ItemStack(Blocks.brown_mushroom, 16));
+				out.add(new ItemStack(Blocks.brown_mushroom_block, 8, 0));
+				return out;
+			}
+		}
+		return null;
+	}
+
 	/* ========================== 自动识别产物（绝不掉落多余种子，仅产作物） ========================== */
 
-	private List<ItemStack> computeHarvestDrops(ItemStack seed, int fertBonus, float bonusChance) {
+	private List<ItemStack> computeHarvestDrops(ItemStack seed, int fertBonus, float bonusChance, boolean jinkelaActive) {
 		List<ItemStack> drops = new ArrayList<ItemStack>();
 		if(seed == null || seed.getItem() == null) return drops;
 
+		int co2Extra = (worldObj != null && worldObj.rand.nextFloat() < bonusChance) ? 1 : 0;
+		if(jinkelaActive) {
+			List<ItemStack> giantDrops = getJinkelaGiantBaseDrops(seed);
+			if(giantDrops != null && !giantDrops.isEmpty()) {
+				if(co2Extra > 0) {
+					giantDrops.get(0).stackSize += co2Extra;
+				}
+				return giantDrops;
+			}
+		}
+
 		Item item = seed.getItem();
-		int extra = Math.max(0, fertBonus) + (worldObj.rand.nextFloat() < bonusChance ? 1 : 0);
+		int extra = Math.max(0, fertBonus) + co2Extra;
 
 		if(item == Items.wheat_seeds) {
 			drops.add(new ItemStack(Items.wheat, 2 + extra));
@@ -451,8 +572,8 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 			drops.add(new ItemStack(ModBlocks.plant_flower, 2 + extra, EnumFlowerType.WEED.ordinal()));
 			return drops;
 		}
-		// HBM 毛地黄 / 颠茄 -> 产出对应植株
-		if(isHbmFoxgloveOrNightshade(seed)) {
+		// HBM 毛地黄 / 烟草 / 颠茄 -> 产出对应植株
+		if(isHbmSpecialFlower(seed)) {
 			drops.add(new ItemStack(ModBlocks.plant_flower, 2 + extra, seed.getItemDamage()));
 			return drops;
 		}
@@ -622,19 +743,12 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 			}
 		}
 
-		// 3. 肥料槽自动补充肥料缓冲（按分段队列 FIFO 记录各类肥料份额，绝不用最后一份覆盖整池）
-		reconcileFertilizerQueue();
-		ItemStack fertStack = slots[SLOT_FERTILIZER];
-		if(fertStack != null && isValidFertilizer(fertStack)) {
-			int charge = getFertilizerCharge(fertStack);
-			if(charge > 0 && fertilizerBuffer <= MAX_FERTILIZER - charge) {
-				float spd = getFertilizerSpeed(fertStack);
-				int bonus = getFertilizerBonusYield(fertStack);
-				decrStackSize(SLOT_FERTILIZER, 1);
-				enqueueFertilizer(charge, spd, bonus);
-				this.markDirty();
-			}
+		// 3. 肥料槽单型锁定吸收：仅允许吸收与当前缓冲增益一致的肥料；缓冲耗尽归零后才解锁更换
+		if(fertilizerBuffer <= 0) {
+			resetFertilizerState();
 		}
+		tryAbsorbOneFertilizer();
+
 		// 4. HBM 升级芯片解析（单升级槽支持节能 POWER / 速度 SPEED / 效能 EFFECT 三类芯片）
 		upgradeManager.checkSlots(slots, SLOT_UPGRADE, SLOT_UPGRADE);
 		int speedLv = Math.min(upgradeManager.getLevel(UpgradeType.SPEED), 3);
@@ -645,13 +759,7 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 		float fluidBonus = getFluidBonusChance(tank.getTankType());
 		float fluidCostMultiplier = Math.max(0.4F, (1.0F + speedLv * 0.25F) * (1.0F - efficiencyLv * 0.2F));
 		int fertilizerCost = Math.max(1, Math.round(FERTILIZER_PER_HARVEST * fluidCostMultiplier));
-		boolean hasFert = fertilizerBuffer >= fertilizerCost;
-		if(hasFert) {
-			syncActiveFertilizerDisplay(fertilizerCost);
-		} else {
-			fertilizerSpeed = 1.0F;
-			fertilizerBonus = 0;
-		}
+		boolean hasFert = fertilizerBuffer > 0;
 		float fertMul = hasFert ? Math.max(1.0F, fertilizerSpeed) : 1.0F;
 
 		float totalSpeed = fluidSpeed * (1.0F + speedLv * 0.5F) * fertMul;
@@ -673,20 +781,19 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 			if(crop.stackSize > 1) crop.stackSize = 1;
 
 			if(growthProgress[i] >= MAX_PROGRESS) {
-				hasFert = fertilizerBuffer >= fertilizerCost;
-				double exactBonus = hasFert ? peekHarvestExactBonus(fertilizerCost) : 0.0D;
-				int fertYield = hasFert ? (int) Math.floor(exactBonus + 1e-6D) : 0;
-				List<ItemStack> drops = computeHarvestDrops(crop, fertYield, fluidBonus);
+				if(fertilizerBuffer <= 0) {
+					tryAbsorbOneFertilizer();
+				}
+				boolean hasFertNow = fertilizerBuffer > 0;
+				boolean jinkelaNow = hasFertNow && fertilizerIsJinkela;
+				int fertYield = hasFertNow ? fertilizerBonus : 0;
+				List<ItemStack> drops = computeHarvestDrops(crop, fertYield, fluidBonus, jinkelaNow);
 				if(canInsertAllOutputs(drops)) {
 					insertAllOutputs(drops);
-					if(hasFert) {
-						this.fertilizerBonusRemainder = (float) Math.max(0.0D, exactBonus - fertYield);
-						consumeFertilizer(fertilizerCost);
-						if(fertilizerBuffer >= fertilizerCost) {
-							syncActiveFertilizerDisplay(fertilizerCost);
-						} else {
-							fertilizerSpeed = 1.0F;
-							fertilizerBonus = 0;
+					if(hasFertNow) {
+						fertilizerBuffer = Math.max(0, fertilizerBuffer - fertilizerCost);
+						if(fertilizerBuffer <= 0) {
+							resetFertilizerState();
 						}
 					}
 					growthProgress[i] = 0;
@@ -813,7 +920,7 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 		if(slot == SLOT_BATTERY) return stack.getItem() instanceof IBatteryItem;
 		if(slot == SLOT_FLUID_ID) return stack.getItem() instanceof IItemFluidIdentifier;
 		if(slot >= SLOT_CROP_START && slot < SLOT_CROP_START + CROP_COUNT) return isValidCrop(stack);
-		if(slot == SLOT_FERTILIZER) return isValidFertilizer(stack);
+		if(slot == SLOT_FERTILIZER) return isCompatibleWithActiveFertilizer(stack);
 		if(slot == SLOT_UPGRADE) return isValidUpgrade(stack);
 		return false;
 	}
@@ -826,7 +933,7 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 
 	@Override
 	public boolean canInsertItem(int slot, ItemStack stack, int side) {
-		return slot == SLOT_FERTILIZER && isValidFertilizer(stack);
+		return slot == SLOT_FERTILIZER && isCompatibleWithActiveFertilizer(stack);
 	}
 
 	@Override
@@ -834,94 +941,27 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 		return slot >= SLOT_OUTPUT_START && slot < SLOT_OUTPUT_START + OUTPUT_COUNT;
 	}
 
-	private void reconcileFertilizerQueue() {
-		if(fertilizerQueue.isEmpty() && fertilizerBuffer > 0) {
-			int amt = Math.min(MAX_FERTILIZER, fertilizerBuffer);
-			fertilizerQueue.add(new FertilizerDose(amt, Math.max(1.0F, fertilizerSpeed), Math.max(0, fertilizerBonus)));
-			fertilizerBuffer = amt;
-		} else if(!fertilizerQueue.isEmpty()) {
-			int total = 0;
-			for(int i = 0; i < fertilizerQueue.size(); ) {
-				FertilizerDose d = fertilizerQueue.get(i);
-				if(d == null || d.amount <= 0) {
-					fertilizerQueue.remove(i);
-				} else {
-					total += d.amount;
-					i++;
-				}
-			}
-			fertilizerBuffer = Math.min(MAX_FERTILIZER, total);
-		}
+	private void resetFertilizerState() {
+		this.fertilizerBuffer = 0;
+		this.fertilizerSpeed = 1.0F;
+		this.fertilizerBonus = 0;
+		this.fertilizerIsJinkela = false;
 	}
 
-	private void enqueueFertilizer(int charge, float speed, int bonus) {
-		int room = MAX_FERTILIZER - fertilizerBuffer;
-		int add = Math.min(charge, room);
-		if(add <= 0) return;
-		if(!fertilizerQueue.isEmpty()) {
-			FertilizerDose tail = fertilizerQueue.get(fertilizerQueue.size() - 1);
-			if(Math.abs(tail.speed - speed) < 1e-4F && tail.bonus == bonus) {
-				tail.amount += add;
-			} else {
-				fertilizerQueue.add(new FertilizerDose(add, speed, bonus));
-			}
-		} else {
-			fertilizerQueue.add(new FertilizerDose(add, speed, bonus));
-		}
-		fertilizerBuffer += add;
-	}
+	private void tryAbsorbOneFertilizer() {
+		ItemStack fertStack = slots[SLOT_FERTILIZER];
+		if(fertStack == null || !isCompatibleWithActiveFertilizer(fertStack)) return;
+		int charge = getFertilizerCharge(fertStack);
+		if(charge <= 0 || fertilizerBuffer > MAX_FERTILIZER - charge) return;
 
-	private double peekHarvestExactBonus(int cost) {
-		int rem = cost;
-		long weighted = 0L;
-		for(int i = 0; i < fertilizerQueue.size() && rem > 0; i++) {
-			FertilizerDose d = fertilizerQueue.get(i);
-			int take = Math.min(rem, d.amount);
-			weighted += (long) take * (long) d.bonus;
-			rem -= take;
-		}
-		return ((double) weighted / (double) Math.max(1, cost)) + this.fertilizerBonusRemainder;
-	}
-
-	private void syncActiveFertilizerDisplay(int cost) {
-		if(fertilizerQueue.isEmpty()) {
-			fertilizerSpeed = 1.0F;
-			fertilizerBonus = 0;
-			return;
-		}
-		int rem = Math.max(1, cost);
-		double spdSum = 0.0D;
-		int consumed = 0;
-		for(int i = 0; i < fertilizerQueue.size() && rem > 0; i++) {
-			FertilizerDose d = fertilizerQueue.get(i);
-			int take = Math.min(rem, d.amount);
-			spdSum += (double) take * (double) d.speed;
-			consumed += take;
-			rem -= take;
-		}
-		fertilizerSpeed = consumed > 0 ? (float) (spdSum / (double) consumed) : 1.0F;
-		fertilizerBonus = fertilizerQueue.get(0).bonus;
-	}
-
-	private void consumeFertilizer(int cost) {
-		int rem = cost;
-		while(!fertilizerQueue.isEmpty() && rem > 0) {
-			FertilizerDose head = fertilizerQueue.get(0);
-			int take = Math.min(rem, head.amount);
-			head.amount -= take;
-			rem -= take;
-			if(head.amount <= 0) {
-				fertilizerQueue.remove(0);
-			}
-		}
-		int total = 0;
-		for(int i = 0; i < fertilizerQueue.size(); i++) {
-			total += fertilizerQueue.get(i).amount;
-		}
-		fertilizerBuffer = total;
 		if(fertilizerBuffer <= 0) {
-			fertilizerBonusRemainder = 0.0F;
+			fertilizerSpeed = Math.max(1.0F, getFertilizerSpeed(fertStack));
+			fertilizerBonus = Math.max(0, getFertilizerBonusYield(fertStack));
+			fertilizerIsJinkela = isJinkela(fertStack);
 		}
+		decrStackSize(SLOT_FERTILIZER, 1);
+		fertilizerBuffer = Math.min(MAX_FERTILIZER, fertilizerBuffer + charge);
+		this.markDirty();
 	}
 
 	/**
@@ -959,6 +999,7 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 		buf.writeInt(this.fertilizerBuffer);
 		buf.writeFloat(this.fertilizerSpeed);
 		buf.writeInt(this.fertilizerBonus);
+		buf.writeBoolean(this.fertilizerIsJinkela);
 		buf.writeInt(this.activePowerCost);
 		buf.writeFloat(this.activeSpeedMultiplier);
 		for(int i = 0; i < CROP_COUNT; i++) {
@@ -982,6 +1023,7 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 		this.fertilizerBuffer = buf.readInt();
 		this.fertilizerSpeed = buf.readFloat();
 		this.fertilizerBonus = buf.readInt();
+		this.fertilizerIsJinkela = buf.readBoolean();
 		this.activePowerCost = buf.readInt();
 		this.activeSpeedMultiplier = buf.readFloat();
 		for(int i = 0; i < CROP_COUNT; i++) {
@@ -1002,33 +1044,35 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 		super.readFromNBT(nbt);
 		this.power = nbt.getLong("power");
 		tank.readFromNBT(nbt, "tank");
-		this.fertilizerBuffer = nbt.getInteger("fertilizer");
-		this.fertilizerSpeed = nbt.hasKey("fertSpd") ? nbt.getFloat("fertSpd") : 1.0F;
-		this.fertilizerBonus = nbt.getInteger("fertBonus");
-		this.fertilizerBonusRemainder = nbt.hasKey("fertBonusRem") ? nbt.getFloat("fertBonusRem") : 0.0F;
-		this.fertilizerQueue.clear();
-		if(nbt.hasKey("fertQueue", 9)) {
-			NBTTagList qList = nbt.getTagList("fertQueue", 10);
-			int total = 0;
-			for(int i = 0; i < qList.tagCount(); i++) {
-				NBTTagCompound tag = qList.getCompoundTagAt(i);
-				int amt = tag.getInteger("amt");
-				float spd = tag.getFloat("spd");
-				int bns = tag.getInteger("bns");
-				if(amt > 0) {
-					int capped = Math.min(amt, MAX_FERTILIZER - total);
-					if(capped > 0) {
-						this.fertilizerQueue.add(new FertilizerDose(capped, Math.max(1.0F, spd), Math.max(0, bns)));
-						total += capped;
+		this.fertilizerBuffer = Math.max(0, Math.min(MAX_FERTILIZER, nbt.getInteger("fertilizer")));
+		this.fertilizerSpeed = nbt.hasKey("fertSpd") ? Math.max(1.0F, nbt.getFloat("fertSpd")) : 1.0F;
+		this.fertilizerBonus = Math.max(0, nbt.getInteger("fertBonus"));
+		if(nbt.hasKey("fertJinkela")) {
+			this.fertilizerIsJinkela = nbt.getBoolean("fertJinkela");
+		} else {
+			// 兼容旧存档：从旧队列头或旧速度/增产字段迁移当前锁定肥料类型
+			if(nbt.hasKey("fertQueue", 9)) {
+				NBTTagList qList = nbt.getTagList("fertQueue", 10);
+				int total = 0;
+				boolean headSet = false;
+				for(int i = 0; i < qList.tagCount(); i++) {
+					NBTTagCompound tag = qList.getCompoundTagAt(i);
+					int amt = tag.getInteger("amt");
+					if(amt > 0) {
+						if(!headSet) {
+							this.fertilizerSpeed = Math.max(1.0F, tag.getFloat("spd"));
+							this.fertilizerBonus = Math.max(0, tag.getInteger("bns"));
+							headSet = true;
+						}
+						total += amt;
 					}
 				}
+				this.fertilizerBuffer = Math.min(MAX_FERTILIZER, total);
 			}
-			this.fertilizerBuffer = total;
-		} else if(this.fertilizerBuffer > 0) {
-			// 兼容旧存档：将单一肥料池迁移为首段队列条目
-			int amt = Math.min(MAX_FERTILIZER, this.fertilizerBuffer);
-			this.fertilizerQueue.add(new FertilizerDose(amt, Math.max(1.0F, this.fertilizerSpeed), Math.max(0, this.fertilizerBonus)));
-			this.fertilizerBuffer = amt;
+			this.fertilizerIsJinkela = (this.fertilizerBuffer > 0 && this.fertilizerSpeed >= 5.5F && this.fertilizerBonus >= 3);
+		}
+		if(this.fertilizerBuffer <= 0) {
+			resetFertilizerState();
 		}
 		for(int i = 0; i < CROP_COUNT; i++) {
 			fluidCostRemainder[i] = nbt.getFloat("fluidCostRemainder" + i);
@@ -1047,19 +1091,7 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 		nbt.setInteger("fertilizer", this.fertilizerBuffer);
 		nbt.setFloat("fertSpd", this.fertilizerSpeed);
 		nbt.setInteger("fertBonus", this.fertilizerBonus);
-		nbt.setFloat("fertBonusRem", this.fertilizerBonusRemainder);
-		NBTTagList qList = new NBTTagList();
-		for(int i = 0; i < this.fertilizerQueue.size(); i++) {
-			FertilizerDose d = this.fertilizerQueue.get(i);
-			if(d != null && d.amount > 0) {
-				NBTTagCompound tag = new NBTTagCompound();
-				tag.setInteger("amt", d.amount);
-				tag.setFloat("spd", d.speed);
-				tag.setInteger("bns", d.bonus);
-				qList.appendTag(tag);
-			}
-		}
-		nbt.setTag("fertQueue", qList);
+		nbt.setBoolean("fertJinkela", this.fertilizerIsJinkela);
 		for(int i = 0; i < CROP_COUNT; i++) {
 			nbt.setFloat("fluidCostRemainder" + i, fluidCostRemainder[i]);
 		}

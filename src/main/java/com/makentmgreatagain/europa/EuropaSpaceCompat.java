@@ -1466,7 +1466,7 @@ public final class EuropaSpaceCompat {
 	/**
 	 * 航天版隐藏机制适配（每 4 tick 服务端调用）：
 	 * 为航天版原生密封舱室（{@code AtmosphereBlob}，排除本附属已由 {@link EuropaCleanRoomManager} 处理的洗涤机/残留室）
-	 * 提供同款室内二氧化碳气肥促生长加成（2/5/10/15 kPa -> +25%/+35%/+45%/+100%），支持任意星球与空间站且零双倍叠加。
+	 * 提供同款室内二氧化碳气肥促生长加成（2/5/10/15 kPa -> +50%/+100%/+150%/+250%），支持任意星球与空间站且零双倍叠加。
 	 */
 	@SuppressWarnings("rawtypes")
 	public static void tickSpaceCo2CropBoost(World world) {
@@ -1555,7 +1555,7 @@ public final class EuropaSpaceCompat {
 				}
 
 				if(cells == null || cells.length == 0) continue;
-				if(samples > 256) samples = 256;
+				if(samples > 640) samples = 640;
 				for(int s = 0; s < samples; s++) {
 					ThreeInts pos = cells[world.rand.nextInt(cells.length)];
 					if(pos == null || pos.y <= 0 || pos.y >= 255) continue;

@@ -54,11 +54,11 @@ public class ContainerIndustrialCultivationStation extends Container {
 			}
 		}
 
-		// 8: 肥料槽
+		// 8: 肥料槽（单型锁定：缓冲未耗尽时只接收与当前缓冲增益相同的肥料）
 		this.addSlotToContainer(new Slot(te, TileEntityIndustrialCultivationStation.SLOT_FERTILIZER, 65, 63) {
 			@Override
 			public boolean isItemValid(ItemStack stack) {
-				return TileEntityIndustrialCultivationStation.isValidFertilizer(stack);
+				return te.isCompatibleWithActiveFertilizer(stack);
 			}
 		});
 
@@ -125,7 +125,7 @@ public class ContainerIndustrialCultivationStation extends Container {
 					return null;
 				}
 			} else if(TileEntityIndustrialCultivationStation.isValidFertilizer(stack)) {
-				if(!this.mergeItemStack(stack, 8, 9, false)) {
+				if(!te.isCompatibleWithActiveFertilizer(stack) || !this.mergeItemStack(stack, 8, 9, false)) {
 					return null;
 				}
 			} else if(TileEntityIndustrialCultivationStation.isValidCrop(stack)) {

@@ -1131,11 +1131,15 @@ container.industrial_cultivation_station=Industrial Cultivation Station
 mnga.cultivation.slot=Planting Slot #%d
 mnga.cultivation.growth=Growth Progress: %s
 mnga.cultivation.fert_buffer=Fertilizer Buffer
+mnga.cultivation.fert_jinkela=Jinkela (x6.0 / Giant Harvest)
+mnga.cultivation.fert_locked=Locked to active fertilizer until depleted
 mnga.cultivation.standby=Standby
 mnga.cultivation.fert_slot.title=Fertilizer Slot (Tiered Speed & Yield Boost)
 mnga.cultivation.fert_slot.tier1=Ash (x1.3) / Bone Meal & Biomass (x1.5)
 mnga.cultivation.fert_slot.tier2=Compressed Biomass (x2.0) / White Phosphorus & Phosphorus Crystals (x2.2)
 mnga.cultivation.fert_slot.tier3=Industrial Fertilizer (x3.0, +2 Bonus Yield)
+mnga.cultivation.fert_slot.tier4=Jinkela (x6.0, Giant Crop Drops)
+mnga.cultivation.fert_slot.lock_hint=Other fertilizer types are blocked until buffer empties
 container.supercritical_mhd_generator=Supercritical MHD Expansion Generator
 
 # ===== Petroleum-Coupled Malachite / Hematite Extraction =====

@@ -2133,7 +2133,7 @@ public class ModRecipes {
 				new ComparableStack(com.hbm.items.ModItems.item_expensive, 16, EnumExpensiveType.BRONZE_TUBES)));
 	}
 
-	/** 大型火力发电站：正常 16铸造钢板+8焊接钢板+16聚合物(或电木)+32耐火砖；昂贵翻倍另加4铆接固定钢板 */
+	/** 大型火力发电站：正常 32铸造钢板+16焊接钨板+16聚合物锭(或电木锭)+32耐火砖；昂贵 48铸造钢板+32焊接钨板+32聚合物锭(或电木锭)+64耐火砖+4铆接固定钢板 */
 	public static void addThermalStationAssemblyRecipe() {
 		if(hasGenericRecipe(AssemblyMachineRecipes.INSTANCE, "makentmgreatagain.thermalStation")) return;
 		RecipeRegistrar.add(AssemblyMachineRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.thermalStation")
@@ -2141,12 +2141,12 @@ public class ModRecipes {
 			.outputItems(new ItemStack(ModBlocks.large_thermal_power_station))
 			.inputItems(
 				new OreDictStack(STEEL.plateCast(), 32),
-				new OreDictStack(STEEL.plateWelded(), 16),
+				new OreDictStack(W.plateWelded(), 16),
 				new OreDictStack(ANY_PLASTIC.ingot(), 16),
 				new ComparableStack(com.hbm.items.ModItems.ingot_firebrick, 32))
-			.inputItemsEx( // 昂贵模式：板材/聚合物/耐火砖翻倍，另加 4 铆接固定钢板
+			.inputItemsEx( // 昂贵模式：板材/聚合物/耐火砖加量，另加 4 铆接固定钢板
 				new OreDictStack(STEEL.plateCast(), 48),
-				new OreDictStack(STEEL.plateWelded(), 32),
+				new OreDictStack(W.plateWelded(), 32),
 				new OreDictStack(ANY_PLASTIC.ingot(), 32),
 				new ComparableStack(com.hbm.items.ModItems.ingot_firebrick, 64),
 				new ComparableStack(com.hbm.items.ModItems.item_expensive, 4, EnumExpensiveType.STEEL_PLATING)));

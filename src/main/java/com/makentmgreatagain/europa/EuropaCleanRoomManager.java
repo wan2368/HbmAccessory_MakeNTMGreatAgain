@@ -333,8 +333,31 @@ public final class EuropaCleanRoomManager {
 		return tryActivateRoomAt(world, x, y, z);
 	}
 
-	/** 按需在指定坐标探测并激活一个无洗涤机多组分密闭室（仅由排/抽气设备、排液管、航天版通风口触发）。 */
+	/** 按需在指定坐标探测并激活一个无洗涤机多组分密闭室（默认失败负缓存 5 秒）。 */
 	public static EuropaRoomAtmosphere tryActivateRoomAt(World world, int x, int y, int z) {
+		return tryActivateRoomAt(world, x, y, z, FAILED_ACTIVATE_COOLDOWN_TICKS);
+	}
+
+	/** 按需在机器上方/周边寻找首个非气密空气格并尝试激活密闭室（仅当 100% 严格六向密闭时才会建池）。 */
+	public static EuropaRoomAtmosphere tryActivateRoomForMachine(World world, int x, int y, int z,
+			int maxDy, long failCooldownTicks) {
+		if(world == null || world.isRemote || world.provider == null) return null;
+		if(!isMultiGasSystemEnabled(world)) return null;
+		int probeY = y;
+		int clampedDy = Math.max(0, Math.min(6, maxDy));
+		for(int dy = 1; dy <= clampedDy; dy++) {
+			int cy = y + dy;
+			if(cy >= 253) break;
+			if(world.blockExists(x, cy, z) && !isAirtightBarrier(world, x, cy, z)) {
+				probeY = cy;
+				break;
+			}
+		}
+		return tryActivateRoomAt(world, x, probeY, z, failCooldownTicks);
+	}
+
+	/** 按需在指定坐标探测并激活一个无洗涤机多组分密闭室（仅由排/抽气设备、排液管、通风口、室内燃烧与排烟触发，必须 100% 严格密闭）。 */
+	public static EuropaRoomAtmosphere tryActivateRoomAt(World world, int x, int y, int z, long failCooldownTicks) {
 		if(world == null || world.isRemote || world.provider == null) return null;
 		if(!isMultiGasSystemEnabled(world)) return null;
 		if(y <= 1 || y >= 253 || !world.blockExists(x, y, z)) return null;
@@ -380,7 +403,8 @@ public final class EuropaCleanRoomManager {
 				} else if(dimCool.size() >= 512) {
 					dimCool.clear();
 				}
-				long cd = res.isUnloaded() ? 40L : FAILED_ACTIVATE_COOLDOWN_TICKS;
+				long baseCd = Math.max(40L, failCooldownTicks);
+				long cd = res.isUnloaded() ? 40L : baseCd;
 				dimCool.put(Long.valueOf(coarseKey), Long.valueOf(now + cd));
 			}
 			return null;
@@ -1006,7 +1030,7 @@ public final class EuropaCleanRoomManager {
 	/**
 	 * 隐藏机制（每 4 tick 服务端调用）：
 	 * <ul>
-	 *   <li>正常无毒气室内按 CO2 分压（2/5/10/15 kPa -> +25%/+35%/+45%/+100%）等价补发原版随机生长刻；</li>
+	 *   <li>正常无毒气室内按 CO2 分压（2/5/10/15 kPa -> +50%/+100%/+150%/+250%）等价补发原版随机生长刻；</li>
 	 *   <li>若室内存在中重度毒气/强腐蚀气，则自动压制作物生长加成；重度毒/酸气将使室内世界作物逐步枯萎（工业种植站与欧罗巴原生植物不受影响）。</li>
 	 * </ul>
 	 */
@@ -1115,7 +1139,7 @@ public final class EuropaCleanRoomManager {
 				samples++;
 			}
 			if(samples <= 0) continue;
-			if(samples > 512) samples = 512;
+			if(samples > 820) samples = 820;
 
 			for(int s = 0; s < samples; s++) {
 				int rx = cells.minX + world.rand.nextInt(cells.sizeX);

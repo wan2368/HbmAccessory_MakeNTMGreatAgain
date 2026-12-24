@@ -1268,11 +1268,13 @@ public final class HotGasNetworkSolver {
 			}
 		}
 
+		boolean netHasScrubber = !scrubbers.isEmpty();
 		for(int i = 0; i < sources.size(); i++) {
 			SourceLink s = sources.get(i);
 			double avgF = s.flowAvgSum / SUBSTEPS;
 			double avgPg = s.gaugePaSum / SUBSTEPS;
 			s.source.reportExhaustOutletState(avgPg, avgF);
+			s.source.reportExhaustTreatmentConnected(netHasScrubber);
 			if(s.targetDuct != null && s.targetDuctDirIdx >= 0) {
 				s.targetDuct.portFlowKgS[s.targetDuctDirIdx] = -avgF;
 			}

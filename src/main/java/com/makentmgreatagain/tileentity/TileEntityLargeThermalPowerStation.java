@@ -79,6 +79,8 @@ public class TileEntityLargeThermalPowerStation extends com.hbm.tileentity.TileE
     private double ashAcc;
     /** 流体消耗小数累加器：比例量不足1mB的部分攒到下一tick */
     private double fluidAcc;
+    /** 烟尘产出小数累加器（非液氧助燃时按 CO2 速率的 1/10 累计） */
+    private double smokeAcc;
 
     /** 只认压缩空气/液氧的单罐，默认识别压缩空气 */
     public final FluidTank[] tanks = new FluidTank[] { new FluidTank(Fluids.AIR, MAX_FLUID) };
@@ -187,55 +189,68 @@ public class TileEntityLargeThermalPowerStation extends com.hbm.tileentity.TileE
         lastConsumption = 0;
         int burn = heatPerTick();
         boolean rsPaused = com.makentmgreatagain.util.AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, getPowerPorts());
-        if(enabled && !rsPaused && heat >= burn && com.makentmgreatagain.hook.EuropaMachineEnvHook.consumeCombustionOxygen(this, true)) {
-            heat -= burn;
-            lastConsumption = burn;
-            long prod = POWER_BASE;
-
-            // 流体助推：烧 3 热值耗 10mB 压缩空气 / 2mB 液氧，按耗热同比；
-            // 攒够整数 mB 且罐里够才消耗并助推，比例发电量不缩放
+        if(enabled && !rsPaused && heat >= burn) {
             FluidType type = tanks[0].getTankType();
             int perHeat = sameFluid(type, Fluids.AIR) ? AIR_PER_HEAT
                     : sameFluid(type, Fluids.OXYGEN) ? OXY_PER_HEAT : 0;
-            if(perHeat > 0) {
-                double nextAcc = fluidAcc + burn * perHeat / (double) HEAT_PER_TICK;
-                int need = (int) Math.floor(nextAcc);
-                if(need > 0 && tanks[0].getFill() >= need) {
-                    fluidAcc = nextAcc - need;
-                    tanks[0].setFill(tanks[0].getFill() - need);
-                    prod += sameFluid(type, Fluids.AIR) ? POWER_AIR : POWER_OXY;
-                } else if(need > 0) {
+            double nextAcc = (perHeat > 0) ? (fluidAcc + burn * perHeat / (double) HEAT_PER_TICK) : 0.0D;
+            int need = (perHeat > 0) ? (int) Math.floor(nextAcc) : 0;
+            boolean hasInternalBoost = (perHeat > 0) && (need > 0 ? tanks[0].getFill() >= need : tanks[0].getFill() > 0);
+            boolean usedInternalOxy = hasInternalBoost && sameFluid(type, Fluids.OXYGEN);
+
+            // 内部无助燃剂时才依赖并消耗环境氧气（产生等量 CO2，随速度升级缩放）；
+            // 内部有助燃剂（压缩空气/液氧）时免环境氧检查且不消耗大气氧气
+            boolean canBurn = hasInternalBoost
+                    || com.makentmgreatagain.hook.EuropaMachineEnvHook.consumeCombustionOxygen(this, true);
+            if(canBurn) {
+                heat -= burn;
+                lastConsumption = burn;
+                long prod = POWER_BASE;
+
+                // 流体助推：烧 3 热值耗 10mB 压缩空气 / 2mB 液氧，按耗热同比
+                if(hasInternalBoost) {
+                    if(need > 0) {
+                        fluidAcc = nextAcc - need;
+                        tanks[0].setFill(tanks[0].getFill() - need);
+                    } else {
+                        fluidAcc = nextAcc;
+                    }
+                    prod += usedInternalOxy ? POWER_OXY : POWER_AIR;
+                } else {
                     // 缺流体时清零小数累计，避免干烧期间攒出欠债，复供时一口气吞光罐内流体
                     fluidAcc = 0;
-                } else {
-                    fluidAcc = nextAcc;
                 }
-            } else {
-                fluidAcc = 0;
-            }
 
-            prod = (long) (prod * speedPowerMult() * (1D + efficiencyBonus()));
-            power = Math.min(MAX_POWER, power + prod);
-            lastProduction = prod;
+                prod = (long) (prod * speedPowerMult() * (1D + efficiencyBonus()));
+                power = Math.min(MAX_POWER, power + prod);
+                lastProduction = prod;
 
-            // 污染：燃烧期间每秒 0.08 烟炱（较原版 0.32 降低 75%），不排重金属。
-            // 烟雾进罐经接口/排气管送烟囱冒烟；不接烟囱时罐满溢出直排，同样污染周围
-            if(worldObj.getTotalWorldTime() % 20 == 0) {
-                this.pollute(PollutionType.SOOT, 0.08F);
-            }
+                // 烟尘：内部/环境为非液氧（如压缩空气或常规环境气体）时产生烟尘，速度下调为 CO2 产出速率的 1/50；
+                // 仅写入内部 smoke 罐，玩家可通过排气管接烟囱抽走避免室内污染；
+                // 使用内部液氧助燃时不产生烟尘
+                if(!usedInternalOxy) {
+                    double co2PerTick = com.makentmgreatagain.hook.EuropaMachineEnvHook.getCombustionO2PerSecond(this) / 20.0D;
+                    smokeAcc += co2PerTick / 50.0D;
+                    int wholeSmoke = (int) Math.floor(smokeAcc);
+                    if(wholeSmoke > 0) {
+                        smokeAcc -= wholeSmoke;
+                        this.pollute(PollutionType.SOOT, wholeSmoke / 100.0F);
+                    }
+                }
 
-            // 灰烬：每 3 热值 +1（与耗热同比）；灰烬槽满时暂停积攒，避免吞进度
-            ashAcc += burn / (double) HEAT_PER_TICK;
-            int whole = (int) Math.floor(ashAcc);
-            ashAcc -= whole;
-            for(int i = 0; i < whole; i++) {
-                if(ash < ASH_PER_SOOT - 1) {
-                    ash++;
-                } else if(canInsertSoot()) {
-                    insertSoot();
-                    ash = 0;
-                } else {
-                    break;
+                // 灰烬：每 3 热值 +1（与耗热同比）；灰烬槽满时暂停积攒，避免吞进度
+                ashAcc += burn / (double) HEAT_PER_TICK;
+                int whole = (int) Math.floor(ashAcc);
+                ashAcc -= whole;
+                for(int i = 0; i < whole; i++) {
+                    if(ash < ASH_PER_SOOT - 1) {
+                        ash++;
+                    } else if(canInsertSoot()) {
+                        insertSoot();
+                        ash = 0;
+                    } else {
+                        break;
+                    }
                 }
             }
         }

@@ -67,4 +67,10 @@ public interface IExhaustGasSource {
 	 */
 	default void reportExhaustOutletState(double gaugePressurePa, double actualMassFlowKgS) {
 	}
+
+	/**
+	 * 由热气管网求解器每 tick 回写该气源所在连通管网中是否接入了尾气处理机（无论是否串联余热锅炉）。
+	 */
+	default void reportExhaustTreatmentConnected(boolean hasTreatmentUnit) {
+	}
 }

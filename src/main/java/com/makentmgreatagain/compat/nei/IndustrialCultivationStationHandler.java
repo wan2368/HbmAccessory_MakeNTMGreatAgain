@@ -9,6 +9,8 @@ import java.util.List;
 import com.hbm.blocks.generic.BlockNTMFlower.EnumFlowerType;
 import com.hbm.lib.RefStrings;
 import com.hbm.util.i18n.I18nUtil;
+import com.makentmgreatagain.init.ModItems;
+import com.makentmgreatagain.tileentity.TileEntityIndustrialCultivationStation;
 
 import codechicken.nei.NEIServerUtils;
 import codechicken.nei.PositionedStack;
@@ -43,19 +45,19 @@ public class IndustrialCultivationStationHandler extends TemplateRecipeHandler {
 	private static final int ARROW_X = 74;
 	private static final int ARROW_Y = 14;
 
-	private static final int IN_X = 48;
-	private static final int IN_Y = 24;
-	private static final int OUT_X = 102;
-	private static final int OUT_Y = 24;
-
-	/** 一条配方：种下去的种子 + 一次收获的产物（基础产量，不含肥料 / 二氧化碳加成） */
+	/** 一条配方：常规（1 种子 -> 1 产物）或金坷垃巨型催熟（种子 + 金坷垃 -> 1~3 产物） */
 	private static final class CropRecipe {
-		public final ItemStack seed;
-		public final ItemStack output;
+		public final ItemStack[] inputs;
+		public final ItemStack[] outputs;
 
 		CropRecipe(ItemStack seed, ItemStack output) {
-			this.seed = seed;
-			this.output = output;
+			this.inputs = new ItemStack[] { seed };
+			this.outputs = new ItemStack[] { output };
+		}
+
+		CropRecipe(ItemStack[] inputs, ItemStack[] outputs) {
+			this.inputs = inputs;
+			this.outputs = outputs;
 		}
 	}
 
@@ -63,43 +65,70 @@ public class IndustrialCultivationStationHandler extends TemplateRecipeHandler {
 
 		public final CropRecipe recipe;
 		public final PositionedStack machine;
-		public final PositionedStack seed;
-		public final PositionedStack output;
+		public final PositionedStack[] inputs;
+		public final PositionedStack[] outputs;
 
 		public CultivationCachedRecipe(CropRecipe recipe) {
 			this.recipe = recipe;
 			this.machine = new PositionedStack(new ItemStack(com.makentmgreatagain.init.ModBlocks.industrial_cultivation_station), MACHINE_X, MACHINE_Y);
-			this.seed = new PositionedStack(recipe.seed, IN_X, IN_Y);
-			this.output = new PositionedStack(recipe.output, OUT_X, OUT_Y);
+
+			int[][] inPos = getInputSlotPositions(recipe.inputs.length);
+			this.inputs = new PositionedStack[recipe.inputs.length];
+			for(int i = 0; i < recipe.inputs.length; i++) {
+				this.inputs[i] = new PositionedStack(recipe.inputs[i].copy(), inPos[i][0], inPos[i][1]);
+			}
+
+			int[][] outPos = getOutputSlotPositions(recipe.outputs.length);
+			this.outputs = new PositionedStack[recipe.outputs.length];
+			for(int i = 0; i < recipe.outputs.length; i++) {
+				this.outputs[i] = new PositionedStack(recipe.outputs[i].copy(), outPos[i][0], outPos[i][1]);
+			}
 		}
 
 		@Override
 		public List<PositionedStack> getIngredients() {
-			return Arrays.asList(this.seed);
+			return Arrays.asList(this.inputs);
 		}
 
 		@Override
 		public PositionedStack getResult() {
-			return this.output;
+			return null;
 		}
 
 		@Override
 		public List<PositionedStack> getOtherStacks() {
-			return Arrays.asList(this.machine);
+			List<PositionedStack> other = new ArrayList<PositionedStack>(this.outputs.length + 1);
+			other.addAll(Arrays.asList(this.outputs));
+			other.add(this.machine);
+			return other;
+		}
+	}
+
+	private static int[][] getInputSlotPositions(int count) {
+		if(count == 1) return new int[][] { { 48, 24 } };
+		return new int[][] { { 30, 24 }, { 48, 24 } };
+	}
+
+	private static int[][] getOutputSlotPositions(int count) {
+		switch(count) {
+		case 1: return new int[][] { { 102, 24 } };
+		case 2: return new int[][] { { 102, 24 }, { 120, 24 } };
+		case 3: return new int[][] { { 102, 24 }, { 120, 24 }, { 138, 24 } };
+		default: return new int[][] { { 102, 15 }, { 120, 15 }, { 102, 33 }, { 120, 33 } };
 		}
 	}
 
 	/* ---- 建表与查询 ---- */
 
 	/**
-	 * 工业种植站支持的作物表。
+	 * 工业种植站支持的作物表（常规种植 + 金坷垃巨型催熟）。
 	 *
-	 * <p>顺序与 {@code computeHarvestDrops} 的分支顺序一致，便于对照维护。</p>
+	 * <p>顺序与 {@code computeHarvestDrops} / {@code getJinkelaGiantBaseDrops} 一致，便于对照维护。</p>
 	 */
 	private static List<CropRecipe> baseRecipes() {
 		List<CropRecipe> list = new ArrayList<CropRecipe>();
 
-		// 原版作物
+		// 1. 常规基础产出（不含肥料 / 二氧化碳加成）
 		list.add(new CropRecipe(new ItemStack(Items.wheat_seeds), new ItemStack(Items.wheat, 2)));
 		list.add(new CropRecipe(new ItemStack(Items.carrot), new ItemStack(Items.carrot, 3)));
 		list.add(new CropRecipe(new ItemStack(Items.potato), new ItemStack(Items.potato, 3)));
@@ -114,12 +143,43 @@ public class IndustrialCultivationStationHandler extends TemplateRecipeHandler {
 		list.add(new CropRecipe(new ItemStack(Blocks.brown_mushroom), new ItemStack(Blocks.brown_mushroom, 2)));
 		list.add(new CropRecipe(new ItemStack(Blocks.red_mushroom), new ItemStack(Blocks.red_mushroom, 2)));
 
-		// HBM 大麻（WEED）
+		// HBM 大麻（WEED）、毛地黄（FOXGLOVE）、烟草（TOBACCO）、颠茄（NIGHTSHADE）
 		list.add(new CropRecipe(new ItemStack(com.hbm.blocks.ModBlocks.plant_flower, 1, EnumFlowerType.WEED.ordinal()),
 				new ItemStack(com.hbm.blocks.ModBlocks.plant_flower, 2, EnumFlowerType.WEED.ordinal())));
+		list.add(new CropRecipe(new ItemStack(com.hbm.blocks.ModBlocks.plant_flower, 1, EnumFlowerType.FOXGLOVE.ordinal()),
+				new ItemStack(com.hbm.blocks.ModBlocks.plant_flower, 2, EnumFlowerType.FOXGLOVE.ordinal())));
+		list.add(new CropRecipe(new ItemStack(com.hbm.blocks.ModBlocks.plant_flower, 1, EnumFlowerType.TOBACCO.ordinal()),
+				new ItemStack(com.hbm.blocks.ModBlocks.plant_flower, 2, EnumFlowerType.TOBACCO.ordinal())));
+		list.add(new CropRecipe(new ItemStack(com.hbm.blocks.ModBlocks.plant_flower, 1, EnumFlowerType.NIGHTSHADE.ordinal()),
+				new ItemStack(com.hbm.blocks.ModBlocks.plant_flower, 2, EnumFlowerType.NIGHTSHADE.ordinal())));
 
 		// 原版向日葵：一株只掉 1 个自身，不产种子
 		list.add(new CropRecipe(new ItemStack(Blocks.double_plant, 1, 0), new ItemStack(Blocks.double_plant, 1, 0)));
+
+		// 2. 金坷垃巨型催熟产出（直接复用 TileEntityIndustrialCultivationStation#getJinkelaGiantBaseDrops 保证严格同步）
+		if(ModItems.jinkela != null) {
+			ItemStack[] giantSeeds = new ItemStack[] {
+				new ItemStack(com.hbm.blocks.ModBlocks.plant_flower, 1, EnumFlowerType.WEED.ordinal()),
+				new ItemStack(com.hbm.blocks.ModBlocks.plant_flower, 1, EnumFlowerType.FOXGLOVE.ordinal()),
+				new ItemStack(com.hbm.blocks.ModBlocks.plant_flower, 1, EnumFlowerType.TOBACCO.ordinal()),
+				new ItemStack(com.hbm.blocks.ModBlocks.plant_flower, 1, EnumFlowerType.NIGHTSHADE.ordinal()),
+				new ItemStack(Blocks.red_mushroom),
+				new ItemStack(Blocks.brown_mushroom),
+				new ItemStack(Items.reeds),
+				new ItemStack(Blocks.cactus),
+				new ItemStack(Items.melon_seeds),
+				new ItemStack(Items.pumpkin_seeds)
+			};
+			ItemStack jinkela = new ItemStack(ModItems.jinkela, 1);
+			for(ItemStack seed : giantSeeds) {
+				List<ItemStack> drops = TileEntityIndustrialCultivationStation.getJinkelaGiantBaseDrops(seed);
+				if(drops != null && !drops.isEmpty()) {
+					list.add(new CropRecipe(
+							new ItemStack[] { seed, jinkela.copy() },
+							drops.toArray(new ItemStack[drops.size()])));
+				}
+			}
+		}
 
 		return list;
 	}
@@ -141,8 +201,11 @@ public class IndustrialCultivationStationHandler extends TemplateRecipeHandler {
 		}
 
 		for(CropRecipe recipe : baseRecipes()) {
-			if(NEIServerUtils.areStacksSameTypeCrafting(recipe.output, result)) {
-				arecipes.add(new CultivationCachedRecipe(recipe));
+			for(ItemStack out : recipe.outputs) {
+				if(NEIServerUtils.areStacksSameTypeCrafting(out, result)) {
+					arecipes.add(new CultivationCachedRecipe(recipe));
+					break;
+				}
 			}
 		}
 	}
@@ -157,8 +220,11 @@ public class IndustrialCultivationStationHandler extends TemplateRecipeHandler {
 		}
 
 		for(CropRecipe recipe : baseRecipes()) {
-			if(NEIServerUtils.areStacksSameTypeCrafting(recipe.seed, ingredient)) {
-				arecipes.add(new CultivationCachedRecipe(recipe));
+			for(ItemStack in : recipe.inputs) {
+				if(NEIServerUtils.areStacksSameTypeCrafting(in, ingredient)) {
+					arecipes.add(new CultivationCachedRecipe(recipe));
+					break;
+				}
 			}
 		}
 	}
@@ -220,8 +286,12 @@ public class IndustrialCultivationStationHandler extends TemplateRecipeHandler {
 
 		CultivationCachedRecipe rec = (CultivationCachedRecipe) arecipes.get(recipe);
 
-		drawSlot(rec.seed.relx, rec.seed.rely);
-		drawSlot(rec.output.relx, rec.output.rely);
+		for(PositionedStack in : rec.inputs) {
+			drawSlot(in.relx, in.rely);
+		}
+		for(PositionedStack out : rec.outputs) {
+			drawSlot(out.relx, out.rely);
+		}
 		drawSlot(MACHINE_X, MACHINE_Y);
 
 		// HBM 标准竖向向下箭头

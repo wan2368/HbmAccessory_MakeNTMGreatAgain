@@ -1062,11 +1062,15 @@ container.industrial_cultivation_station=工业种植站
 mnga.cultivation.slot=种植位 #%d
 mnga.cultivation.growth=生长进度: %s
 mnga.cultivation.fert_buffer=肥料缓冲
+mnga.cultivation.fert_jinkela=金坷垃 (x6.0 / 巨型催熟)
+mnga.cultivation.fert_locked=已锁定当前肥料增益，耗尽后可更换
 mnga.cultivation.standby=待机
 mnga.cultivation.fert_slot.title=肥料槽(支持分级加速与增产)
-mnga.cultivation.fert_slot.tier1=灰烬 (x1.3) / 骨粉 & 生物质 (x1.5)
-mnga.cultivation.fert_slot.tier2=压缩生物质 (x2.0) / 白磷 & 磷晶体 (x2.2)
-mnga.cultivation.fert_slot.tier3=HBM 化肥 (x3.0, 额外 +2 产物)
+mnga.cultivation.fert_slot.tier1=木灰/灰尘 (x1.3) / 骨粉 & 生物质 (x1.5)
+mnga.cultivation.fert_slot.tier2=压缩生物质 (x2.0) / 白磷锭 & 磷晶体 (x2.2)
+mnga.cultivation.fert_slot.tier3=工业肥料 (x3.0, 额外 +2 产物)
+mnga.cultivation.fert_slot.tier4=金坷垃 (x6.0, 产出巨型催熟产物)
+mnga.cultivation.fert_slot.lock_hint=缓冲未耗尽前，无法放入其他增益的肥料
 container.supercritical_mhd_generator=超临界磁流体膨胀发电机
 
 # ===== 石油耦合孔雀石 / 赤铁矿二阶萃矿线 =====

@@ -89,14 +89,19 @@ public class GUIIndustrialCultivationStation extends GuiInfoContainer {
 			}
 		}
 
-		// 肥料储备条悬停提示：仅显示储备与当前生效增速
+		// 肥料储备条悬停提示：显示储备、当前生效增益与锁定状态
 		if(isInRect(mouseX, mouseY, FERT_BAR_X, FERT_BAR_Y - 1, FERT_BAR_W, FERT_BAR_H + 2)) {
 			List<String> tip = new ArrayList<String>();
 			tip.add(EnumChatFormatting.GOLD + I18n.format("mnga.cultivation.fert_buffer"));
-			String effect = te.fertilizerBuffer >= TileEntityIndustrialCultivationStation.FERTILIZER_PER_HARVEST
-					? String.format("x%.1f / +%d", te.fertilizerSpeed, te.fertilizerBonus)
-					: I18n.format("mnga.cultivation.standby");
-			tip.add(te.fertilizerBuffer + " / " + TileEntityIndustrialCultivationStation.MAX_FERTILIZER + "  " + EnumChatFormatting.GREEN + effect);
+			if(te.fertilizerBuffer > 0) {
+				String effect = te.fertilizerIsJinkela
+						? (EnumChatFormatting.GOLD + I18n.format("mnga.cultivation.fert_jinkela"))
+						: (EnumChatFormatting.GREEN + String.format("x%.1f / +%d", te.fertilizerSpeed, te.fertilizerBonus));
+				tip.add(te.fertilizerBuffer + " / " + TileEntityIndustrialCultivationStation.MAX_FERTILIZER + "  " + effect);
+				tip.add(EnumChatFormatting.GRAY + I18n.format("mnga.cultivation.fert_locked"));
+			} else {
+				tip.add(te.fertilizerBuffer + " / " + TileEntityIndustrialCultivationStation.MAX_FERTILIZER + "  " + EnumChatFormatting.GREEN + I18n.format("mnga.cultivation.standby"));
+			}
 			this.func_146283_a(tip, mouseX, mouseY);
 		}
 
@@ -109,6 +114,8 @@ public class GUIIndustrialCultivationStation extends GuiInfoContainer {
 			tip.add(EnumChatFormatting.GRAY + I18n.format("mnga.cultivation.fert_slot.tier1"));
 			tip.add(EnumChatFormatting.GRAY + I18n.format("mnga.cultivation.fert_slot.tier2"));
 			tip.add(EnumChatFormatting.GRAY + I18n.format("mnga.cultivation.fert_slot.tier3"));
+			tip.add(EnumChatFormatting.GOLD + I18n.format("mnga.cultivation.fert_slot.tier4"));
+			tip.add(EnumChatFormatting.DARK_GRAY + I18n.format("mnga.cultivation.fert_slot.lock_hint"));
 			this.func_146283_a(tip, mouseX, mouseY);
 		}
 	}
@@ -159,8 +166,10 @@ public class GUIIndustrialCultivationStation extends GuiInfoContainer {
 			int fw = Math.max(1, Math.round(fRatio * FERT_BAR_W));
 			int fx = guiLeft + FERT_BAR_X;
 			int fy = guiTop + FERT_BAR_Y;
-			drawRect(fx, fy, fx + fw, fy + FERT_BAR_H, 0xFFE6B830);
-			drawRect(fx, fy, fx + fw, fy + 1, 0xFFFFDF70);
+			int mainCol = te.fertilizerIsJinkela ? 0xFFFFC818 : 0xFFE6B830;
+			int hiCol = te.fertilizerIsJinkela ? 0xFFFFF490 : 0xFFFFDF70;
+			drawRect(fx, fy, fx + fw, fy + FERT_BAR_H, mainCol);
+			drawRect(fx, fy, fx + fw, fy + 1, hiCol);
 		}
 	}
 

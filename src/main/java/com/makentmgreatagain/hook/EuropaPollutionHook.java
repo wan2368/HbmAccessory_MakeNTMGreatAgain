@@ -60,14 +60,21 @@ public final class EuropaPollutionHook {
 		if(Boolean.TRUE.equals(DIRECT_OUTDOOR_BYPASS.get())) return false;
 		if(world == null || world.isRemote || world.provider == null || type == null || amount <= 0.0F) return false;
 		if(!EuropaCleanRoomManager.isMultiGasSystemEnabled(world)) return false;
-		if(!EuropaCleanRoomManager.hasAnyRoomsInDimension(world.provider.dimensionId)) return false;
 
-		// 烟囱底座常位于室内，但烟囱顶口若已伸出屋顶到室外，应正常写入室外 PollutionHandler
+		boolean isEuropa = EuropaLostMode.isEuropaWorld(world);
+		boolean hasRooms = EuropaCleanRoomManager.hasAnyRoomsInDimension(world.provider.dimensionId);
+		if(isEuropa && !hasRooms) return false;
+
+		// 烟囱底座常位于室内，但烟囱顶口若已伸出屋顶到室外，应正常写入室外 PollutionHandler；
+		// 仅当烟囱顶口本身也被困在严格密闭室内时，才按需激活并将烟雾截留于室内
 		if(world.blockExists(x, y, z)) {
 			TileEntity te = world.getTileEntity(x, y, z);
 			if(te instanceof TileEntityChimneyBase) {
 				int exhaustY = (te instanceof TileEntityChimneyIndustrial) ? (y + 23) : (y + 13);
-				EuropaRoomAtmosphere topRoom = EuropaCleanRoomManager.getRoomAtmosphereAt(world, x, exhaustY, z);
+				EuropaRoomAtmosphere topRoom = hasRooms ? EuropaCleanRoomManager.getRoomAtmosphereAt(world, x, exhaustY, z) : null;
+				if(topRoom == null && !isEuropa) {
+					topRoom = EuropaCleanRoomManager.tryActivateRoomAt(world, x, exhaustY, z, 160L);
+				}
 				if(topRoom == null) {
 					return false;
 				}
@@ -76,9 +83,9 @@ public final class EuropaPollutionHook {
 			}
 		}
 
-		EuropaRoomAtmosphere room = EuropaCleanRoomManager.getRoomAtmosphereAt(world, x, y, z);
-		if(room == null) {
-			room = EuropaCleanRoomManager.getRoomAtmosphereAt(world, x, y + 1, z);
+		EuropaRoomAtmosphere room = hasRooms ? EuropaCleanRoomManager.getRoomAtmosphereAtColumn(world, x, y, z, 2) : null;
+		if(room == null && !isEuropa) {
+			room = EuropaCleanRoomManager.tryActivateRoomForMachine(world, x, y, z, 3, 160L);
 		}
 		if(room != null && (room.isCompliantCleanRoom() || room.getStatus() == EuropaRoomAtmosphere.STATUS_DEPRESSURIZING)) {
 			room.injectIndoorPollution(type, amount);
