@@ -70,6 +70,11 @@ public class AchHandler {
     private final Map<UUID, Long> mambaLandVerifyAt = new HashMap<UUID, Long>();
     /** 「图片仅供参考」：记录玩家近期在熔炉原料槽放入/观察到含砷金矿的有效截止时间（5 分钟窗口） */
     private final Map<UUID, Long> refractorySmeltWatch = new HashMap<UUID, Long>();
+    /** 「西西弗斯」：记录玩家主背包当前「没有东西」数量，用于还原 1.7.10 Shift 取出熔炉产物时被清零的 stackSize */
+    private final Map<UUID, Integer> lastInvNothingCount = new HashMap<UUID, Integer>();
+    /** 兼容未触发 ItemSmeltedEvent 的 HBM 微波炉 / RTG 炉：记录上 tick 打开的容器与输出槽「没有东西」数量 */
+    private final Map<UUID, Container> lastSpecialFurnaceContainer = new HashMap<UUID, Container>();
+    private final Map<UUID, Integer> lastSpecialFurnaceOutNothing = new HashMap<UUID, Integer>();
 
     /* ================= 挖矿 ================= */
 
@@ -200,6 +205,7 @@ public class AchHandler {
         if (player == null || player.worldObj == null || player.worldObj.isRemote) return;
 
         checkRealMambaFall(player);
+        trackScheeliteSmeltAssist(player);
 
         if (player.ticksExisted % SCAN_INTERVAL != 0) return;
 
@@ -214,14 +220,39 @@ public class AchHandler {
         mambaPeakFall.remove(uid);
         mambaLandVerifyAt.remove(uid);
         refractorySmeltWatch.remove(uid);
+        lastInvNothingCount.remove(uid);
+        lastSpecialFurnaceContainer.remove(uid);
+        lastSpecialFurnaceOutNothing.remove(uid);
     }
 
-    /** 「图片仅供参考」：从熔炉取出金粒且此前熔炉输入过含砷难处理金矿时解锁。 */
+    /**
+     * 熔炉产出事件：
+     * <ul>
+     *   <li>取出「没有东西」（白钨矿白烧唯一熔炉产物）→ 累计计入隐藏成就「西西弗斯」（1000 次）；</li>
+     *   <li>取出金粒且近期炉内放过含砷难处理金矿 → 解锁「图片仅供参考」。</li>
+     * </ul>
+     */
     @SubscribeEvent
     public void onItemSmelted(PlayerEvent.ItemSmeltedEvent event) {
         if (event == null || event.player == null || event.smelting == null) return;
         if (event.player.worldObj == null || event.player.worldObj.isRemote) return;
-        if (event.smelting.getItem() != Items.gold_nugget) return;
+
+        Item smeltedItem = event.smelting.getItem();
+        if (com.hbm.items.ModItems.nothing != null && smeltedItem == com.hbm.items.ModItems.nothing) {
+            UUID uid = event.player.getUniqueID();
+            int curInv = countNothingInMainInv(event.player);
+            Integer prevInvObj = lastInvNothingCount.get(uid);
+            int invDelta = (prevInvObj != null) ? (curInv - prevInvObj.intValue()) : 0;
+            lastInvNothingCount.put(uid, Integer.valueOf(curInv));
+
+            // 1.7.10 Shift 批量取出熔炉产物时，mergeItemStack 会先把 event.smelting.stackSize 减为 0 或剩余数，
+            // 此时背包已收到真实增量，取 invDelta（上限 64）；普通左/右键拿到鼠标上或 Q 丢出时用 stackSize。
+            int count = (invDelta > 0) ? Math.min(invDelta, 64) : Math.max(1, event.smelting.stackSize);
+            ModAchievements.addScheeliteSmelted(event.player, count);
+            return;
+        }
+
+        if (smeltedItem != Items.gold_nugget) return;
 
         UUID uid = event.player.getUniqueID();
         Long expire = refractorySmeltWatch.get(uid);
@@ -229,6 +260,73 @@ public class AchHandler {
             refractorySmeltWatch.remove(uid);
             ModAchievements.unlock(event.player, ModAchievements.refractory_gold_smelt);
         }
+    }
+
+    /**
+     * 辅助追踪熔炉白烧白钨矿：
+     * <ol>
+     *   <li>打开任意非背包容器时每 tick（关闭时每 5 tick）刷新玩家主背包「没有东西」基线，供 Shift 批量取出还原精确数量；</li>
+     *   <li>对未走 {@code SlotSmelting} 的 HBM 微波炉与 RTG 炉，监测输出槽「没有东西」减少量并累加。</li>
+     * </ol>
+     */
+    private void trackScheeliteSmeltAssist(EntityPlayer player) {
+        if (com.hbm.items.ModItems.nothing == null) return;
+        UUID uid = player.getUniqueID();
+        Container c = player.openContainer;
+        boolean containerOpen = (c != null && c != player.inventoryContainer);
+
+        if (containerOpen) {
+            int specialOutIdx = getSpecialFurnaceOutputSlot(c);
+            if (specialOutIdx >= 0 && c.inventorySlots != null && specialOutIdx < c.inventorySlots.size()) {
+                Slot outSlot = (Slot) c.inventorySlots.get(specialOutIdx);
+                int curOut = countNothingInStack(outSlot != null ? outSlot.getStack() : null);
+                Container prevContainer = lastSpecialFurnaceContainer.get(uid);
+                if (prevContainer == c) {
+                    Integer prevOut = lastSpecialFurnaceOutNothing.get(uid);
+                    if (prevOut != null && prevOut.intValue() > curOut) {
+                        ModAchievements.addScheeliteSmelted(player, prevOut.intValue() - curOut);
+                    }
+                }
+                lastSpecialFurnaceContainer.put(uid, c);
+                lastSpecialFurnaceOutNothing.put(uid, Integer.valueOf(curOut));
+            } else {
+                lastSpecialFurnaceContainer.remove(uid);
+                lastSpecialFurnaceOutNothing.remove(uid);
+            }
+            lastInvNothingCount.put(uid, Integer.valueOf(countNothingInMainInv(player)));
+        } else {
+            lastSpecialFurnaceContainer.remove(uid);
+            lastSpecialFurnaceOutNothing.remove(uid);
+            if (player.ticksExisted % 5 == 0) {
+                lastInvNothingCount.put(uid, Integer.valueOf(countNothingInMainInv(player)));
+            }
+        }
+    }
+
+    private static int getSpecialFurnaceOutputSlot(Container c) {
+        if (c instanceof com.hbm.inventory.container.ContainerMicrowave) return 1;
+        if (c instanceof com.hbm.inventory.container.ContainerRtgFurnace) return 4;
+        return -1;
+    }
+
+    private static int countNothingInStack(ItemStack stack) {
+        if (stack == null || com.hbm.items.ModItems.nothing == null) return 0;
+        return stack.getItem() == com.hbm.items.ModItems.nothing ? Math.max(0, stack.stackSize) : 0;
+    }
+
+    private static int countNothingInMainInv(EntityPlayer player) {
+        if (player == null || player.inventory == null || player.inventory.mainInventory == null) return 0;
+        Item nothing = com.hbm.items.ModItems.nothing;
+        if (nothing == null) return 0;
+        int total = 0;
+        ItemStack[] inv = player.inventory.mainInventory;
+        for (int i = 0; i < inv.length; i++) {
+            ItemStack st = inv[i];
+            if (st != null && st.getItem() == nothing && st.stackSize > 0) {
+                total += st.stackSize;
+            }
+        }
+        return total;
     }
 
     /**
@@ -511,6 +609,10 @@ public class AchHandler {
 
             if (stack.getItem() == ModItems.ingot_helicopter) {
                 ModAchievements.unlock(player, ModAchievements.helicopter);
+            }
+
+            if (stack.getItem() == ModItems.ingot_zircaloy_ti) {
+                ModAchievements.unlock(player, ModAchievements.zirc_iously);
             }
 
             if (stack.getItem() == net.minecraft.item.Item.getItemFromBlock(ModBlocks.deep_sea_nodule)) {

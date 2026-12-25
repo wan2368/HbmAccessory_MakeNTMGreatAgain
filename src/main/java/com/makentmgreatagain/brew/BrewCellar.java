@@ -5,6 +5,7 @@ import java.util.Random;
 
 import com.hbm.handler.radiation.ChunkRadiationManager;
 import com.makentmgreatagain.brew.BrewData.BrewEffect;
+import com.makentmgreatagain.tileentity.TileEntityBrewVat;
 import com.makentmgreatagain.tileentity.TileEntityDisplayBottle;
 
 import net.minecraft.block.Block;
@@ -585,34 +586,105 @@ public final class BrewCellar {
 	}
 
 	/**
-	 * 供酒桶每日陈化结算调用（适配 2~6 天紧凑桶陈周期）：
-	 * 按桶周边方块环境在 2~6 天内解锁 12 种隐藏地窖特质、天然起泡、陈年老醋与随机陈年异变
-	 * （不重复增加 cellarDays，也不受天空光照限制）。
+	 * 供酒桶服务端错峰扫描与每日陈化复用：分析 3×3×3 地窖风土、12 种隐藏地窖条件与相邻 6 格酒桶的共振/串味状态。
+	 */
+	public static CellarEnv analyzeForVat(World world, int x, int y, int z, TileEntityBrewVat self) {
+		CellarEnv env = analyze(world, x, y, z, null, true);
+		scanNeighborVats(world, x, y, z, self, env);
+		return env;
+	}
+
+	private static void scanNeighborVats(World world, int x, int y, int z, TileEntityBrewVat self, CellarEnv env) {
+		if(world == null || env == null) return;
+		env.hasMentor = false;
+		env.hasTaint = false;
+		env.externalMentor = false;
+		env.externalTaint = false;
+		env.externalMentorTag = null;
+		env.mentorTag = null;
+
+		BrewData selfData = (self != null && self.state == TileEntityBrewVat.STATE_LIQUOR) ? self.liquorData : null;
+		int[][] dirs = new int[][] {
+				{ 1, 0, 0 }, { -1, 0, 0 }, { 0, 0, 1 }, { 0, 0, -1 }, { 0, 1, 0 }, { 0, -1, 0 }
+		};
+		for(int k = 0; k < dirs.length; k++) {
+			int nx = x + dirs[k][0], ny = y + dirs[k][1], nz = z + dirs[k][2];
+			if(ny < 0 || ny > 255 || !world.blockExists(nx, ny, nz)) continue;
+			TileEntity te = world.getTileEntity(nx, ny, nz);
+			if(!(te instanceof TileEntityBrewVat)) continue;
+			TileEntityBrewVat other = (TileEntityBrewVat) te;
+			if(other == self || other.state != TileEntityBrewVat.STATE_LIQUOR || other.fillMb <= 0 || other.liquorData == null) {
+				continue;
+			}
+			BrewData bd = other.liquorData;
+			if(isTaintSource(bd)) {
+				env.externalTaint = true;
+			} else if(isMentorSource(bd)) {
+				env.externalMentor = true;
+				if(env.externalMentorTag == null) {
+					env.externalMentorTag = pickShareableTag(bd);
+				}
+			}
+		}
+
+		env.hasMentor = env.externalMentor && (selfData == null || !isTaintSource(selfData));
+		env.hasTaint = env.externalTaint && (selfData == null || !isTaintSource(selfData));
+		env.mentorTag = env.externalMentorTag;
+	}
+
+	/**
+	 * 供酒桶每日陈化结算调用（适配 30 天长期桶陈周期：3 / 7 / 15 / 30 天节点）：
+	 * 按桶周边方块环境与相邻 6 格酒桶共振，解锁 12 种隐藏地窖特质、天然起泡、邻桶好酒带动/串味、陈年老醋与随机陈年异变。
 	 */
 	public static void applyVatEnvironmentDay(BrewData d, World world, int x, int y, int z,
-			boolean isIceVat, boolean isBrickVat, Random rand) {
+			boolean isIceVat, boolean isBrickVat, boolean isLeadVat, TileEntityBrewVat self, Random rand) {
 		if(d == null || world == null) return;
-		CellarEnv env = analyze(world, x, y, z, null, true);
-		boolean isBadSlop = d.score < 35.0F;
+		CellarEnv env = analyzeForVat(world, x, y, z, self);
+		boolean isBadSlop = d.score < 35.0F || d.flavorTags.contains("工业垃圾") || d.flavorTags.contains("发酵翻车");
 
-		// 1) 桶内二次发酵：天然起泡（第 2 天起即可触发）
+		// 1) 邻桶好酒带动 vs 劣酒/高辐酒串味（铅酒桶 / 稳态隔绝 / 核池冷酿可抵御串味）
+		if(env.hasMentor && !isBadSlop) {
+			if(d.score < 94.0F) {
+				d.score = Math.min(94.0F, Math.round((d.score + 0.35F) * 10.0F) / 10.0F);
+			}
+			if(d.cellarDays >= 7 && !d.hasCellarFlag(BrewData.CELLAR_BIT_MENTOR_BLESS)
+					&& (rand == null || rand.nextFloat() < 0.35F)) {
+				d.cellarFlags |= BrewData.CELLAR_BIT_MENTOR_BLESS;
+				d.xpBonus = Math.min(400, d.xpBonus + 18);
+				if(env.mentorTag != null) {
+					addOrReplaceTag(d, env.mentorTag, "静置醇熟");
+				}
+			}
+		}
+		if(env.hasTaint && !isTaintSource(d) && !isLeadVat
+				&& !env.hasSecret(BrewData.SECRET_BIT_END_VOID)
+				&& !env.hasSecret(BrewData.SECRET_BIT_CRYO_RAD)) {
+			if(rand != null && rand.nextFloat() < 0.25F) {
+				d.score = Math.max(15.0F, Math.round((d.score - 0.6F) * 10.0F) / 10.0F);
+				d.residualRad = Math.round((d.residualRad + 1.2F) * 10.0F) / 10.0F;
+				d.normalizeRadiation();
+				addOrReplaceTag(d, "串味污染", "静置醇熟");
+			}
+		}
+
+		// 2) 桶内二次发酵：天然起泡（第 3 天起可触发）
 		if(!d.hasCellarFlag(BrewData.CELLAR_BIT_SPARKLING) && !d.hasCellarFlag(BrewData.CELLAR_BIT_VINEGAR)
-				&& !isBadSlop && d.cellarDays >= 2
+				&& !isBadSlop && d.cellarDays >= 3
 				&& (d.routeId == BrewData.ROUTE_CRAFT || d.sweet >= 35) && d.abv < 45.0F) {
-			if(rand != null && rand.nextFloat() < 0.42F) {
+			if(rand != null && rand.nextFloat() < 0.24F) {
 				d.cellarFlags |= BrewData.CELLAR_BIT_SPARKLING;
 				addOrReplaceTag(d, "天然起泡", "静置醇熟");
 			}
 		}
 
-		// 2) 低度酒过熟醋化（ABV < 12% 且陈满 6 天、非冰桶/低温/末地/深海护存；砖缸不易变酸）
-		if(!d.hasCellarFlag(BrewData.CELLAR_BIT_VINEGAR) && d.cellarDays >= 6
+		// 3) 低度酒过熟醋化（ABV < 12% 且陈满 25 天、非冰桶/低温/末地/深海护存；砖缸不易变酸）
+		if(!d.hasCellarFlag(BrewData.CELLAR_BIT_VINEGAR) && d.cellarDays >= 25
 				&& d.abv < 12.0F && !isBadSlop && !isIceVat
 				&& env.terroir != TERROIR_CRYO
 				&& !env.hasSecret(BrewData.SECRET_BIT_END_VOID)
 				&& !env.hasSecret(BrewData.SECRET_BIT_DEEP_SEA)
 				&& !env.hasSecret(BrewData.SECRET_BIT_CRYO_RAD)) {
-			float vinegarChance = isBrickVat ? 0.05F : 0.15F;
+			float vinegarChance = isBrickVat ? 0.04F : 0.12F;
 			if(rand != null && rand.nextFloat() < vinegarChance) {
 				d.cellarFlags |= BrewData.CELLAR_BIT_VINEGAR;
 				d.abv = 2.0F;
@@ -625,19 +697,19 @@ public final class BrewCellar {
 			}
 		}
 
-		if(d.cellarDays >= 2 && !d.flavorTags.contains("地窖老熟") && !d.hasCellarFlag(BrewData.CELLAR_BIT_VINEGAR)) {
+		if(d.cellarDays >= 3 && !d.flavorTags.contains("地窖老熟") && !d.hasCellarFlag(BrewData.CELLAR_BIT_VINEGAR)) {
 			addOrReplaceTag(d, "地窖老熟", "静置醇熟");
 		}
 
-		// 3) 12 种隐藏地窖特质觉醒（酒桶紧凑模式：2~5 天内即可觉醒 1~3 种）
+		// 4) 12 种隐藏地窖特质觉醒（30 天长周期模式：满 7 天起觉醒第 1 条，之后每条 +5 天 -> 7/12/17 天）
 		if(env.hasAnySecret()) {
 			applyHiddenSecretsEvolution(d, env, rand, true);
 		}
 
-		// 4) 随机陈年异变（第 3 天起可开第 1 条，第 5 天起可开第 2 条）
-		if(!isBadSlop && rand != null && d.cellarDays >= 3 && d.getCellarMutCount() < BrewData.MAX_CELLAR_MUTS) {
-			int capNow = d.cellarDays >= 5 ? 2 : 1;
-			if(d.getCellarMutCount() < capNow && rand.nextFloat() < 0.35F) {
+		// 5) 随机陈年异变（满 15 天起可开第 1 条，满 22 天起可开第 2 条）
+		if(!isBadSlop && rand != null && d.cellarDays >= 15 && d.getCellarMutCount() < BrewData.MAX_CELLAR_MUTS) {
+			int capNow = d.cellarDays >= 22 ? 2 : 1;
+			if(d.getCellarMutCount() < capNow && rand.nextFloat() < 0.24F) {
 				int pick = rand.nextInt(BrewData.MUT_COUNT);
 				for(int attempt = 0; attempt < BrewData.MUT_COUNT; attempt++) {
 					int idx = (pick + attempt) % BrewData.MUT_COUNT;
@@ -705,10 +777,10 @@ public final class BrewCellar {
 	}
 
 	private static void applyHiddenSecretsEvolution(BrewData d, CellarEnv env, Random rand, boolean fastVatMode) {
-		// 菌丝地窖独有翻盘：哪怕是 <35 分的翻车废液，酒桶满 3 天 / 瓶藏满 10 天也有概率救活成正经酒
-		int myceliumNeed = fastVatMode ? 3 : 10;
+		// 菌丝地窖独有翻盘：哪怕是 <35 分的翻车废液，满 10 天也有概率救活成正经酒
+		int myceliumNeed = 10;
 		if(env.hasSecret(BrewData.SECRET_BIT_MYCELIUM) && d.score < 35.0F && d.cellarDays >= myceliumNeed
-				&& rand != null && rand.nextFloat() < (fastVatMode ? 0.50F : 0.35F)) {
+				&& rand != null && rand.nextFloat() < 0.35F) {
 			d.score = 84.0F + rand.nextFloat() * 10.0F;
 			d.flavorTags.remove("工业垃圾");
 			d.flavorTags.remove("发酵翻车");
@@ -723,7 +795,7 @@ public final class BrewCellar {
 		for(int bit = 0; bit < BrewData.SECRET_COUNT; bit++) {
 			if(!env.hasSecret(bit) || d.hasCellarSecret(bit)) continue;
 			int need = fastVatMode
-					? (getVatSecretUnlockDays(bit) + d.getCellarSecretCount())
+					? (getVatSecretUnlockDays(bit) + d.getCellarSecretCount() * 5)
 					: (getSecretUnlockDays(bit) + d.getCellarSecretCount() * 3);
 			if(d.cellarDays >= need) {
 				candidates[candCount++] = bit;
@@ -793,16 +865,10 @@ public final class BrewCellar {
 
 	private static int getVatSecretUnlockDays(int bitIndex) {
 		switch(bitIndex) {
-		case BrewData.SECRET_BIT_DEEP_SEA:
-		case BrewData.SECRET_BIT_END_VOID:
-		case BrewData.SECRET_BIT_CRYO_RAD:
-		case BrewData.SECRET_BIT_FURNACE:
-		case BrewData.SECRET_BIT_SKY_LOFT:
-			return 2;
 		case BrewData.SECRET_BIT_GILDED:
-			return 4;
+			return 8;
 		default:
-			return 3;
+			return 7;
 		}
 	}
 

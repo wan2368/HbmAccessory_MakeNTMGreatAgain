@@ -54,6 +54,7 @@ import com.makentmgreatagain.items.ItemIndustrialBottle;
 import api.hbm.energymk2.IBatteryItem;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockBush;
+import net.minecraft.block.BlockLeavesBase;
 import net.minecraft.enchantment.Enchantment;
 import net.minecraft.enchantment.EnchantmentHelper;
 import net.minecraft.init.Blocks;
@@ -650,6 +651,10 @@ public final class BrewRegistry {
 				6, 10, 20, 14, 0F, 0F, 0, false, false, Potion.nightVision.id, 2400, 0, "松柏清辛"));
 		regItem(Item.getItemFromBlock(Blocks.tallgrass), 2, new IngredientProfile("蕨草", CAT_HERB, 0x3B8A4E, 6.0F, 11.0F,
 				8, 8, 24, 12, 0F, 0F, 0, false, false, Potion.resistance.id, 1800, 0, "林野百草"));
+		regItem(Item.getItemFromBlock(Blocks.leaves), -1, new IngredientProfile("茶青", CAT_HERB, 0x4E944F, 0.0F, 12.0F,
+				2, 8, 32, 0, 0F, 0F, 0, false, false, Potion.resistance.id, 1800, 0, "清苦茶韵"));
+		regItem(Item.getItemFromBlock(Blocks.leaves2), -1, new IngredientProfile("茶青", CAT_HERB, 0x4E944F, 0.0F, 12.0F,
+				2, 8, 32, 0, 0F, 0F, 0, false, false, Potion.resistance.id, 1800, 0, "清苦茶韵"));
 
 		// ==================== 7. MNGA 附属 & 塔科夫食物联动 ====================
 		regItem(com.makentmgreatagain.init.ModItems.crystal_xen, -1, new IngredientProfile("稳态X", CAT_NUCLEAR, 0x6B52FF, 16.0F, 18.0F,
@@ -1189,6 +1194,7 @@ public final class BrewRegistry {
 		if(stack.getItem() instanceof ItemBlock) {
 			Block b = Block.getBlockFromItem(stack.getItem());
 			return b instanceof BlockBush
+					|| b instanceof BlockLeavesBase
 					|| b == Blocks.cactus
 					|| b == Blocks.tnt
 					|| HazardSystem.getHazardLevelFromStack(stack, HazardRegistry.EXPLOSIVE) > 0.0F

@@ -763,6 +763,112 @@ public class BrewVatHandler extends TemplateRecipeHandler {
 				tr("mnga.brew.vat_nei.sum.any_1d"),
 				tr("mnga.brew.vat_nei.note.rapid_decay"));
 
+		// ==================== 第七部分：12 款经典无酒精饮品 / 神水 ====================
+		List<ItemStack> leavesList = stackList(
+				new ItemStack(Blocks.leaves, 1, 0), new ItemStack(Blocks.leaves, 1, 1),
+				new ItemStack(Blocks.leaves, 1, 2), new ItemStack(Blocks.leaves, 1, 3),
+				new ItemStack(Blocks.leaves2, 1, 0), new ItemStack(Blocks.leaves2, 1, 1));
+		addCatalogVatBrew(list, "Radithor 镭水",
+				fluidList(Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(stackList(
+						safeItem(ModItems.powder_ra226), safeItem(ModItems.nugget_ra226),
+						safeItem(ModItems.ingot_ra226), safeItem(ModItems.billet_ra226),
+						safeItem(ModItems.pellet_rtg_radium))),
+				allVats(),
+				tr("mnga.brew.vat_nei.sum.any_1d"),
+				tr("mnga.brew.vat_nei.note.general_ferment"));
+		addCatalogVatBrew(list, "1886古法药房可乐",
+				fluidList(Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						sweetList, cocoaList,
+						stackList(flowerStack(EnumFlowerType.WEED), flowerStack(EnumFlowerType.FOXGLOVE),
+								safeItem(ModItems.pill_herbal), new ItemStack(Items.nether_wart))),
+				vatsOf(ModBlocks.brew_vat_wood, ModBlocks.brew_vat_brick, ModBlocks.brew_vat_ice),
+				tr("mnga.brew.vat_nei.sum.any_1d"),
+				tr("mnga.brew.vat_nei.note.general_ferment"));
+		addCatalogVatBrew(list, "恒河圣水",
+				fluidList(Fluids.SLOP, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.rotten_flesh)),
+						stackList(new ItemStack(Items.poisonous_potato), new ItemStack(Items.spider_eye))),
+				allVats(),
+				tr("mnga.brew.vat_nei.sum.any_1d"),
+				tr("mnga.brew.vat_nei.note.general_ferment"));
+		addCatalogVatBrew(list, "崂山白花蛇草水",
+				fluidList(Fluids.WATER, Fluids.CARBONDIOXIDE),
+				Arrays.<List<ItemStack>>asList(stackList(
+						new ItemStack(Blocks.tallgrass, 1, 1), new ItemStack(Blocks.tallgrass, 1, 2))),
+				vatsOf(ModBlocks.brew_vat_wood, ModBlocks.brew_vat_brick, ModBlocks.brew_vat_ice),
+				tr("mnga.brew.vat_nei.sum.any_1d"),
+				tr("mnga.brew.vat_nei.note.general_ferment"));
+		addCatalogVatBrew(list, "老北京豆汁儿",
+				fluidList(Fluids.SEEDSLURRY, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(stackList(new ItemStack(Items.wheat_seeds))),
+				vatsOf(ModBlocks.brew_vat_brick, ModBlocks.brew_vat_wood),
+				tr("mnga.brew.vat_nei.sum.brick_1d"),
+				tr("mnga.brew.vat_nei.note.general_ferment"));
+		addCatalogVatBrew(list, "秋林格瓦斯",
+				fluidList(Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.bread), safeItem(ModTarkovFood.get("bread_baguette"))),
+						sweetList),
+				vatsOf(ModBlocks.brew_vat_wood, ModBlocks.brew_vat_brick, ModBlocks.brew_vat_ice),
+				tr("mnga.brew.vat_nei.sum.any_1d"),
+				tr("mnga.brew.vat_nei.note.general_ferment"));
+		addCatalogVatBrew(list, "东方树叶",
+				fluidList(Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(leavesList),
+				vatsOf(ModBlocks.brew_vat_wood, ModBlocks.brew_vat_brick, ModBlocks.brew_vat_ice),
+				tr("mnga.brew.vat_nei.sum.any_1d"),
+				tr("mnga.brew.vat_nei.note.general_ferment"));
+		addCatalogVatBrew(list, "冰红茶",
+				fluidList(Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						leavesList, sweetList,
+						stackList(new ItemStack(Items.apple), new ItemStack(Items.snowball), safeBlock(Blocks.ice))),
+				vatsOf(ModBlocks.brew_vat_ice, ModBlocks.brew_vat_wood, ModBlocks.brew_vat_brick),
+				tr("mnga.brew.vat_nei.sum.ice_1d"),
+				tr("mnga.brew.vat_nei.note.general_ferment"));
+		addCatalogVatBrew(list, "红色尖叫",
+				fluidList(Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.redstone)), sweetList),
+				vatsOf(ModBlocks.brew_vat_wood, ModBlocks.brew_vat_brick, ModBlocks.brew_vat_ice),
+				tr("mnga.brew.vat_nei.sum.any_1d"),
+				tr("mnga.brew.vat_nei.note.general_ferment"));
+		addCatalogVatBrew(list, "昏睡红茶",
+				fluidList(Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						leavesList, sweetList,
+						stackList(flowerStack(EnumFlowerType.NIGHTSHADE), safeItem(ModItems.fmn),
+								safeItem(ModItems.xanax), new ItemStack(Items.spider_eye))),
+				vatsOf(ModBlocks.brew_vat_wood, ModBlocks.brew_vat_brick, ModBlocks.brew_vat_ice),
+				tr("mnga.brew.vat_nei.sum.any_1d"),
+				tr("mnga.brew.vat_nei.note.general_ferment"));
+		addCatalogVatBrew(list, "旺仔牛奶",
+				fluidList(Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(milkList, sweetList),
+				vatsOf(ModBlocks.brew_vat_wood, ModBlocks.brew_vat_brick, ModBlocks.brew_vat_ice),
+				tr("mnga.brew.vat_nei.sum.any_1d"),
+				tr("mnga.brew.vat_nei.note.milk_ok"));
+		addCatalogVatBrew(list, "椰树牌椰汁",
+				fluidList(Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						milkList, sweetList,
+						stackList(new ItemStack(Items.melon), new ItemStack(Blocks.leaves, 1, 3))),
+				vatsOf(ModBlocks.brew_vat_wood, ModBlocks.brew_vat_brick, ModBlocks.brew_vat_ice),
+				tr("mnga.brew.vat_nei.sum.any_1d"),
+				tr("mnga.brew.vat_nei.note.milk_ok"));
+		addCatalogVatBrew(list, "可口可乐",
+				stackList(fluidIcon(Fluids.WATER, TileEntityBrewVat.BOTTLE_MB / 2)),
+				Arrays.<List<ItemStack>>asList(
+						stackList(fluidIcon(Fluids.CARBONDIOXIDE, TileEntityBrewVat.BOTTLE_MB / 2)),
+						sweetList,
+						cocoaList),
+				allVats(),
+				tr("mnga.brew.guide.coca_cola.dial"),
+				tr("mnga.brew.guide.coca_cola"));
+
 		return list;
 	}
 

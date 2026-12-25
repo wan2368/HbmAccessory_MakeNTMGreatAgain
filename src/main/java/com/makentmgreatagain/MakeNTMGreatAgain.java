@@ -77,7 +77,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 
     public static final String MODID = "makentmgreatagain";
     public static final String NAME = "Make NTM Great Again";
-    public static final String VERSION = "1.0.492_5911-5911H261";
+    public static final String VERSION = "1.0.5_5911-5911H261";
 
     /** 统一用这个 logger 打日志，输出会带上模组名，比 System.out.println 好排查。 */
     public static final Logger LOG = LogManager.getLogger(NAME);
@@ -427,6 +427,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 			if(recipeClassName.equals("ArcFurnaceRecipes")) {
+				com.makentmgreatagain.init.MNGAMetals.addArcFurnaceRecipes();
 				ModRecipes.addTungstenCarbideArcRecipe();
 				ModRecipes.addTungstencobaltArcRecipe();
 				ModRecipes.addTc388ArcRecipe();
@@ -627,6 +628,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addCoreLineVanillaRecipes();// 地核线：铁晶体电解（幂等put）
 				}
 				if(recipeClassName.equals("AnvilRecipes")) {
+					com.makentmgreatagain.init.MNGAMetals.stripAutogenAnvilPlateRecipes();
 					com.makentmgreatagain.forgesword.ForgeSwordRecipes.registerAnvilRecipes();
 					com.makentmgreatagain.recipes.StoneBrickRecipeCompat.patchAnvilRecipes();
 					AnvilAssemblyTemplates.register();
@@ -674,6 +676,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 				ModRecipes.addAddonBatteryAssemblyRecipes();              // 锆钛电容器（装配机过渡储能）
 				ModRecipes.addAcidOreWasherAssemblyRecipe();              // 工业酸洗洗矿机
 				ModRecipes.addUndergroundDrillAssemblyRecipe();           // 地下开采钻
+				com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				// ===== 铂细线替代（金/铅细线 → 铂细线，产出翻倍，原配方保留）=====
 				// 这三台机器要挂监听器，否则玩家删掉 config/hbmRecipes 的 json 后

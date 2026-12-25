@@ -179,6 +179,12 @@ public class CommonProxy {
         // 「欧罗巴失联」第 1 期事件（铁桶舀酸腐核海水销毁惩罚、世界出生点与临时落脚台）
         com.makentmgreatagain.europa.EuropaLostMode.registerEvents();
 
+        // 可燃冰矿层幽蓝甲烷火焰接触灼伤（2 倍原版火伤 + 烧毁掉落物）
+        com.makentmgreatagain.blocks.BlockGasHydrateDeposit.FlameDamageHandler gasHydrateFlameHandler =
+                new com.makentmgreatagain.blocks.BlockGasHydrateDeposit.FlameDamageHandler();
+        cpw.mods.fml.common.FMLCommonHandler.instance().bus().register(gasHydrateFlameHandler);
+        MinecraftForge.EVENT_BUS.register(gasHydrateFlameHandler);
+
         // 发射器支持直接掷出成品酒瓶
         if(com.makentmgreatagain.init.ModItems.industrial_bottle != null) {
             net.minecraft.block.BlockDispenser.dispenseBehaviorRegistry.putObject(
@@ -379,9 +385,22 @@ public class CommonProxy {
     }
 
     /**
+     * 获取客户端本地玩家名称（用于动态成就文案如「西西弗斯」），专用服务端返回 null。
+     */
+    public String getLocalPlayerName() {
+        return null;
+    }
+
+    /**
      * 大型火力发电站烟囱烟雾粒子：仅客户端生成渲染，专用服务端空实现。
      */
     public void spawnThermalSmoke(World world, double x, double y, double z) {
+    }
+
+    /**
+     * 可燃冰矿层燃烧幽蓝火焰粒子：仅客户端生成渲染，专用服务端空实现。
+     */
+    public void spawnBlueFlame(World world, double x, double y, double z, double mX, double mY, double mZ) {
     }
 
     /**

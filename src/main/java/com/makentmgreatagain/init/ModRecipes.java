@@ -5349,6 +5349,7 @@ public class ModRecipes {
 		step("metalSmithing",        MNGAMetals::addSmithingRecipes);
 		step("metalPress",           MNGAMetals::addPressRecipes);
 		step("metalArcWelder",       MNGAMetals::addArcWelderRecipes);
+		step("metalArcFurnace",      MNGAMetals::addArcFurnaceRecipes);
 		step("metalShredder",        MNGAMetals::addShredderRecipes);
 		step("metalBolts",           MNGAMetals::addBoltRecipes);
 		step("metalBlocks",          MNGAMetals::addBlockRecipes);

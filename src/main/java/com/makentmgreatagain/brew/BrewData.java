@@ -175,7 +175,8 @@ public final class BrewData {
 	public static final int CELLAR_BIT_MILESTONE_30 = 1 << 2; // 满 30 天：老酒开封（周围 6 格闻香回血）
 	public static final int CELLAR_BIT_SPARKLING    = 1 << 3; // 瓶内二次发酵：天然起泡（开瓶砰声+大范围泼洒）
 	public static final int CELLAR_BIT_VINEGAR      = 1 << 4; // 低度酒过熟醋化：陈年老醋（极品酸味复酿引子）
-	public static final int CELLAR_BIT_MENTOR_BLESS = 1 << 6; // 邻瓶好酒带动加成已触发
+	public static final int CELLAR_BIT_MENTOR_BLESS = 1 << 6; // 邻桶/邻瓶好酒带动加成已触发
+	public static final int CELLAR_BIT_REAGED       = 1 << 7; // 曾经过暗窖陈化后再次入桶二次陈酿（不满足“一次陈酿”成就条件）
 	public int cellarFlags = 0;
 
 	public boolean hasCellarFlag(int bit) {

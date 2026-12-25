@@ -21,6 +21,7 @@ import com.hbm.inventory.RecipesCommon.OreDictStack;
 import com.hbm.inventory.fluid.FluidType;
 import com.hbm.inventory.fluid.Fluids;
 import com.hbm.inventory.recipes.ArcFurnaceRecipes;
+import com.hbm.inventory.recipes.AssemblyMachineRecipes;
 import com.hbm.inventory.recipes.BlastFurnaceRecipesNT;
 import com.hbm.inventory.recipes.CentrifugeRecipes;
 import com.hbm.inventory.recipes.ChemicalPlantRecipes;
@@ -45,6 +46,7 @@ import com.hbm.items.machine.ItemFluidIcon;
 import com.hbm.items.machine.ItemStamp.StampType;
 import com.hbm.util.Tuple.Pair;
 import com.makentmgreatagain.MakeNTMGreatAgain;
+import com.makentmgreatagain.init.HBMCompat;
 import com.makentmgreatagain.init.ModBlocks;
 import com.makentmgreatagain.init.ModFluids;
 import com.makentmgreatagain.init.ModItems;
@@ -52,6 +54,7 @@ import com.makentmgreatagain.init.ModRecipes;
 import com.makentmgreatagain.recipes.AcidOreWasherRecipes;
 import com.makentmgreatagain.recipes.CentrifugeRecipe;
 import com.makentmgreatagain.recipes.DistillTowerRecipes;
+import com.makentmgreatagain.recipes.HeatChemicalRecipe;
 import com.makentmgreatagain.recipes.HybridFractionRecipes;
 import com.makentmgreatagain.recipes.IndustrialFermenterRecipes;
 import com.makentmgreatagain.recipes.LargeCentrifugeRecipes;
@@ -82,10 +85,14 @@ import net.minecraftforge.oredict.ShapelessOreRecipe;
  */
 public final class EuropaContentRecipeRegistry {
 
+	private static final String LCF_CRUDE_NICKEL_MATTE_SUPERACID = "makentmgreatagain.large.crude_nickel_matte_superacid";
+	private static final String ASS_EX_STAINLESS_BEAM_N2 = "makentmgreatagain.ass.exstainlessbeam_n2";
+
 	private static final String[] EUROPA_LCF_EXCLUSIVES = new String[] {
 			"makentmgreatagain.large.seabed_double_extract",
 			"makentmgreatagain.volcanic.superacid_dissolve",
-			"makentmgreatagain.volcanic.starmetal_refine"
+			"makentmgreatagain.volcanic.starmetal_refine",
+			LCF_CRUDE_NICKEL_MATTE_SUPERACID
 	};
 
 	/** 所有归属 Tier 2 / Tier 3 的 GenericRecipe 配方 ID（供配方账本与旧版升级清理识别，避免在非欧罗巴存档误回滚）。 */
@@ -152,12 +159,15 @@ public final class EuropaContentRecipeRegistry {
 		KNOWN_DYNAMIC_GENERIC_IDS.add("makentmgreatagain.blast.eeloo_sulfide_sand");
 		KNOWN_DYNAMIC_GENERIC_IDS.add("makentmgreatagain.blast.eeloo_sulfide_flux");
 		KNOWN_DYNAMIC_GENERIC_IDS.add("makentmgreatagain.blast.copper_iron_matte");
+		KNOWN_DYNAMIC_GENERIC_IDS.add(LCF_CRUDE_NICKEL_MATTE_SUPERACID);
+		KNOWN_DYNAMIC_GENERIC_IDS.add(ASS_EX_STAINLESS_BEAM_N2);
 	}
 
 	private static final List<IRecipe> ADDED_CRAFTING = new ArrayList<IRecipe>();
 	private static final List<Object> ADDED_SMELTING_KEYS = new ArrayList<Object>();
 	private static final Set<Object> ADDED_SHREDDER_KEYS = new HashSet<Object>();
 	private static final Set<String> ADDED_CHEM_IDS = new HashSet<String>();
+	private static final Set<String> ADDED_ASSEMBLY_IDS = new HashSet<String>();
 	private static final Set<String> ADDED_PRECASS_IDS = new HashSet<String>();
 	private static final Set<String> ADDED_BLAST_IDS = new HashSet<String>();
 	private static final Set<FluidType> ADDED_REFINERY_KEYS = new HashSet<FluidType>();
@@ -186,6 +196,7 @@ public final class EuropaContentRecipeRegistry {
 	/** 当非航天版普通环境启动时，若旧版 config/hbmRecipes JSON 残留了欧罗巴 GenericRecipe 条目，统一摘除。 */
 	public static void purgeStaleGenericRecipes() {
 		purgeGenericTable(ChemicalPlantRecipes.INSTANCE);
+		purgeGenericTable(AssemblyMachineRecipes.INSTANCE);
 		purgeGenericTable(PrecAssRecipes.INSTANCE);
 		purgeGenericTable(BlastFurnaceRecipesNT.INSTANCE);
 		for(String excl : EUROPA_LCF_EXCLUSIVES) {
@@ -220,6 +231,7 @@ public final class EuropaContentRecipeRegistry {
 		installSmeltingRecipes();
 		installShredderRecipes();
 		installChemRecipes();
+		installAssemblyRecipes();
 		installPrecAssRecipes();
 		installBlastFurnaceRecipes();
 		installRefineryRecipes();
@@ -243,6 +255,7 @@ public final class EuropaContentRecipeRegistry {
 		uninstallSmeltingRecipes();
 		uninstallShredderRecipes();
 		uninstallChemRecipes();
+		uninstallAssemblyRecipes();
 		uninstallPrecAssRecipes();
 		uninstallBlastFurnaceRecipes();
 		uninstallRefineryRecipes();
@@ -275,6 +288,9 @@ public final class EuropaContentRecipeRegistry {
 				}
 			}
 			LargeChemicalFactoryRecipes.invalidate();
+		} else if("AssemblyMachineRecipes".equals(recipeClassName)) {
+			ADDED_ASSEMBLY_IDS.clear();
+			if(wantContent) installAssemblyRecipes();
 		} else if("PrecAssRecipes".equals(recipeClassName)) {
 			ADDED_PRECASS_IDS.clear();
 			if(wantContent) installPrecAssRecipes();
@@ -325,6 +341,7 @@ public final class EuropaContentRecipeRegistry {
 	public static void reapplyAfterFullInitialize(boolean wantContent) {
 		ADDED_SHREDDER_KEYS.clear();
 		ADDED_CHEM_IDS.clear();
+		ADDED_ASSEMBLY_IDS.clear();
 		ADDED_PRECASS_IDS.clear();
 		ADDED_BLAST_IDS.clear();
 		ADDED_REFINERY_KEYS.clear();
@@ -343,6 +360,7 @@ public final class EuropaContentRecipeRegistry {
 		if(wantContent) {
 			installShredderRecipes();
 			installChemRecipes();
+			installAssemblyRecipes();
 			installPrecAssRecipes();
 			installBlastFurnaceRecipes();
 			installRefineryRecipes();
@@ -802,6 +820,7 @@ public final class EuropaContentRecipeRegistry {
 		ModRecipes.addHaloniterChemicalRecipes();
 		ModRecipes.addSyntheticAirChemicalRecipe();
 		VolcanicSinterRecipes.addChemicalPlantRecipes();
+		installSpaceNickelSuperacidLcfRecipe();
 
 		for(String id : inst.recipeNameMap.keySet()) {
 			if(!before.contains(id)) {
@@ -1248,6 +1267,7 @@ public final class EuropaContentRecipeRegistry {
 
 		ModRecipes.addEuropaFishXPJuiceMixerRecipes();
 		ModRecipes.addSyntheticAirMixerRecipe();
+		installSpaceNickelMixerRecipe();
 
 		for(Map.Entry<FluidType, MixerRecipes.MixerRecipe[]> e : MixerRecipes.recipes.entrySet()) {
 			MixerRecipes.MixerRecipe[] arr = e.getValue();
@@ -1403,6 +1423,7 @@ public final class EuropaContentRecipeRegistry {
 
 		ModRecipes.addSilicaCarapaceArcRecipe();
 		ModRecipes.addEuropaFishArcRecipes();
+		installSpaceNickelArcRecipe();
 
 		for(Pair<AStack, ArcFurnaceRecipes.ArcFurnaceRecipe> p : ArcFurnaceRecipes.recipeList) {
 			if(!beforeList.containsKey(p)) {
@@ -1473,6 +1494,21 @@ public final class EuropaContentRecipeRegistry {
 						.prod(0.1F);
 		CrystallizerRecipes.registerRecipe(powderKey, acidSeaRecipe, new FluidStack(acidSea, 500));
 		ADDED_CRYSTALLIZER_KEYS.add(pairKey);
+
+		// 航天版欧罗巴提镍步骤 1：矿物酸化器（1× Eeloo硫化精矿 + 500 mB 硫酸 → 1× 硫化镍富集晶）
+		if(ModItems.eeloo_sulfide_concentrate != null && ModItems.nickel_sulfide_crystal != null
+				&& Fluids.SULFURIC_ACID != null && resolveSpaceAqueousNickel() != null) {
+			ComparableStack sulfideKey = new ComparableStack(ModItems.eeloo_sulfide_concentrate);
+			Pair<AStack, FluidType> nickelCrysKey = new Pair<AStack, FluidType>(sulfideKey, Fluids.SULFURIC_ACID);
+			if(map == null || !map.containsKey(nickelCrysKey)) {
+				CrystallizerRecipes.CrystallizerRecipe nickelCrysRecipe =
+						new CrystallizerRecipes.CrystallizerRecipe(
+								new ItemStack(ModItems.nickel_sulfide_crystal, 1), 200)
+								.prod(0.10F);
+				CrystallizerRecipes.registerRecipe(sulfideKey, nickelCrysRecipe, new FluidStack(Fluids.SULFURIC_ACID, 500));
+				ADDED_CRYSTALLIZER_KEYS.add(nickelCrysKey);
+			}
+		}
 	}
 
 	private static void uninstallCrystallizerRecipes() {
@@ -1563,5 +1599,162 @@ public final class EuropaContentRecipeRegistry {
 
 	private static FluidType fluidOrNone(ModFluids.FluidDef entry) {
 		return (entry != null && entry.type != null) ? entry.type : Fluids.NONE;
+	}
+
+	// =========================================================================
+	// 17. 航天版 (NTM: Space) 欧罗巴专属提镍链 & 昂贵模式不锈钢梁替代保护气配方
+	// =========================================================================
+
+	/** 运行时反射解析航天版二氯化镍溶液（非航天版返回 null，确保原版零崩溃、零污染）。 */
+	private static FluidType resolveSpaceAqueousNickel() {
+		if(!EuropaSpaceCompat.isSpaceModLoaded()) return null;
+		try {
+			Field f = Fluids.class.getField("AQUEOUS_NICKEL");
+			Object v = f.get(null);
+			if(v instanceof FluidType && v != Fluids.NONE) {
+				return (FluidType) v;
+			}
+		} catch(Throwable ignored) {}
+		try {
+			FluidType ft = Fluids.fromName("AQUEOUS_NICKEL");
+			if(ft != null && ft != Fluids.NONE) return ft;
+		} catch(Throwable ignored) {}
+		return null;
+	}
+
+	/**
+	 * 运行时解析航天版昂贵零件「不锈钢梁 (STAINLESS_BEAM)」物品栈；非航天版返回 null。
+	 * 与航天版原版 {@code ass.exstainlessbeam} / {@code ass.exstainlessbeamalt} 保持一致：
+	 * 不以客户端本地 {@code GeneralConfig.enableExpensiveMode} 拦截，避免联机服务端开启昂贵模式而客户端本地未开时 NEI 缺配方。
+	 */
+	private static ItemStack resolveSpaceStainlessBeamStack() {
+		if(!EuropaSpaceCompat.isSpaceModLoaded()) return null;
+		try {
+			Field fItem = com.hbm.items.ModItems.class.getField("item_expensive");
+			Object itemObj = fItem.get(null);
+			if(!(itemObj instanceof Item)) return null;
+			Class<?> enumCls = Class.forName("com.hbm.items.ItemEnums$EnumExpensiveType");
+			Object[] constants = enumCls.getEnumConstants();
+			if(constants == null) return null;
+			for(int i = 0; i < constants.length; i++) {
+				if("STAINLESS_BEAM".equals(((Enum<?>) constants[i]).name())) {
+					return new ItemStack((Item) itemObj, 1, ((Enum<?>) constants[i]).ordinal());
+				}
+			}
+		} catch(Throwable t) {
+			MakeNTMGreatAgain.LOG.warn("[EuropaContent] Failed to resolve Space STAINLESS_BEAM item stack: " + t.getMessage());
+		}
+		return null;
+	}
+
+	/** 运行时解析航天版焊接不锈钢板矿辞（回退 "plateWeldedStainlessSteel"）。 */
+	private static String resolveSpaceStainlessPlateWeldedOre() {
+		try {
+			Field f = OreDictManager.class.getField("STAINLESS");
+			Object df = f.get(null);
+			if(df instanceof DictFrame) {
+				String ore = ((DictFrame) df).plateWelded();
+				if(ore != null && ore.length() > 0) return ore;
+			}
+		} catch(Throwable ignored) {}
+		return "plateWeldedStainlessSteel";
+	}
+
+	/** 航天版欧罗巴提镍步骤 2：大型电弧炉（1× 硫化镍富集晶 → 1× 粗镍冰铜）。 */
+	private static void installSpaceNickelArcRecipe() {
+		if(ModItems.nickel_sulfide_crystal == null || ModItems.crude_nickel_matte == null) return;
+		if(resolveSpaceAqueousNickel() == null) return;
+		ComparableStack key = new ComparableStack(ModItems.nickel_sulfide_crystal);
+		if(ArcFurnaceRecipes.occupiedSolid.contains(key)) return;
+		ArcFurnaceRecipes.register(key,
+				new ArcFurnaceRecipes.ArcFurnaceRecipe().solid(new ItemStack(ModItems.crude_nickel_matte, 1)));
+	}
+
+	/** 航天版欧罗巴提镍步骤 3A（基础线）：工业搅拌机（1× 粗镍冰铜 + 500 mB 盐酸 → 1,000 mB 二氯化镍溶液）。 */
+	private static void installSpaceNickelMixerRecipe() {
+		if(ModItems.crude_nickel_matte == null) return;
+		FluidType aqNickel = resolveSpaceAqueousNickel();
+		FluidType hcl = HBMCompat.hcl();
+		if(aqNickel == null || hcl == null || hcl == Fluids.NONE) return;
+
+		MixerRecipes.MixerRecipe[] existing = MixerRecipes.recipes.get(aqNickel);
+		if(existing != null) {
+			for(int i = 0; i < existing.length; i++) {
+				MixerRecipes.MixerRecipe r = existing[i];
+				if(r != null && r.solidInput instanceof ComparableStack
+						&& ((ComparableStack) r.solidInput).item == ModItems.crude_nickel_matte) {
+					return;
+				}
+			}
+		}
+		List<MixerRecipes.MixerRecipe> toAdd = new ArrayList<MixerRecipes.MixerRecipe>(1);
+		toAdd.add(new EuropaContentMixerRecipe(1_000, 80,
+				new FluidStack(hcl, 500),
+				null,
+				new ComparableStack(ModItems.crude_nickel_matte, 1)));
+		appendMixerList(aqNickel, toAdd);
+	}
+
+	/** 航天版欧罗巴提镍步骤 3B（高产提速线）：大型催化化工厂独占（1× 粗镍冰铜 + 500 mB 盐酸 + 250 mB 氟磺酸 → 2,000 mB 二氯化镍溶液 + 250 mB 二氧化硫）。 */
+	private static void installSpaceNickelSuperacidLcfRecipe() {
+		if(ModItems.crude_nickel_matte == null) return;
+		FluidType aqNickel = resolveSpaceAqueousNickel();
+		FluidType hcl = HBMCompat.hcl();
+		FluidType hso3f = fluidOrNone(ModFluids.FLUOROSULFURIC_ACID);
+		FluidType so2 = fluidOrNone(ModFluids.SULFUR_DIOXIDE);
+		if(aqNickel == null || hcl == null || hcl == Fluids.NONE || hso3f == Fluids.NONE || so2 == Fluids.NONE) return;
+		if(LargeChemicalFactoryRecipes.hasExclusive(LCF_CRUDE_NICKEL_MATTE_SUPERACID)) return;
+
+		HeatChemicalRecipe recipe = new HeatChemicalRecipe(LCF_CRUDE_NICKEL_MATTE_SUPERACID, 65_000);
+		recipe.setupNamed(140, 800L)
+				.setIcon(ItemFluidIcon.make(aqNickel, 2_000))
+				.inputItems(new ComparableStack(ModItems.crude_nickel_matte, 1))
+				.inputFluids(
+						new FluidStack(hcl, 500),
+						new FluidStack(hso3f, 250))
+				.outputFluids(
+						new FluidStack(aqNickel, 2_000),
+						new FluidStack(so2, 250));
+		LargeChemicalFactoryRecipes.registerExclusive(recipe);
+		LargeChemicalFactoryRecipes.invalidate();
+	}
+
+	/** 航天版 + 昂贵模式欧罗巴替代保护气配方：装配机使用 2,000 mB 氮气焊接不锈钢梁（690t、100,000 HE/t）。 */
+	private static void installAssemblyRecipes() {
+		AssemblyMachineRecipes inst = AssemblyMachineRecipes.INSTANCE;
+		if(inst == null) return;
+		if(inst.recipeNameMap.containsKey(ASS_EX_STAINLESS_BEAM_N2)) return;
+
+		ItemStack beamStack = resolveSpaceStainlessBeamStack();
+		FluidType nitrogen = fluidOrNone(ModFluids.NITROGEN);
+		if(beamStack == null || nitrogen == Fluids.NONE) return;
+
+		String stainlessWelded = resolveSpaceStainlessPlateWeldedOre();
+		GenericRecipe rec = new GenericRecipe(ASS_EX_STAINLESS_BEAM_N2)
+				.setup(690, 100_000L)
+				.outputItems(beamStack)
+				.inputItems(
+						new OreDictStack(stainlessWelded, 8),
+						new OreDictStack(OreDictManager.AL.plateCast(), 8),
+						new OreDictStack(OreDictManager.TI.plateCast(), 4),
+						new OreDictStack(OreDictManager.STEEL.bolt(), 32))
+				.inputFluids(new FluidStack(nitrogen, 2_000));
+		RecipeRegistrar.add(inst, rec);
+		ADDED_ASSEMBLY_IDS.add(ASS_EX_STAINLESS_BEAM_N2);
+	}
+
+	private static void uninstallAssemblyRecipes() {
+		if(ADDED_ASSEMBLY_IDS.isEmpty()) return;
+		AssemblyMachineRecipes inst = AssemblyMachineRecipes.INSTANCE;
+		if(inst != null) {
+			for(String id : ADDED_ASSEMBLY_IDS) {
+				GenericRecipe removed = inst.recipeNameMap.remove(id);
+				GenericRecipes.nameToRecipeGlobal.remove(id);
+				if(removed != null) {
+					inst.recipeOrderedList.remove(removed);
+				}
+			}
+		}
+		ADDED_ASSEMBLY_IDS.clear();
 	}
 }

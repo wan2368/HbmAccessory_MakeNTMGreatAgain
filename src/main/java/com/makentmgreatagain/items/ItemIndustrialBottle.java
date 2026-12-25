@@ -1338,9 +1338,9 @@ public class ItemIndustrialBottle extends Item {
 			applyCellarDrinkBonuses(world, player, d);
 			BrewDrunkHandler.onDrinkBrew(player, d);
 
-			// 成就追踪：记录已品尝的隐藏地窖特质，以及「曼巴特调 · 24号」4 分钟高空坠落窗口
+			// 成就追踪：记录合规的一次陈酿末地/基岩地窖酒（1 分钟内配对饮用），以及「曼巴特调 · 24号」4 分钟高空坠落窗口
 			if(d.cellarSecretMask != 0) {
-				com.makentmgreatagain.init.ModAchievements.recordCellarSecretsDrunk(player, d.cellarSecretMask);
+				com.makentmgreatagain.init.ModAchievements.recordCellarSecretsDrunk(player, d);
 			}
 			if("曼巴特调 · 24号".equals(d.autoName)) {
 				com.makentmgreatagain.init.ModAchievements.markMambaDrink(player, 20L * 240L);

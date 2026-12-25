@@ -239,9 +239,9 @@ public class BlockBrewVat extends BlockContainer implements ILookOverlay, IToolt
 			return false;
 		}
 
-		// 2B. 手持原版牛奶桶 → 直接倒入 1000 mB 牛奶（空桶/流体桶/发酵桶/成品酒桶均支持，并返还空铁桶）
+		// 2B. 手持原版牛奶桶 → 直接倒入 1000 mB (= 2 瓶) 牛奶（空桶/流体桶/发酵桶/成品酒桶均支持，并返还空铁桶）
 		if(held.getItem() == net.minecraft.init.Items.milk_bucket) {
-			if(te.fillMb + TileEntityBrewVat.BOTTLE_MB <= TileEntityBrewVat.MAX_CAPACITY
+			if(te.fillMb + TileEntityBrewVat.BUCKET_MB <= TileEntityBrewVat.MAX_CAPACITY
 					&& te.pourMilkBucket(player.getCommandSenderName())) {
 				if(!player.capabilities.isCreativeMode) {
 					held.stackSize--;
@@ -339,7 +339,7 @@ public class BlockBrewVat extends BlockContainer implements ILookOverlay, IToolt
 			int fill = fillable.getFill(held);
 			if(f2 != null && f2 != Fluids.NONE && fillable.providesFluid(f2, held)
 					&& fill > 0 && fill <= TileEntityBrewVat.MAX_CAPACITY) {
-				int maxTake = Math.min(TileEntityBrewVat.BOTTLE_MB, Math.min(fill, TileEntityBrewVat.MAX_CAPACITY - te.fillMb));
+				int maxTake = Math.min(TileEntityBrewVat.BUCKET_MB, Math.min(fill, TileEntityBrewVat.MAX_CAPACITY - te.fillMb));
 				if(maxTake > 0 && te.canPourHbmFluid(f2, maxTake)) {
 					boolean creative = player != null && player.capabilities.isCreativeMode;
 					ItemStack drainTarget = creative ? held.copy() : held;
@@ -432,8 +432,9 @@ public class BlockBrewVat extends BlockContainer implements ILookOverlay, IToolt
 
 		if(vatMaterial == VatMaterial.ICE) {
 			if(te.meltHeatCounter > 0 || te.isIceVatMelting()) {
+				int meltPct = Math.min(99, Math.max(0, te.meltHeatCounter * 100 / TileEntityBrewVat.ICE_MELT_MAX));
 				EnumChatFormatting blinkCol = BobMathUtil.getBlink() ? EnumChatFormatting.RED : EnumChatFormatting.GOLD;
-				lines.add(blinkCol + I18nUtil.resolveKey("mnga.vat.hud.ice_melting", te.meltHeatCounter));
+				lines.add(blinkCol + I18nUtil.resolveKey("mnga.vat.hud.ice_melting", meltPct));
 			} else {
 				lines.add(EnumChatFormatting.AQUA + I18nUtil.resolveKey("mnga.vat.hud.ice_ok"));
 			}
@@ -449,12 +450,15 @@ public class BlockBrewVat extends BlockContainer implements ILookOverlay, IToolt
 			lines.add(EnumChatFormatting.GRAY + I18nUtil.resolveKey("mnga.vat.hud.empty"));
 		} else if(te.state == TileEntityBrewVat.STATE_FLUID || te.state == TileEntityBrewVat.STATE_FERMENTING) {
 			String fName = te.getFluidSummaryName();
+			int pct = Math.min(99, Math.max(0, te.fermentTicks * 100 / TileEntityBrewVat.TICKS_PER_GAME_DAY));
+			int solidDispCount = countDisplaySolids(te);
 			if(te.sealed) {
-				int pct = Math.min(99, Math.max(0, te.fermentTicks * 100 / TileEntityBrewVat.TICKS_PER_GAME_DAY));
-				int solidDispCount = countDisplaySolids(te);
 				lines.add(EnumChatFormatting.GREEN + I18nUtil.resolveKey("mnga.vat.hud.fermenting",
 						fName, solidDispCount, pct));
-			} else if(te.state == TileEntityBrewVat.STATE_FLUID) {
+			} else if(te.state == TileEntityBrewVat.STATE_FERMENTING || te.fermentTicks > 0) {
+				lines.add(EnumChatFormatting.YELLOW + I18nUtil.resolveKey("mnga.vat.hud.unsealed_ready",
+						fName, solidDispCount, pct));
+			} else {
 				EnumChatFormatting col = te.isMixedFluid() ? EnumChatFormatting.LIGHT_PURPLE : EnumChatFormatting.YELLOW;
 				lines.add(col + I18nUtil.resolveKey("mnga.vat.hud.fluid", fName));
 			}
@@ -463,12 +467,25 @@ public class BlockBrewVat extends BlockContainer implements ILookOverlay, IToolt
 			lines.add(d.getGradeColor() + I18nUtil.resolveKey("mnga.vat.hud.liquor",
 					d.getDisplayName(), d.getGradeCode(), String.format(Locale.ROOT, "%.1f", d.score),
 					String.format(Locale.ROOT, "%.1f", d.abv)));
-			int dayPct = Math.min(99, Math.max(0, te.ageTicks * 100 / TileEntityBrewVat.TICKS_PER_GAME_DAY));
-			lines.add(EnumChatFormatting.GRAY + I18nUtil.resolveKey("mnga.vat.hud.aging",
-					d.cellarDays, TileEntityBrewVat.MAX_VAT_AGE_DAYS, dayPct));
-			if(te.distinctLiquors >= 2 || te.infusedSolids > 0) {
-				lines.add(EnumChatFormatting.LIGHT_PURPLE + I18nUtil.resolveKey("mnga.vat.hud.mixed", te.distinctLiquors, te.infusedSolids));
+			if(te.refermenting) {
+				int rPct = Math.min(99, Math.max(0, te.fermentTicks * 100 / TileEntityBrewVat.TICKS_PER_GAME_DAY));
+				String rKey = te.sealed ? "mnga.vat.hud.refermenting" : "mnga.vat.hud.referment_unsealed";
+				lines.add((te.sealed ? EnumChatFormatting.GREEN : EnumChatFormatting.YELLOW)
+						+ I18nUtil.resolveKey(rKey, rPct));
+			} else {
+				int dayPct = Math.min(99, Math.max(0, te.ageTicks * 100 / TileEntityBrewVat.TICKS_PER_GAME_DAY));
+				lines.add(EnumChatFormatting.GRAY + I18nUtil.resolveKey("mnga.vat.hud.aging",
+						d.cellarDays, TileEntityBrewVat.MAX_VAT_AGE_DAYS, dayPct));
 			}
+			if(te.distinctLiquors >= 2 || te.infusedSolids > 0) {
+				lines.add(EnumChatFormatting.LIGHT_PURPLE + I18nUtil.resolveKey("mnga.vat.hud.mixed",
+						te.distinctLiquors, te.getDistinctInfusedCount(), TileEntityBrewVat.MAX_SOLID_ITEMS));
+			}
+		}
+
+		// 地窖风土与邻桶共振简报（服务端错峰缓存，客户端零扫描开销）
+		if(shift) {
+			appendCellarDiagnostics(te, lines);
 		}
 
 		int headerCount = lines.size();
@@ -498,6 +515,32 @@ public class BlockBrewVat extends BlockContainer implements ILookOverlay, IToolt
 
 		String title = I18nUtil.resolveKey("tile.brew_vat_" + vatMaterial.id + ".name");
 		drawInfo(event, title, 0xFFD24D, 0x3A2800, lines);
+	}
+
+	@SideOnly(Side.CLIENT)
+	private static void appendCellarDiagnostics(TileEntityBrewVat te, List<String> lines) {
+		String terroirKey = com.makentmgreatagain.brew.BrewCellar.getTerroirLangKey(te.syncedTerroir & 0xFF);
+		lines.add(EnumChatFormatting.AQUA + I18nUtil.resolveKey("mnga.vat.hud.cellar_terroir",
+				I18nUtil.resolveKey(terroirKey)));
+		if(te.syncedSecretMask != 0) {
+			StringBuilder sb = new StringBuilder();
+			for(int bit = 0; bit < BrewData.SECRET_COUNT; bit++) {
+				if((te.syncedSecretMask & (1 << bit)) == 0) continue;
+				String sKey = BrewData.getCellarSecretLangKey(bit);
+				if(sKey == null) continue;
+				if(sb.length() > 0) sb.append(" · ");
+				sb.append(I18nUtil.resolveKey(sKey));
+			}
+			if(sb.length() > 0) {
+				lines.add(EnumChatFormatting.LIGHT_PURPLE + I18nUtil.resolveKey("mnga.vat.hud.cellar_secrets", sb.toString()));
+			}
+		}
+		if((te.syncedResonanceFlags & 1) != 0) {
+			lines.add(EnumChatFormatting.GOLD + I18nUtil.resolveKey("mnga.vat.hud.cellar_mentor"));
+		}
+		if((te.syncedResonanceFlags & 2) != 0) {
+			lines.add(EnumChatFormatting.RED + I18nUtil.resolveKey("mnga.vat.hud.cellar_taint"));
+		}
 	}
 
 	private static int countDisplaySolids(TileEntityBrewVat te) {

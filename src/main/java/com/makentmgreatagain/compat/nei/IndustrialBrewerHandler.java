@@ -857,6 +857,79 @@ public class IndustrialBrewerHandler extends TemplateRecipeHandler {
 								depletedLeadPellet,
 								safeItem(com.makentmgreatagain.init.ModItems.tachyon_capsule))),
 				null);
+
+		// 12 款经典无酒精饮品 / 神水
+		List<ItemStack> leavesList = stackList(
+				new ItemStack(Blocks.leaves, 1, 0), new ItemStack(Blocks.leaves, 1, 1),
+				new ItemStack(Blocks.leaves, 1, 2), new ItemStack(Blocks.leaves, 1, 3),
+				new ItemStack(Blocks.leaves2, 1, 0), new ItemStack(Blocks.leaves2, 1, 1));
+		addCatalogBrewEntry(list, "Radithor 镭水",
+				fluidList(Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(stackList(
+						safeItem(ModItems.powder_ra226), safeItem(ModItems.nugget_ra226),
+						safeItem(ModItems.ingot_ra226), safeItem(ModItems.billet_ra226),
+						safeItem(ModItems.pellet_rtg_radium))),
+				null);
+		addCatalogBrewEntry(list, "1886古法药房可乐",
+				fluidList(Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						sweetList, cocoaList,
+						stackList(flowerStack(EnumFlowerType.WEED), flowerStack(EnumFlowerType.FOXGLOVE),
+								safeItem(ModItems.pill_herbal), new ItemStack(Items.nether_wart))),
+				null);
+		addCatalogBrewEntry(list, "恒河圣水",
+				fluidList(Fluids.SLOP, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.rotten_flesh)),
+						stackList(new ItemStack(Items.poisonous_potato), new ItemStack(Items.spider_eye))),
+				null);
+		addCatalogBrewEntry(list, "崂山白花蛇草水",
+				fluidList(Fluids.WATER, Fluids.CARBONDIOXIDE),
+				Arrays.<List<ItemStack>>asList(stackList(
+						new ItemStack(Blocks.tallgrass, 1, 1), new ItemStack(Blocks.tallgrass, 1, 2))),
+				null);
+		addCatalogBrewEntry(list, "老北京豆汁儿",
+				fluidList(Fluids.SEEDSLURRY, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(stackList(new ItemStack(Items.wheat_seeds))),
+				null);
+		addCatalogBrewEntry(list, "秋林格瓦斯",
+				fluidList(Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.bread), safeItem(ModTarkovFood.get("bread_baguette"))),
+						sweetList),
+				null);
+		addCatalogBrewEntry(list, "东方树叶",
+				fluidList(Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(leavesList),
+				null);
+		addCatalogBrewEntry(list, "冰红茶",
+				fluidList(Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						leavesList, sweetList,
+						stackList(new ItemStack(Items.apple), new ItemStack(Items.snowball), safeBlock(Blocks.ice))),
+				cryoAgingList());
+		addCatalogBrewEntry(list, "红色尖叫",
+				fluidList(Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.redstone)), sweetList),
+				null);
+		addCatalogBrewEntry(list, "昏睡红茶",
+				fluidList(Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						leavesList, sweetList,
+						stackList(flowerStack(EnumFlowerType.NIGHTSHADE), safeItem(ModItems.fmn),
+								safeItem(ModItems.xanax), new ItemStack(Items.spider_eye))),
+				null);
+		addCatalogBrewEntry(list, "旺仔牛奶",
+				fluidList(Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(milkList, sweetList),
+				null);
+		addCatalogBrewEntry(list, "椰树牌椰汁",
+				fluidList(Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						milkList, sweetList,
+						stackList(new ItemStack(Items.melon), new ItemStack(Blocks.leaves, 1, 3))),
+				null);
 	}
 
 	private static void addCatalogBrewEntry(List<BrewerEntry> list, String autoName,

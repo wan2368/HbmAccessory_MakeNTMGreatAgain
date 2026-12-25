@@ -64,13 +64,18 @@ import net.minecraftforge.common.util.ForgeDirection;
  */
 public class TileEntityBrewVat extends TileEntity {
 
-	public static final int BOTTLE_MB = 1000;
+	public static final int BOTTLE_MB = 500;
+	public static final int BUCKET_MB = 1000;
 	public static final int MAX_CAPACITY = 8000;
-	public static final int MAX_SOLID_ITEMS = 12;
+	/** 最多允许添加 16 种完全不同的固体物品（总堆叠件数上限 32 防 NBT 膨胀） */
+	public static final int MAX_SOLID_ITEMS = 16;
+	public static final int MAX_TOTAL_SOLID_STACK = 32;
 	/** 1 游戏日 = 24,000 内置 ticks（完全独立于世界时间，免疫 /time set 与睡觉） */
 	public static final int TICKS_PER_GAME_DAY = 24000;
-	/** 酒桶满陈化上限：6 天（常规 2~6 天即可完成节点质变、隐藏地窖特质觉醒与随机异变） */
-	public static final int MAX_VAT_AGE_DAYS = 6;
+	/** 酒桶满陈化上限：30 天（3 / 7 / 15 / 30 天节点，名副其实的三十年镇窖老酒） */
+	public static final int MAX_VAT_AGE_DAYS = 30;
+	/** 冰酒桶融化总阈值：1200 ticks = 60 秒 */
+	public static final int ICE_MELT_MAX = 1200;
 
 	public static final int STATE_EMPTY      = 0;
 	public static final int STATE_FLUID      = 1; // 存放 HBM 流体（未投料，可取回或投料转发酵）
@@ -113,8 +118,12 @@ public class TileEntityBrewVat extends TileEntity {
 	public BrewData liquorData = null;
 	/** 已混入的不同酒种数（>= 2 触发特调混酿，>= 3 触发混沌黑暗料理） */
 	public int distinctLiquors = 0;
-	/** 成品酒阶段额外泡入的固体原料次数 */
+	/** 成品酒阶段额外泡入的固体原料总件数 */
 	public int infusedSolids = 0;
+	/** 成品酒阶段已泡入的不同物品种类签名（最多 16 种不同物品） */
+	public final List<String> infusedItemKeys = new ArrayList<String>();
+	/** 发酵完成后的不满桶再次倒入新流体时进入二次发酵态（继续走 1 天发酵，中途再加流体则重置计时） */
+	public boolean refermenting = false;
 	/** 内置桶陈计时器 (0 .. TICKS_PER_GAME_DAY) */
 	public int ageTicks = 0;
 
@@ -135,8 +144,13 @@ public class TileEntityBrewVat extends TileEntity {
 	/** 是否已锁定：锁定后只有主人可以交互 */
 	public boolean locked = false;
 
-	/** 冰桶当前受热/受光融化进度 (0..100) */
+	/** 冰桶当前受热/受光融化进度 (0..ICE_MELT_MAX) */
 	public int meltHeatCounter = 0;
+
+	/** 服务端每 10 秒错峰扫描并同步到客户端的地窖风土 / 隐藏地窖掩码 / 邻桶共振位（bit0=好酒带动, bit1=串味） */
+	public byte syncedTerroir = 0;
+	public int syncedSecretMask = 0;
+	public byte syncedResonanceFlags = 0;
 
 	private int internalTick = 0;
 	private boolean melting = false;
@@ -183,11 +197,17 @@ public class TileEntityBrewVat extends TileEntity {
 
 		VatMaterial mat = getVatMaterial();
 
-		// 1. 冰桶融化判定：有照明设施 (方块光照 >= 8) 或紧邻热源 → 融化退化为木桶，完整保留酒液
+		// 0. 服务端每 200 tick（10 秒）按坐标哈希错峰扫描周边地窖风土与相邻 6 格酒桶共振，仅在结果变更时同步客户端
+		long hash = Math.abs((xCoord * 31L) ^ (zCoord * 17L));
+		if(internalTick == 1 || (worldObj.getTotalWorldTime() % 200L) == (hash % 200L)) {
+			refreshCellarEnvCache();
+		}
+
+		// 1. 冰桶融化判定（拉长至 60 秒 = 1200 ticks；冰川/雪地/欧罗巴非火山区免疫普通火把照明）
 		if(mat == VatMaterial.ICE && internalTick % 20 == 0) {
 			if(isIceVatMelting()) {
 				meltHeatCounter += 20;
-				if(meltHeatCounter >= 100) {
+				if(meltHeatCounter >= ICE_MELT_MAX) {
 					meltIceVatToWood();
 					return;
 				}
@@ -219,11 +239,13 @@ public class TileEntityBrewVat extends TileEntity {
 			}
 		}
 
-		// 3. 严格内置计时器推进自然发酵（盖盖后自动推进；只要桶内有任意流体，无需投入物品即可直接发酵）
+		// 地狱岩酒桶精确 1.5x 步进（每 2 tick 走 3，不再无脑 2x 速通）
+		int baseStep = (mat == VatMaterial.NETHERRACK) ? ((internalTick & 1) == 0 ? 2 : 1) : 1;
+
+		// 3. 严格内置计时器推进自然发酵（盖盖后自动推进；纯流体不投料也能直接发酵，中途加新流体会重置计时）
 		if((state == STATE_FERMENTING || state == STATE_FLUID) && fillMb > 0) {
 			if(sealed) {
-				int step = (mat == VatMaterial.NETHERRACK) ? 2 : 1;
-				fermentTicks += step;
+				fermentTicks += baseStep;
 				if(fermentTicks >= TICKS_PER_GAME_DAY) {
 					fermentTicks = TICKS_PER_GAME_DAY;
 					finishNaturalFermentation(mat);
@@ -237,11 +259,31 @@ public class TileEntityBrewVat extends TileEntity {
 			return;
 		}
 
-		// 4. 严格内置计时器推进成品酒桶内陈化（盖盖后分阶段逐步增长正面加成，取消光照判定）
-		if(state == STATE_LIQUOR && fillMb > 0 && liquorData != null && liquorData.cellarDays < MAX_VAT_AGE_DAYS) {
+		// 3B. 发酵完成后的不满桶加新流体 → 二次发酵推进（同样按 1 游戏日计算，中途加新流体重置计时）
+		if(state == STATE_LIQUOR && refermenting && fillMb > 0 && liquorData != null) {
 			if(sealed) {
-				int step = (mat == VatMaterial.NETHERRACK) ? 2 : 1;
-				ageTicks += step;
+				fermentTicks += baseStep;
+				if(fermentTicks >= TICKS_PER_GAME_DAY) {
+					finishSecondaryFermentation(mat);
+					sync();
+				} else if(internalTick % 40 == 0) {
+					sync();
+				} else if(internalTick % 20 == 0) {
+					markDirty();
+				}
+			}
+			return;
+		}
+
+		// 4. 严格内置计时器推进成品酒桶内长期陈化（30 天满陈，邻桶好酒带动 +20% 速度，满陈后若仍有新泡料待释放池继续缓释）
+		if(state == STATE_LIQUOR && fillMb > 0 && liquorData != null
+				&& (liquorData.cellarDays < MAX_VAT_AGE_DAYS || hasPendingBonuses())) {
+			if(sealed) {
+				int ageStep = baseStep;
+				if((syncedResonanceFlags & 1) != 0 && (internalTick % 5) == 0) {
+					ageStep += 1;
+				}
+				ageTicks += ageStep;
 				if(ageTicks >= TICKS_PER_GAME_DAY) {
 					ageTicks -= TICKS_PER_GAME_DAY;
 					advanceOneVatAgingDay(mat);
@@ -255,24 +297,65 @@ public class TileEntityBrewVat extends TileEntity {
 		}
 	}
 
-	/** 判断冰桶当前是否处于非低温环境（附近有火把/萤石/灯具等照明设施或热源方块）。 */
+	private void refreshCellarEnvCache() {
+		if(worldObj == null || worldObj.isRemote) return;
+		BrewCellar.CellarEnv env = BrewCellar.analyzeForVat(worldObj, xCoord, yCoord, zCoord, this);
+		byte nextTerroir = (byte) env.terroir;
+		int nextSecrets = env.secretMask;
+		byte nextRes = (byte) ((env.hasMentor ? 1 : 0) | (env.hasTaint ? 2 : 0));
+		if(nextTerroir != syncedTerroir || nextSecrets != syncedSecretMask || nextRes != syncedResonanceFlags) {
+			syncedTerroir = nextTerroir;
+			syncedSecretMask = nextSecrets;
+			syncedResonanceFlags = nextRes;
+			sync();
+		}
+	}
+
+	public boolean hasPendingBonuses() {
+		return pendingScore > 0.05F || pendingAbv > 0.05F || pendingCleanse > 0.1F
+				|| pendingXp > 0 || !pendingEffects.isEmpty();
+	}
+
+	/** 判断冰桶当前是否处于融化环境：下界或紧贴直接热源必融化；雪地/冰川/欧罗巴非火山室外免疫普通照明方块。 */
 	public boolean isIceVatMelting() {
 		if(worldObj == null) return false;
-		int blockLight = worldObj.getSavedLightValue(EnumSkyBlock.Block, xCoord, yCoord, zCoord);
-		if(blockLight >= 8) return true;
+		if(worldObj.provider != null && worldObj.provider.dimensionId == -1) {
+			return true;
+		}
+		boolean coldEnv = false;
+		if(com.makentmgreatagain.europa.EuropaLostMode.isEuropaWorld(worldObj)) {
+			if(com.makentmgreatagain.europa.ChunkProviderEuropaLost.isInVolcanoHeatZone(worldObj, xCoord + 0.5D, zCoord + 0.5D)) {
+				return true;
+			}
+			coldEnv = true;
+		} else {
+			net.minecraft.world.biome.BiomeGenBase biome = worldObj.getBiomeGenForCoords(xCoord, zCoord);
+			if(biome != null && (biome.getEnableSnow() || biome.temperature <= 0.15F)) {
+				coldEnv = true;
+			}
+		}
+
 		for(ForgeDirection d : ForgeDirection.VALID_DIRECTIONS) {
 			int nx = xCoord + d.offsetX, ny = yCoord + d.offsetY, nz = zCoord + d.offsetZ;
-			if(ny < 0 || ny > 255) continue;
+			if(ny < 0 || ny > 255 || !worldObj.blockExists(nx, ny, nz)) continue;
 			Block nb = worldObj.getBlock(nx, ny, nz);
 			if(nb == Blocks.fire || nb == Blocks.lava || nb == Blocks.flowing_lava
-					|| nb == Blocks.lit_furnace || nb == Blocks.torch || nb == Blocks.glowstone
-					|| nb == Blocks.lit_pumpkin || nb == Blocks.lit_redstone_lamp
-					|| nb == ModBlocks.brew_vat_netherrack) {
+					|| nb == Blocks.lit_furnace || nb == ModBlocks.brew_vat_netherrack) {
 				return true;
 			}
-			if(nb != null && nb.getLightValue(worldObj, nx, ny, nz) >= 10) {
-				return true;
+			if(!coldEnv) {
+				if(nb == Blocks.torch || nb == Blocks.glowstone
+						|| nb == Blocks.lit_pumpkin || nb == Blocks.lit_redstone_lamp) {
+					return true;
+				}
+				if(nb != null && nb.getLightValue(worldObj, nx, ny, nz) >= 12) {
+					return true;
+				}
 			}
+		}
+		if(!coldEnv) {
+			int blockLight = worldObj.getSavedLightValue(EnumSkyBlock.Block, xCoord, yCoord, zCoord);
+			if(blockLight >= 10) return true;
 		}
 		return false;
 	}
@@ -353,17 +436,45 @@ public class TileEntityBrewVat extends TileEntity {
 		return BrewRegistry.isAllowedIngredient(stack);
 	}
 
+	private static String makeItemKey(ItemStack stack) {
+		if(stack == null || stack.getItem() == null) return "";
+		return Item.getIdFromItem(stack.getItem()) + ":" + stack.getItemDamage();
+	}
+
+	public int countDistinctMashItems() {
+		java.util.HashSet<String> set = new java.util.HashSet<String>();
+		for(int i = 0; i < mashIngredients.size(); i++) {
+			String k = makeItemKey(mashIngredients.get(i));
+			if(k.length() > 0) set.add(k);
+		}
+		return set.size();
+	}
+
+	private boolean hasMashItemKey(String key) {
+		if(key == null || key.length() == 0) return false;
+		for(int i = 0; i < mashIngredients.size(); i++) {
+			if(key.equals(makeItemKey(mashIngredients.get(i)))) return true;
+		}
+		return false;
+	}
+
+	public int getDistinctInfusedCount() {
+		return infusedItemKeys.isEmpty() ? Math.min(MAX_SOLID_ITEMS, infusedSolids) : infusedItemKeys.size();
+	}
+
 	/**
-	 * 往敞口桶投入 1 个固体原料：
-	 * - 流体态：进入自然发酵（需在暗处 <8 满 1 游戏日后才成酒）；
-	 * - 成品酒态：爆炸/辐射/核装药/掉落物危险/负面词条立即生效，正面属性进入待释放池，经后续陈化阶段逐步增长。
+	 * 往敞口桶投入 1 个固体原料（最多添加 16 种完全不同的物品）：
+	 * - 流体态：进入自然发酵（盖盖满 1 游戏日后成酒）；
+	 * - 成品酒态：爆炸/辐射/核装药/掉落物危险/负面词条立即生效，正面品质与药效进入待释放池，经 4~6 天缓慢析出。
 	 */
 	public boolean addSolidIngredient(ItemStack single, String playerName) {
 		if(single == null || single.getItem() == null || fillMb <= 0) return false;
 		BrewRegistry.init();
+		String key = makeItemKey(single);
 
 		if(state == STATE_FLUID || state == STATE_FERMENTING) {
-			if(mashIngredients.size() >= MAX_SOLID_ITEMS) return false;
+			if(mashIngredients.size() >= MAX_TOTAL_SOLID_STACK) return false;
+			if(!hasMashItemKey(key) && countDistinctMashItems() >= MAX_SOLID_ITEMS) return false;
 			ItemStack copy = single.copy();
 			copy.stackSize = 1;
 			mashIngredients.add(copy);
@@ -383,7 +494,12 @@ public class TileEntityBrewVat extends TileEntity {
 		}
 
 		if(state == STATE_LIQUOR && liquorData != null) {
-			if(infusedSolids >= MAX_SOLID_ITEMS) return false;
+			if(infusedSolids >= MAX_TOTAL_SOLID_STACK) return false;
+			boolean seen = infusedItemKeys.contains(key);
+			if(!seen && getDistinctInfusedCount() >= MAX_SOLID_ITEMS) return false;
+			if(!seen && key.length() > 0) {
+				infusedItemKeys.add(key);
+			}
 			infuseSolidIntoLiquor(single);
 			infusedSolids++;
 			sync();
@@ -392,9 +508,9 @@ public class TileEntityBrewVat extends TileEntity {
 		return false;
 	}
 
-	/** 倒入 1 桶 (1000 mB) 原版牛奶：空桶可直接倒奶起底，已有流体/酒则按体积比例混色并保留牛奶属性。 */
+	/** 倒入 1 桶 (1000 mB = 2 瓶) 原版牛奶：空桶可直接倒奶起底，发酵途中加入新流体将重置发酵进度，成品不满桶加入后进入二次发酵。 */
 	public boolean pourMilkBucket(String playerName) {
-		if(fillMb + BOTTLE_MB > MAX_CAPACITY) return false;
+		if(fillMb + BUCKET_MB > MAX_CAPACITY) return false;
 		int milkCol = 0xF7F5EE;
 
 		if(state == STATE_EMPTY) {
@@ -402,31 +518,33 @@ public class TileEntityBrewVat extends TileEntity {
 			mixedFluids.clear();
 			mashFluid = Fluids.NONE;
 			isMilkBase = true;
-			milkMb = BOTTLE_MB;
+			milkMb = BUCKET_MB;
 			mashGlow = false;
-			fillMb = BOTTLE_MB;
+			fillMb = BUCKET_MB;
 			liquidColor = milkCol;
 			mashIngredients.clear();
 			mashIngredients.add(new ItemStack(net.minecraft.init.Items.milk_bucket, 1));
 			if(playerName != null && playerName.length() > 0) this.brewerName = playerName;
 			fermentTicks = 0;
+			refermenting = false;
 			clearPendingBonuses();
 			sync();
 			return true;
 		}
 		if(state == STATE_FLUID || state == STATE_FERMENTING) {
-			float w = (float) BOTTLE_MB / (float) (fillMb + BOTTLE_MB);
+			float w = (float) BUCKET_MB / (float) (fillMb + BUCKET_MB);
 			liquidColor = blendRgb(liquidColor, milkCol, w);
-			fillMb += BOTTLE_MB;
-			milkMb += BOTTLE_MB;
+			fillMb += BUCKET_MB;
+			milkMb += BUCKET_MB;
 			if(playerName != null && playerName.length() > 0) this.brewerName = playerName;
-			if(mashIngredients.size() < MAX_SOLID_ITEMS && countMilkInMash() < 2) {
+			if(mashIngredients.size() < MAX_TOTAL_SOLID_STACK && countMilkInMash() < 2) {
 				mashIngredients.add(new ItemStack(net.minecraft.init.Items.milk_bucket, 1));
 			}
 			if(state == STATE_FLUID) {
 				state = STATE_FERMENTING;
-				fermentTicks = 0;
 			}
+			// 中途加入新流体：重置发酵时间
+			fermentTicks = 0;
 			sync();
 			return true;
 		}
@@ -442,7 +560,10 @@ public class TileEntityBrewVat extends TileEntity {
 			milk.antiDizzy = true;
 			milk.brewedItems.add("牛奶");
 			milk.brewerName = (playerName != null && playerName.length() > 0) ? playerName : "酒窖桶藏";
-			blendLiquorIntoVat(milk, BOTTLE_MB);
+			blendLiquorIntoVat(milk, BUCKET_MB);
+			// 发酵好的不满桶再加新流体：进入/重置二次发酵
+			refermenting = true;
+			fermentTicks = 0;
 			sync();
 			return true;
 		}
@@ -497,13 +618,19 @@ public class TileEntityBrewVat extends TileEntity {
 			fillMb += amountMb;
 			addOrAccumulateFluid(type, amountMb);
 			if(playerName != null && playerName.length() > 0) this.brewerName = playerName;
+			// 发酵途中加入新流体：重置发酵时间（露天自动接欧罗巴酸雨同源增量不重打断已为纯酸雨的计时）
+			if(fermentTicks > 0) {
+				fermentTicks = 0;
+			}
 			sync();
 			return true;
 		}
 		if(state == STATE_LIQUOR && liquorData != null) {
-			// 往成品酒里直接倒 HBM 流体 → 立即混色并完整保留该流体的全部特性/毒性/高温/腐蚀危害
+			// 发酵好的不满桶再加新流体 → 混色保留属性并进入/重置二次发酵
 			BrewData raw = buildSingleFluidRawBrew(type, playerName);
 			blendLiquorIntoVat(raw, amountMb);
+			refermenting = true;
+			fermentTicks = 0;
 			sync();
 			return true;
 		}
@@ -670,7 +797,7 @@ public class TileEntityBrewVat extends TileEntity {
 		return true;
 	}
 
-	/** 倒入 1 瓶成品酒 (1000 mB)：空桶直接入桶，同款酒合并桶陈，不同酒实时混色做黑暗料理。 */
+	/** 倒入 1 瓶成品酒 (500 mB)：空桶直接入桶，同款酒合并桶陈，不同酒实时混色做黑暗料理。 */
 	public boolean pourFilledBottle(BrewData incoming, String playerName) {
 		if(incoming == null) return false;
 		if(fillMb + BOTTLE_MB > MAX_CAPACITY) return false;
@@ -680,6 +807,10 @@ public class TileEntityBrewVat extends TileEntity {
 		if(BrewCatalog.isCatalogSample(cleanIn)) {
 			cleanIn.brewerName = (playerName != null && playerName.length() > 0) ? playerName : "酒窖桶藏";
 		}
+		// 若该酒瓶此前已经历过暗窖陈化/觉醒地窖特质，再倒回桶里换窖二次陈酿时打上二次陈酿标记
+		if(cleanIn.cellarDays > 0 || cleanIn.cellarSecretMask != 0) {
+			cleanIn.cellarFlags |= BrewData.CELLAR_BIT_REAGED;
+		}
 
 		if(state == STATE_EMPTY) {
 			state = STATE_LIQUOR;
@@ -688,6 +819,8 @@ public class TileEntityBrewVat extends TileEntity {
 			liquidColor = liquorData.color;
 			distinctLiquors = 1;
 			infusedSolids = 0;
+			infusedItemKeys.clear();
+			refermenting = false;
 			ageTicks = 0;
 			clearPendingBonuses();
 			sync();
@@ -706,6 +839,9 @@ public class TileEntityBrewVat extends TileEntity {
 			liquorData = base;
 			distinctLiquors = prevDistinct;
 			infusedSolids = prevSolids;
+			infusedItemKeys.clear();
+			refermenting = true;
+			fermentTicks = 0;
 			ageTicks = 0;
 			mashIngredients.clear();
 			mixedFluids.clear();
@@ -960,6 +1096,8 @@ public class TileEntityBrewVat extends TileEntity {
 		liquorData = null;
 		distinctLiquors = 0;
 		infusedSolids = 0;
+		infusedItemKeys.clear();
+		refermenting = false;
 		ageTicks = 0;
 		clearPendingBonuses();
 	}
@@ -1016,9 +1154,27 @@ public class TileEntityBrewVat extends TileEntity {
 				"", (brewerName != null && brewerName.length() > 0) ? brewerName : "酒窖自然酿", 1, 1L, rand,
 				hadMixed || hadMilk);
 
-		// 若发酵前混装了多种流体，完整保留其余流体的属性/药效/危害与混合液色
+		// 若发酵前混装了多种流体，优先判定桶酿专属混液配方「可口可乐」（水 + CO2 各占 40%~60% + 糖 + 可可豆）
 		boolean isRapidDecay = "快速衰变".equals(result.autoName);
-		if(hadMixed) {
+		boolean isColaMix = false;
+		if(hadMixed && !hadMilk && fluids.size() == 2) {
+			int waterMb = 0;
+			int co2Mb = 0;
+			for(int i = 0; i < fluids.size(); i++) {
+				FluidMixEntry e = fluids.get(i);
+				if(e.type == Fluids.WATER) waterMb += e.mb;
+				else if(e.type == Fluids.CARBONDIOXIDE) co2Mb += e.mb;
+			}
+			int sumMb = waterMb + co2Mb;
+			if(waterMb > 0 && co2Mb > 0 && sumMb > 0
+					&& waterMb * 100 >= sumMb * 40 && waterMb * 100 <= sumMb * 60) {
+				isColaMix = com.makentmgreatagain.brew.BrewLegendary.tryApplyCocaColaVat(
+						ingArr, mat == VatMaterial.ICE, result);
+			}
+		}
+
+		// 若为常规多流体混装，完整保留其余流体的属性/药效/危害与混合液色
+		if(hadMixed && !isColaMix) {
 			boolean pureRapidDecayMix = isRapidDecay && !hadMilk;
 			if(pureRapidDecayMix) {
 				for(int i = 0; i < fluids.size(); i++) {
@@ -1050,18 +1206,36 @@ public class TileEntityBrewVat extends TileEntity {
 			addTagUnique(result, "混液发酵");
 		}
 
-		// 材质标记（拉长流程：初酿分温和，高分靠多天暗窖陈化慢慢养出；保留伽马/石瓮等专属陈化模式）
+		// 若为“纯流体不投料发酵”（单一纯流体或纯牛奶，无其他固体原料），触发 28 组 HBM/原版纯流体彩蛋
+		boolean pureMilkOnly = hadMilk && fluids.isEmpty();
+		boolean hasNonMilkSolid = false;
+		for(int i = 0; i < mashIngredients.size(); i++) {
+			ItemStack st = mashIngredients.get(i);
+			if(st != null && st.getItem() != null && st.getItem() != Items.milk_bucket) {
+				hasNonMilkSolid = true;
+				break;
+			}
+		}
+		boolean pureFluidEgg = false;
+		if(!hadMixed && !hasNonMilkSolid && !isRapidDecay && !isColaMix && !"无水乙醇".equals(result.autoName)) {
+			pureFluidEgg = com.makentmgreatagain.brew.BrewLegendary.applyPureFluidVatEasterEgg(
+					primary, mat, pureMilkOnly, result, rand);
+		}
+
+		// 材质标记（拉长流程：初酿分温和，高分靠 30 天长期暗窖桶陈慢慢养出）
 		if(result.agingMode == BrewData.AGING_NONE) {
 			result.agingMode = mapVatAgingMode(mat);
 		}
 		result.agingYears = Math.max(1, result.agingYears);
-		if(mat == VatMaterial.WOOD) addTagUnique(result, "橡木桶酿");
-		else if(mat == VatMaterial.BRICK) addTagUnique(result, "砖缸慢酿");
-		else if(mat == VatMaterial.LEAD) addTagUnique(result, "铅桶净酿");
-		else if(mat == VatMaterial.ICE) addTagUnique(result, "冰桶冷萃");
-		else if(mat == VatMaterial.NETHERRACK) addTagUnique(result, "炽桶热酿");
+		if(!pureFluidEgg && !isColaMix) {
+			if(mat == VatMaterial.WOOD) addTagUnique(result, "橡木桶酿");
+			else if(mat == VatMaterial.BRICK) addTagUnique(result, "砖缸慢酿");
+			else if(mat == VatMaterial.LEAD) addTagUnique(result, "铅桶净酿");
+			else if(mat == VatMaterial.ICE) addTagUnique(result, "冰桶冷萃");
+			else if(mat == VatMaterial.NETHERRACK) addTagUnique(result, "炽桶热酿");
+		}
 
-		if(!isRapidDecay) {
+		if(!isRapidDecay && !pureFluidEgg && !isColaMix) {
 			result.sealColor = computeSealColorByScore(result.score);
 		}
 
@@ -1070,6 +1244,8 @@ public class TileEntityBrewVat extends TileEntity {
 		this.state = STATE_LIQUOR;
 		this.distinctLiquors = Math.max(1, fluids.size() + (hadMilk ? 1 : 0));
 		this.infusedSolids = 0;
+		this.infusedItemKeys.clear();
+		this.refermenting = false;
 		this.ageTicks = 0;
 		this.mashIngredients.clear();
 		this.mixedFluids.clear();
@@ -1078,6 +1254,30 @@ public class TileEntityBrewVat extends TileEntity {
 		this.mashGlow = false;
 		clearPendingBonuses();
 		worldObj.playSoundEffect(xCoord + 0.5D, yCoord + 0.6D, zCoord + 0.5D, "random.levelup", 0.45F, 1.2F);
+	}
+
+	/** 成品酒不满桶追加新流体后的二次发酵结算：融合新风味、标记二次发酵（blendDepth >= 1）并恢复桶陈。 */
+	private void finishSecondaryFermentation(VatMaterial mat) {
+		this.refermenting = false;
+		this.fermentTicks = 0;
+		if(this.liquorData == null) return;
+		BrewData d = this.liquorData;
+		d.blendDepth = Math.max(1, d.blendDepth + 1);
+		addTagUnique(d, "二次发酵");
+		// 二次发酵完成时温和释放小部分待释放池，其余继续由后续桶陈慢释
+		if(pendingScore > 0.05F) {
+			float rel = Math.min(pendingScore, Math.max(1.0F, pendingScore * 0.25F));
+			d.score = Math.min(98.0F, Math.round((d.score + rel) * 10.0F) / 10.0F);
+			pendingScore = Math.max(0.0F, pendingScore - rel);
+		}
+		if(pendingAbv > 0.05F) {
+			float abvRel = Math.min(pendingAbv, Math.max(0.8F, pendingAbv * 0.25F));
+			d.abv = Math.min(98.0F, Math.round((d.abv + abvRel) * 10.0F) / 10.0F);
+			pendingAbv = Math.max(0.0F, pendingAbv - abvRel);
+		}
+		d.sealColor = computeSealColorByScore(d.score);
+		this.liquidColor = d.color;
+		worldObj.playSoundEffect(xCoord + 0.5D, yCoord + 0.6D, zCoord + 0.5D, "random.levelup", 0.35F, 1.05F);
 	}
 
 	private static ItemStack getVirtualVatCatalyst(VatMaterial mat, ItemStack[] ingArr) {
@@ -1311,7 +1511,7 @@ public class TileEntityBrewVat extends TileEntity {
 		BrewRegistry.init();
 		BrewData d = this.liquorData;
 		String dispName = BrewRegistry.getSafeItemName(stack);
-		if(dispName != null && dispName.length() > 0 && d.brewedItems.size() < 12 && !d.brewedItems.contains(dispName)) {
+		if(dispName != null && dispName.length() > 0 && d.brewedItems.size() < 24 && !d.brewedItems.contains(dispName)) {
 			d.brewedItems.add(dispName);
 		}
 
@@ -1375,90 +1575,107 @@ public class TileEntityBrewVat extends TileEntity {
 		d.sealColor = computeSealColorByScore(d.score);
 	}
 
-	// ==================== 桶内每日陈化阶段结算（正面加成在此逐步释放） ====================
+	// ==================== 桶内每日陈化阶段结算（30 天长陈周期 + 4~6 天泡料缓释） ====================
 
 	private void advanceOneVatAgingDay(VatMaterial mat) {
 		BrewData d = this.liquorData;
 		if(d == null) return;
-		d.cellarDays++;
-		d.agingYears++;
-
-		// 1. 桶材质基础陈化增长（适配 2~6 天紧凑陈化周期，6 天即可养出顶级陈酿）
+		boolean canAdvanceDay = d.cellarDays < MAX_VAT_AGE_DAYS;
 		float scoreGain = 0.0F;
-		switch(mat) {
-		case WOOD:
-			scoreGain = d.score < 92.0F ? 1.80F : 0.80F;
-			d.sweet = clamp100(d.sweet + 3);
-			break;
-		case BRICK:
-			scoreGain = d.score < 96.0F ? 2.20F : 1.00F;
-			break;
-		case LEAD:
-			scoreGain = d.score < 92.0F ? 1.60F : 0.70F;
-			if(d.residualRad > 0.0F) {
-				d.residualRad = Math.max(0.0F, d.residualRad - 8.0F);
-				d.cleanseRad = Math.min(250.0F, d.cleanseRad + 4.0F);
+
+		if(canAdvanceDay) {
+			d.cellarDays++;
+			d.agingYears++;
+
+			// 1. 桶材质每日陈化成长（适配 30 天慢陈梯度）
+			switch(mat) {
+			case WOOD:
+				scoreGain = d.score < 92.0F ? 0.65F : 0.25F;
+				if(d.cellarDays % 2 == 0) d.sweet = clamp100(d.sweet + 1);
+				break;
+			case BRICK:
+				scoreGain = d.score < 96.0F ? 0.80F : 0.30F;
+				if(d.cellarDays % 3 == 0) d.bitter = Math.max(0, d.bitter - 1);
+				break;
+			case LEAD:
+				scoreGain = d.score < 92.0F ? 0.60F : 0.25F;
+				if(d.residualRad > 0.0F) {
+					d.residualRad = Math.max(0.0F, d.residualRad - 5.0F);
+					d.cleanseRad = Math.min(250.0F, d.cleanseRad + 2.5F);
+				}
+				if(d.hazRadiation > 0.0F) {
+					d.hazRadiation = Math.max(0.0F, d.hazRadiation * 0.82F);
+				}
+				break;
+			case ICE:
+				scoreGain = d.score < 94.0F ? 0.65F : 0.25F;
+				d.abv = Math.min(72.0F, Math.round((d.abv + 0.5F) * 10.0F) / 10.0F);
+				d.antiDizzy = true;
+				if(d.cellarDays >= 5) d.cellarFlags |= BrewData.CELLAR_BIT_SPARKLING;
+				break;
+			case NETHERRACK:
+				// 地狱岩酒桶：1.5x 速热陈，烈度与辛辣攀升更快，且高天数带轻微焦香/微糊波动
+				scoreGain = d.score < 90.0F ? 0.55F : 0.20F;
+				d.abv = Math.min(96.0F, Math.round((d.abv + 0.9F) * 10.0F) / 10.0F);
+				d.spicy = clamp100(d.spicy + 2);
+				if(d.cellarDays >= 10 && worldObj != null && worldObj.rand.nextFloat() < 0.08F) {
+					d.bitter = clamp100(d.bitter + 3);
+					addTagUnique(d, "炽热焦香");
+				}
+				break;
 			}
-			if(d.hazRadiation > 0.0F) {
-				d.hazRadiation = Math.max(0.0F, d.hazRadiation * 0.72F);
-			}
-			break;
-		case ICE:
-			scoreGain = d.score < 94.0F ? 1.80F : 0.80F;
-			d.abv = Math.min(72.0F, Math.round((d.abv + 1.4F) * 10.0F) / 10.0F);
-			d.antiDizzy = true;
-			if(d.cellarDays >= 2) d.cellarFlags |= BrewData.CELLAR_BIT_SPARKLING;
-			break;
-		case NETHERRACK:
-			scoreGain = d.score < 90.0F ? 1.50F : 0.60F;
-			d.abv = Math.min(96.0F, Math.round((d.abv + 2.0F) * 10.0F) / 10.0F);
-			d.spicy = clamp100(d.spicy + 5);
-			break;
 		}
 
-		// 2. 分阶段释放泡入原料的正面加成池（约 2~3 天完全释放）
+		// 2. 分阶段缓释泡入原料的正面品质池（约 4~6 天完全析出，危险/爆炸/辐射属性早已在投入瞬间生效）
 		if(pendingScore > 0.05F) {
-			float release = Math.min(pendingScore, Math.max(2.0F, pendingScore * 0.55F));
+			float release = Math.min(pendingScore, Math.max(1.0F, pendingScore * 0.25F));
 			scoreGain += release;
 			pendingScore = Math.max(0.0F, pendingScore - release);
 		}
 		if(pendingAbv > 0.05F) {
-			float abvRel = Math.min(pendingAbv, Math.max(1.5F, pendingAbv * 0.55F));
+			float abvRel = Math.min(pendingAbv, Math.max(0.8F, pendingAbv * 0.25F));
 			d.abv = Math.min(98.0F, Math.round((d.abv + abvRel) * 10.0F) / 10.0F);
 			pendingAbv = Math.max(0.0F, pendingAbv - abvRel);
 		}
 		if(pendingCleanse > 0.1F) {
-			float cRel = Math.min(pendingCleanse, Math.max(10.0F, pendingCleanse * 0.55F));
+			float cRel = Math.min(pendingCleanse, Math.max(6.0F, pendingCleanse * 0.25F));
 			d.cleanseRad = Math.min(300.0F, d.cleanseRad + cRel);
 			pendingCleanse = Math.max(0.0F, pendingCleanse - cRel);
 		}
 		if(pendingXp > 0) {
-			int xRel = Math.min(pendingXp, Math.max(6, (pendingXp + 1) / 2));
+			int xRel = Math.min(pendingXp, Math.max(4, (pendingXp + 3) / 4));
 			d.xpBonus = Math.min(500, d.xpBonus + xRel);
 			pendingXp -= xRel;
 		}
-		for(int unlockCount = 0; unlockCount < 2 && !pendingEffects.isEmpty(); unlockCount++) {
+		if(!pendingEffects.isEmpty()) {
 			BrewEffect unlocked = pendingEffects.remove(0);
 			mergeEffectList(d.effects, unlocked.potionId, unlocked.durationTicks, unlocked.amplifier);
 			addTagUnique(d, "桶泡风味");
 		}
 
-		d.score = Math.min(100.0F, Math.round((d.score + scoreGain) * 10.0F) / 10.0F);
-		// 节点质变压缩至 2 / 4 / 6 天
-		if(d.cellarDays == 2) {
-			d.cellarFlags |= BrewData.CELLAR_BIT_MILESTONE_7;
-			extendPositiveEffects(d, 1.15F);
-		} else if(d.cellarDays == 4) {
-			d.cellarFlags |= BrewData.CELLAR_BIT_MILESTONE_15;
-			d.cureDebuffs = true;
-			extendPositiveEffects(d, 1.10F);
-		} else if(d.cellarDays == 6) {
-			d.cellarFlags |= BrewData.CELLAR_BIT_MILESTONE_30;
-			d.xpBonus = Math.min(500, d.xpBonus + 40);
+		float maxScoreCap = (d.cellarDays >= 30 || d.getCellarSecretCount() >= 2) ? 100.0F
+				: (d.cellarDays >= 15 ? 97.5F : 94.0F);
+		if(d.score < maxScoreCap) {
+			d.score = Math.min(maxScoreCap, Math.round((d.score + scoreGain) * 10.0F) / 10.0F);
 		}
-		// 同步酒桶周边环境陈化（2~6 天内解锁 12 种隐藏地窖特质、天然起泡与随机陈年异变）
-		BrewCellar.applyVatEnvironmentDay(d, worldObj, xCoord, yCoord, zCoord,
-				mat == VatMaterial.ICE, mat == VatMaterial.BRICK, worldObj.rand);
+
+		if(canAdvanceDay) {
+			// 3 / 7 / 15 / 30 天里程碑质变
+			if(d.cellarDays == 7) {
+				d.cellarFlags |= BrewData.CELLAR_BIT_MILESTONE_7;
+				extendPositiveEffects(d, 1.15F);
+			} else if(d.cellarDays == 15) {
+				d.cellarFlags |= BrewData.CELLAR_BIT_MILESTONE_15;
+				d.cureDebuffs = true;
+				extendPositiveEffects(d, 1.10F);
+			} else if(d.cellarDays == 30) {
+				d.cellarFlags |= BrewData.CELLAR_BIT_MILESTONE_30;
+				d.xpBonus = Math.min(500, d.xpBonus + 40);
+			}
+			// 同步酒桶周边地窖环境与邻桶共振（30 天长周期）
+			BrewCellar.applyVatEnvironmentDay(d, worldObj, xCoord, yCoord, zCoord,
+					mat == VatMaterial.ICE, mat == VatMaterial.BRICK, mat == VatMaterial.LEAD, this, worldObj.rand);
+		}
 		this.liquidColor = d.color;
 		d.sealColor = computeSealColorByScore(d.score);
 	}
@@ -1594,6 +1811,15 @@ public class TileEntityBrewVat extends TileEntity {
 				? BrewData.readFromNBT(nbt.getCompoundTag("liquor")) : null;
 		this.distinctLiquors = nbt.getInteger("distinctLiq");
 		this.infusedSolids = nbt.getInteger("infusedSol");
+		this.infusedItemKeys.clear();
+		if(nbt.hasKey("infusedKeys", Constants.NBT.TAG_LIST)) {
+			NBTTagList klist = nbt.getTagList("infusedKeys", Constants.NBT.TAG_STRING);
+			for(int i = 0; i < klist.tagCount(); i++) {
+				String s = klist.getStringTagAt(i);
+				if(s != null && s.length() > 0) infusedItemKeys.add(s);
+			}
+		}
+		this.refermenting = nbt.getBoolean("referm");
 		this.ageTicks = nbt.getInteger("ageTicks");
 		this.pendingScore = nbt.getFloat("pendScore");
 		this.pendingAbv = nbt.getFloat("pendAbv");
@@ -1612,9 +1838,13 @@ public class TileEntityBrewVat extends TileEntity {
 		this.ownerName = nbt.getString("ownerName");
 		this.locked = nbt.getBoolean("locked");
 		this.meltHeatCounter = nbt.getInteger("meltHeat");
+		this.syncedTerroir = nbt.getByte("cTerroir");
+		this.syncedSecretMask = nbt.getInteger("cSecMask");
+		this.syncedResonanceFlags = nbt.getByte("cResFlags");
 		if(this.fillMb <= 0) {
 			this.state = STATE_EMPTY;
 			this.liquorData = null;
+			this.refermenting = false;
 		}
 	}
 
@@ -1651,6 +1881,14 @@ public class TileEntityBrewVat extends TileEntity {
 		if(liquorData != null) nbt.setTag("liquor", liquorData.writeToNBT());
 		nbt.setInteger("distinctLiq", distinctLiquors);
 		nbt.setInteger("infusedSol", infusedSolids);
+		if(!infusedItemKeys.isEmpty()) {
+			NBTTagList klist = new NBTTagList();
+			for(int i = 0; i < infusedItemKeys.size(); i++) {
+				klist.appendTag(new net.minecraft.nbt.NBTTagString(infusedItemKeys.get(i)));
+			}
+			nbt.setTag("infusedKeys", klist);
+		}
+		if(refermenting) nbt.setBoolean("referm", true);
 		nbt.setInteger("ageTicks", ageTicks);
 		nbt.setFloat("pendScore", pendingScore);
 		nbt.setFloat("pendAbv", pendingAbv);
@@ -1671,5 +1909,8 @@ public class TileEntityBrewVat extends TileEntity {
 		nbt.setString("ownerName", ownerName != null ? ownerName : "");
 		nbt.setBoolean("locked", locked);
 		nbt.setInteger("meltHeat", meltHeatCounter);
+		if(syncedTerroir != 0) nbt.setByte("cTerroir", syncedTerroir);
+		if(syncedSecretMask != 0) nbt.setInteger("cSecMask", syncedSecretMask);
+		if(syncedResonanceFlags != 0) nbt.setByte("cResFlags", syncedResonanceFlags);
 	}
 }

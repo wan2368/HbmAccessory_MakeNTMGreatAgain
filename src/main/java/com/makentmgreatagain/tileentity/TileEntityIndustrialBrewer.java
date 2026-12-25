@@ -80,8 +80,8 @@ public class TileEntityIndustrialBrewer extends TileEntityMachineBase
 	public static final long POWER_PER_TICK = 200L;
 	public static final int BASE_TANK_CAP = 8_000;
 	public static final int SIDE_TANK_CAP = 4_000;
-	/** 每瓶消耗 250 mB 基底流体（1 桶 = 4 瓶） */
-	public static final int FLUID_PER_BOTTLE = 250;
+	/** 每瓶消耗 500 mB 基底流体（与 5 种酒桶 500 mB/瓶统一，1 桶 = 2 瓶） */
+	public static final int FLUID_PER_BOTTLE = 500;
 
 	/** 温控旋钮 4 挡对应目标温度（°C）：覆盖 4 条路线最佳温区 */
 	public static final double[] TEMP_TIERS = new double[] { 75.0D, 92.0D, 112.0D, 135.0D };

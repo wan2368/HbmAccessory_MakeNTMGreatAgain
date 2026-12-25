@@ -47,6 +47,8 @@ public final class RecipeSyncFallbackHook {
 	private static boolean savedEnable528;
 	private static boolean savedEnable528Pressurized;
 	private static boolean savedEnableExpensive;
+	private static boolean savedEnableLBSM;
+	private static boolean savedEnableLBSMUnlockAnvil;
 
 	private RecipeSyncFallbackHook() {}
 
@@ -82,6 +84,9 @@ public final class RecipeSyncFallbackHook {
 			boolean enable528,
 			boolean enable528Pressurized,
 			boolean enableExpensive,
+			boolean enableLBSM,
+			boolean enableLBSMUnlockAnvil,
+			int serverAnvilCount,
 			boolean ledgerForceUpgrade,
 			Collection<String> ledgerDisabled) {
 
@@ -96,6 +101,8 @@ public final class RecipeSyncFallbackHook {
 			savedEnable528 = GeneralConfig.enable528;
 			savedEnable528Pressurized = GeneralConfig.enable528PressurizedRecipes;
 			savedEnableExpensive = GeneralConfig.enableExpensiveMode;
+			savedEnableLBSM = GeneralConfig.enableLBSM;
+			savedEnableLBSMUnlockAnvil = GeneralConfig.enableLBSMUnlockAnvil;
 			localSnapshotSaved = true;
 		}
 
@@ -110,17 +117,29 @@ public final class RecipeSyncFallbackHook {
 		GeneralConfig.enable528 = enable528;
 		GeneralConfig.enable528PressurizedRecipes = enable528Pressurized;
 		GeneralConfig.enableExpensiveMode = enableExpensive;
+		GeneralConfig.enableLBSM = enableLBSM;
+		GeneralConfig.enableLBSMUnlockAnvil = enableLBSMUnlockAnvil;
 
 		RecipeLedger.get().setRemoteOverride(ledgerForceUpgrade, ledgerDisabled);
 		remoteAuthorityActive = true;
 
 		MakeNTMGreatAgain.LOG.info("[ServerAuthority] 已切换为服务器权威配置与配方模式"
 				+ "（528=" + enable528 + ", expensive=" + enableExpensive
+				+ ", lbsm=" + enableLBSM + "/" + enableLBSMUnlockAnvil
 				+ ", longProcess=" + longProcessMode
 				+ ", disabled=" + (ledgerDisabled == null ? 0 : ledgerDisabled.size()) + "）。");
 
 		try {
 			SerializableRecipe.initialize();
+			int clientAnvilCount = com.hbm.inventory.recipes.anvil.AnvilRecipes.getConstruction() != null
+					? com.hbm.inventory.recipes.anvil.AnvilRecipes.getConstruction().size() : -1;
+			if(serverAnvilCount >= 0 && clientAnvilCount != serverAnvilCount) {
+				MakeNTMGreatAgain.LOG.warn("[ServerAuthority] 警告：客户端与服务端铁砧配方数不一致！"
+						+ "server=" + serverAnvilCount + ", client=" + clientAnvilCount
+						+ "（可能存在双端模组列表或 hbmAnvil.json 差异）");
+			} else if(serverAnvilCount >= 0) {
+				MakeNTMGreatAgain.LOG.info("[ServerAuthority] 铁砧配方索引数量校验一致（count=" + clientAnvilCount + "）。");
+			}
 		} catch(Throwable t) {
 			MakeNTMGreatAgain.LOG.warn("[ServerAuthority] 按服务器权威重建客户端配方表失败: " + t, t);
 		}
@@ -143,6 +162,8 @@ public final class RecipeSyncFallbackHook {
 			GeneralConfig.enable528 = savedEnable528;
 			GeneralConfig.enable528PressurizedRecipes = savedEnable528Pressurized;
 			GeneralConfig.enableExpensiveMode = savedEnableExpensive;
+			GeneralConfig.enableLBSM = savedEnableLBSM;
+			GeneralConfig.enableLBSMUnlockAnvil = savedEnableLBSMUnlockAnvil;
 			localSnapshotSaved = false;
 		}
 

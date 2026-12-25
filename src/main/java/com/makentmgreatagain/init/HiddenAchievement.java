@@ -35,8 +35,17 @@ public class HiddenAchievement extends Achievement {
     /** 没解锁时显示的占位文案。 */
     private static final String MASK = "???";
 
+    /** 解锁后是否把文案中的 %s 替换为当前本地玩家名称。 */
+    private boolean formatPlayerName = false;
+
     public HiddenAchievement(String name, int col, int row, ItemStack icon, Achievement parent) {
         super("achievement." + name, name, col, row, icon, parent);
+    }
+
+    /** 启用解锁文案中的 %s 玩家名动态替换。 */
+    public HiddenAchievement withPlayerName() {
+        this.formatPlayerName = true;
+        return this;
     }
 
     /**
@@ -56,8 +65,21 @@ public class HiddenAchievement extends Achievement {
     @Override
     @SideOnly(Side.CLIENT)
     public String getDescription() {
-        if (isUnlocked()) return super.getDescription();
-        return MASK;
+        if (!isUnlocked()) return MASK;
+        String desc = super.getDescription();
+        if (this.formatPlayerName && desc != null && desc.contains("%s")) {
+            String playerName = null;
+            try {
+                playerName = com.makentmgreatagain.MakeNTMGreatAgain.proxy.getLocalPlayerName();
+            } catch (Throwable ignored) { }
+            if (playerName == null || playerName.isEmpty()) {
+                playerName = "Sisyphus";
+            }
+            try {
+                return String.format(desc, playerName);
+            } catch (Throwable ignored) { }
+        }
+        return desc;
     }
 
     /**

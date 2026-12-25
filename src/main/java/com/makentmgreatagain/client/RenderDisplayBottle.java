@@ -44,7 +44,15 @@ public class RenderDisplayBottle extends TileEntitySpecialRenderer {
 		YUZUSOFT_RECT(false),
 		REAGENT_BOTTLE(true),
 		DRAFT_BEER_MUG(false),
-		RAPID_DECAY_CAPSULE(false);
+		RAPID_DECAY_CAPSULE(false),
+		COCA_COLA(false),
+		WANT_WANT_MILK(true),
+		COCONUT_PALM(true),
+		RED_SCREAM(false),
+		ICED_TEA(false),
+		ORIENTAL_LEAVES(false),
+		GANGES_WATER(false),
+		RADITHOR(false);
 
 		public final boolean isOpaqueBody;
 
@@ -132,6 +140,32 @@ public class RenderDisplayBottle extends TileEntitySpecialRenderer {
 		// 0D. 「快速衰变」独占粒子胶囊造型（金属端盖支架 + 绿色荧光液芯 + 乌鸦徽记标签）
 		if("快速衰变".equals(name)) {
 			return BottleStyle.RAPID_DECAY_CAPSULE;
+		}
+
+		// 0E. 8 款经典饮品 / 神水独占 3D 展示模型（优先于起泡/冰窖/核子/低度酒瓶兜底）
+		if("可口可乐".equals(name)) {
+			return BottleStyle.COCA_COLA;
+		}
+		if("旺仔牛奶".equals(name)) {
+			return BottleStyle.WANT_WANT_MILK;
+		}
+		if("椰树牌椰汁".equals(name)) {
+			return BottleStyle.COCONUT_PALM;
+		}
+		if("红色尖叫".equals(name)) {
+			return BottleStyle.RED_SCREAM;
+		}
+		if("冰红茶".equals(name)) {
+			return BottleStyle.ICED_TEA;
+		}
+		if("东方树叶".equals(name)) {
+			return BottleStyle.ORIENTAL_LEAVES;
+		}
+		if("恒河圣水".equals(name)) {
+			return BottleStyle.GANGES_WATER;
+		}
+		if("Radithor 镭水".equals(name)) {
+			return BottleStyle.RADITHOR;
 		}
 
 		// 1. 茅台系列独占（飞天/王子/迎宾/镇老酒/假茅台）：其他任何酒均不可复用此模型
@@ -245,6 +279,14 @@ public class RenderDisplayBottle extends TileEntitySpecialRenderer {
 		case REAGENT_BOTTLE:      return AddonModels.bottleReagentModel();
 		case DRAFT_BEER_MUG:      return AddonModels.bottleBeerMugModel();
 		case RAPID_DECAY_CAPSULE: return AddonModels.bottleRapidDecayModel();
+		case COCA_COLA:           return AddonModels.bottleCocaColaModel();
+		case WANT_WANT_MILK:      return AddonModels.bottleWantWantMilkModel();
+		case COCONUT_PALM:        return AddonModels.bottleCoconutPalmModel();
+		case RED_SCREAM:          return AddonModels.bottleRedScreamModel();
+		case ICED_TEA:            return AddonModels.bottleIcedTeaModel();
+		case ORIENTAL_LEAVES:     return AddonModels.bottleOrientalLeavesModel();
+		case GANGES_WATER:        return AddonModels.bottleGangesWaterModel();
+		case RADITHOR:            return AddonModels.bottleRadithorModel();
 		default:                  return AddonModels.bottleWineModel();
 		}
 	}
@@ -268,6 +310,14 @@ public class RenderDisplayBottle extends TileEntitySpecialRenderer {
 		case REAGENT_BOTTLE:      return AddonModels.bottle_reagent_tex;
 		case DRAFT_BEER_MUG:      return AddonModels.bottle_beer_mug_tex;
 		case RAPID_DECAY_CAPSULE: return AddonModels.bottle_rapid_decay_tex;
+		case COCA_COLA:           return AddonModels.bottle_coca_cola_tex;
+		case WANT_WANT_MILK:      return AddonModels.bottle_want_want_milk_tex;
+		case COCONUT_PALM:        return AddonModels.bottle_coconut_palm_tex;
+		case RED_SCREAM:          return AddonModels.bottle_red_scream_tex;
+		case ICED_TEA:            return AddonModels.bottle_iced_tea_tex;
+		case ORIENTAL_LEAVES:     return AddonModels.bottle_oriental_leaves_tex;
+		case GANGES_WATER:        return AddonModels.bottle_ganges_water_tex;
+		case RADITHOR:            return AddonModels.bottle_radithor_tex;
 		default:                  return AddonModels.bottle_wine_tex;
 		}
 	}
@@ -339,7 +389,7 @@ public class RenderDisplayBottle extends TileEntitySpecialRenderer {
 				float prevY = OpenGlHelper.lastBrightnessY;
 				GL11.glDisable(GL11.GL_LIGHTING);
 				OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240.0F, 240.0F);
-				if(style == BottleStyle.RAPID_DECAY_CAPSULE) {
+				if(style == BottleStyle.RAPID_DECAY_CAPSULE || style == BottleStyle.RADITHOR) {
 					// 保持纯净高饱和绿色荧光，不被额外蓝偏移冲淡
 					GL11.glColor4f(Math.min(1.0F, r * 0.85F + 0.12F), Math.min(1.0F, g * 0.95F + 0.15F), Math.min(1.0F, b * 0.80F + 0.08F), 1.0F);
 				} else {
@@ -448,6 +498,26 @@ public class RenderDisplayBottle extends TileEntitySpecialRenderer {
 		// 「快速衰变」粒子胶囊清透微绿硼硅收容玻璃外壳
 		if(style == BottleStyle.RAPID_DECAY_CAPSULE) {
 			GL11.glColor4f(0.78F, 1.0F, 0.82F, 0.30F);
+			return;
+		}
+		// 可口可乐：经典微绿佐治亚清透弧线玻璃
+		if(style == BottleStyle.COCA_COLA) {
+			GL11.glColor4f(0.84F, 0.96F, 0.90F, 0.30F);
+			return;
+		}
+		// 红色尖叫 / 冰红茶 / 东方树叶：高透现代塑料/玻璃饮品瓶
+		if(style == BottleStyle.RED_SCREAM || style == BottleStyle.ICED_TEA || style == BottleStyle.ORIENTAL_LEAVES) {
+			GL11.glColor4f(0.92F, 0.96F, 0.98F, 0.26F);
+			return;
+		}
+		// 恒河圣水：廉价微雾一次性塑料水瓶
+		if(style == BottleStyle.GANGES_WATER) {
+			GL11.glColor4f(0.92F, 0.94F, 0.89F, 0.30F);
+			return;
+		}
+		// Radithor 镭水：1920 年代厚壁微绿复古药水玻璃瓶
+		if(style == BottleStyle.RADITHOR) {
+			GL11.glColor4f(0.80F, 0.98F, 0.86F, 0.32F);
 			return;
 		}
 		// 扎啤：平滑深紫透明玻璃瓶（贴图自带深紫渐变与淡紫高光，避免二次压暗）+ 金顶银边皇冠盖

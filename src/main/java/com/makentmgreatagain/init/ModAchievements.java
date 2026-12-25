@@ -38,6 +38,7 @@ public final class ModAchievements {
 
     // ---- 白钨矿支线 ----
     public static Achievement nothing_smelt;      // 滚木？
+    public static Achievement sisyphus;           // 西西弗斯（隐藏：跟在「滚木？」后面，累计白烧白钨矿 1000 次）
     public static Achievement scheelite_300;      // 这就是全部了
     public static Achievement waste_acid;         // 我应该把世界泡在酸里。
 
@@ -64,6 +65,8 @@ public final class ModAchievements {
     public static Achievement good_is_big;        // 好就是大（火电站）
     public static Achievement absolute_zero;      // 绝对零度
     public static Achievement helicopter;         // MAN！
+    public static Achievement zirc_iously;        // 锆什么啊？
+    public static Achievement snow_country;       // 雪国
     public static Achievement pump_strike;        // 她罢工了（隐藏：未解锁时标题与描述都是 ???）
     public static Achievement helicopter_elements; // HeLiCoPtEr
     public static Achievement ruin_estate;        // 遗迹房地产
@@ -114,6 +117,9 @@ public final class ModAchievements {
     /** 「这就是全部了」的累计挖矿门槛 */
     public static final int SCHEELITE_TARGET = 300;
 
+    /** 「西西弗斯」的累计熔炉白烧白钨矿门槛 */
+    public static final int SISYPHUS_TARGET = 1000;
+
     /**
      * 「吃力不讨好」的高度门槛：环境泵偏离工作高度带多少档。
      *
@@ -146,6 +152,9 @@ public final class ModAchievements {
     /** 玩家持久 NBT 里记录白钨矿累计挖掘数的键（见 {@link #addScheeliteMined}） */
     private static final String NBT_SCHEELITE_MINED = "mngaScheeliteMined";
 
+    /** 玩家持久 NBT 里记录熔炉白烧白钨矿累计次数的键（见 {@link #addScheeliteSmelted}） */
+    private static final String NBT_SCHEELITE_SMELTED = "mngaScheeliteSmelted";
+
     /** 玩家持久 NBT 里记录累计收获小麦数的键 */
     private static final String NBT_WHEAT_HARVESTED = "mngaWheatHarvested";
 
@@ -177,6 +186,9 @@ public final class ModAchievements {
         scheelite_mined = ach("mnga_scheelite_mined", 0, 0, blockStack(ModBlocks.ore_scheelite), null);
         nothing_smelt = ach("mnga_nothing_smelt", 0, -2,
                 itemStack(com.hbm.items.ModItems.nothing), scheelite_mined);
+        sisyphus = new HiddenAchievement("mnga_sisyphus", 0, -4,
+                blockStack(ModBlocks.ore_scheelite), nothing_smelt)
+                .withPlayerName().setSpecial().registerStat();
         scheelite_300 = ach("mnga_scheelite_300", 0, 2, blockStack(ModBlocks.ore_scheelite), scheelite_mined);
         scheelite_acid = ach("mnga_scheelite_acid", 3, 0, itemStack(ModItems.tungstic_acid), scheelite_mined);
         waste_acid = ach("mnga_waste_acid", 3, 2,
@@ -211,11 +223,13 @@ public final class ModAchievements {
         good_is_big = ach("mnga_good_is_big", -4, -1,
                 blockStack(ModBlocks.large_thermal_power_station), null);
 
-        // 奇特材料：液氦 & 耐摔合金双连
+        // 奇特材料：液氦 & 耐摔合金双连 & 锆钛合金
         absolute_zero = ach("mnga_absolute_zero", -7, -3, itemStack(ModItems.ingot_helium), null);
         helicopter = ach("mnga_helicopter", -7, -1, itemStack(ModItems.ingot_helicopter), null);
         helicopter_elements = ach("mnga_helicopter_elements", -9, -1,
                 itemStack(ModItems.ingot_helicopter), null).setSpecial();
+        zirc_iously = ach("mnga_zirc_iously", -7, 1, itemStack(ModItems.ingot_zircaloy_ti), null);
+        snow_country = ach("mnga_snow_country", -9, 1, blockStack(ModBlocks.ore_gas_hydrate), null);
 
         // 环境泵折磨双连：「吃力不讨好」×「她罢工了」（隐藏）
         pump_overworked = ach("mnga_pump_overworked", -4, 1, blockStack(ModBlocks.environment_pump), null);
@@ -266,22 +280,22 @@ public final class ModAchievements {
                 blockStack(ModBlocks.machine_drain), null)
                 .initIndependentStat().setSpecial().registerStat();
 
-        // 正上方工业事故与硬核化学带（y = -5）
-        safety_manual = new HiddenAchievement("mnga_safety_manual", -4, -5,
+        // 正上方工业事故与硬核化学带（y = -6，为 (0, -4) 的「西西弗斯」留出完整 2 格垂直间距）
+        safety_manual = new HiddenAchievement("mnga_safety_manual", -4, -6,
                 blockStack(ModBlocks.machine_nuclear_explosion_generator), null)
                 .initIndependentStat().setSpecial().registerStat();
-        electric_law = ach("mnga_electric_law", -2, -5,
+        electric_law = ach("mnga_electric_law", -2, -6,
                 blockStack(ModBlocks.electric_fence), null);
-        too_heavy = ach("mnga_too_heavy", 0, -5,
+        too_heavy = ach("mnga_too_heavy", 0, -6,
                 blockStack(ModBlocks.block_threx), null);
-        blue_ice = ach("mnga_blue_ice", 2, -5,
+        blue_ice = ach("mnga_blue_ice", 2, -6,
                 itemStack(ModItems.meth_pill), null);
 
-        // 右上方酿酒彩蛋双子星（y = -5）
-        blind_taster = new HiddenAchievement("mnga_blind_taster", 5, -5,
+        // 右上方酿酒彩蛋双子星（y = -6）
+        blind_taster = new HiddenAchievement("mnga_blind_taster", 5, -6,
                 itemStack(ModItems.industrial_bottle), null)
                 .initIndependentStat().registerStat();
-        cellar_hunter = ach("mnga_cellar_hunter", 7, -5,
+        cellar_hunter = ach("mnga_cellar_hunter", 7, -6,
                 blockStack(ModBlocks.brew_vat_wood), null).setSpecial();
 
         // 正下方欧罗巴料理（欧罗巴专区第二行）
@@ -331,10 +345,10 @@ public final class ModAchievements {
 
         // ── 页面：漏掉的成就会掉进默认的 "Minecraft" 页，新增时务必加到这里 ──
         AchievementPage.registerAchievementPage(new AchievementPage(PAGE_NAME,
-                scheelite_mined, scheelite_acid, tungsten_carbide, nothing_smelt, scheelite_300,
+                scheelite_mined, scheelite_acid, tungsten_carbide, nothing_smelt, sisyphus, scheelite_300,
                 waste_acid, beryllium_conc, arsenic_cake, arsenic_nugget,
                 seawater, chlorine, lithium, zinc, sea_dredge,
-                big_is_good, good_is_big, absolute_zero, helicopter, helicopter_elements,
+                big_is_good, good_is_big, absolute_zero, helicopter, helicopter_elements, zirc_iously, snow_country,
                 pump_overworked, pump_strike,
                 acid_rain_harvest, acid_sea_dredge, gull_fries,
                 zero_roentgen, fluorescent, greenhouse, glutton,
@@ -347,7 +361,7 @@ public final class ModAchievements {
                 leadzinc_sinter, blue_powder,
                 refractory_gold_smelt, gold_thiosulfate, gold_cementation));
 
-        MakeNTMGreatAgain.LOG.info("[MNGA] 已注册成就页 " + PAGE_NAME + "，共 57 条");
+        MakeNTMGreatAgain.LOG.info("[MNGA] 已注册成就页 " + PAGE_NAME + "，共 60 条");
     }
 
     /**
@@ -406,6 +420,35 @@ public final class ModAchievements {
     public static int getScheeliteMined(EntityPlayer player) {
         return player.getEntityData().getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG)
                 .getInteger(NBT_SCHEELITE_MINED);
+    }
+
+    /**
+     * 记录玩家在熔炉中白烧白钨矿（产出「没有东西」）的累计次数，存在 {@code PlayerPersisted} 中。
+     * 先确保前置「滚木？」已点亮，累计达到 {@link #SISYPHUS_TARGET}（1000 次）时解锁隐藏成就「西西弗斯」。
+     */
+    public static int addScheeliteSmelted(EntityPlayer player, int count) {
+        if(player == null || count <= 0) return 0;
+        if(player.worldObj == null || player.worldObj.isRemote) return 0;
+        if(!(player instanceof EntityPlayerMP)) return 0;
+
+        NBTTagCompound persisted = player.getEntityData().getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG);
+        int total = persisted.getInteger(NBT_SCHEELITE_SMELTED) + count;
+        persisted.setInteger(NBT_SCHEELITE_SMELTED, total);
+        player.getEntityData().setTag(EntityPlayer.PERSISTED_NBT_TAG, persisted);
+
+        // 先确保父链「芜！」→「滚木？」已解锁，避免 1.7.10 原生父节点硬门槛拦截子节点「西西弗斯」
+        unlock(player, scheelite_mined);
+        unlock(player, nothing_smelt);
+        if(total >= SISYPHUS_TARGET) {
+            unlock(player, sisyphus);
+        }
+        return total;
+    }
+
+    /** 只读查询：当前玩家累计在熔炉白烧了多少次白钨矿 */
+    public static int getScheeliteSmelted(EntityPlayer player) {
+        return player.getEntityData().getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG)
+                .getInteger(NBT_SCHEELITE_SMELTED);
     }
 
     /**
@@ -472,26 +515,85 @@ public final class ModAchievements {
                 .getCompoundTag(NBT_EATEN_CORES).getInteger("kinds");
     }
 
+    private static final class CellarDrinkEntry {
+        final boolean isEndBottle;
+        final int otherMask;
+        final long timeMs;
+
+        CellarDrinkEntry(boolean isEndBottle, int otherMask, long timeMs) {
+            this.isEndBottle = isEndBottle;
+            this.otherMask = otherMask;
+            this.timeMs = timeMs;
+        }
+    }
+
+    /** 服务端内存态：记录每位玩家最近 1 分钟内饮用的合规末地/基岩一次陈酿酒（登出即清理）。 */
+    private static final java.util.concurrent.ConcurrentHashMap<java.util.UUID, java.util.List<CellarDrinkEntry>>
+            RECENT_CELLAR_DRINKS = new java.util.concurrent.ConcurrentHashMap<java.util.UUID, java.util.List<CellarDrinkEntry>>();
+    private static final long CELLAR_PAIR_WINDOW_MS = 60_000L;
+
+    public static void clearRecentCellarDrinks(EntityPlayer player) {
+        if(player == null || player.getUniqueID() == null) return;
+        RECENT_CELLAR_DRINKS.remove(player.getUniqueID());
+    }
+
     /**
-     * 记录玩家喝过的隐藏地窖特质位掩码（持久保存，死亡换维不丢）。
-     * 累计喝过 ≥ 4 种不同隐藏地窖特质且包含基岩压窖或末地暗窖之一（或任意集齐 ≥ 5 种）即解锁「把酒藏到世界尽头」。
+     * 隐藏成就「把酒藏到世界尽头」判定：
+     * <ol>
+     *   <li>必须是一次发酵/一次陈酿的酒（{@code blendDepth == 0} 且未带有二次入桶陈酿标记 {@code CELLAR_BIT_REAGED}）；</li>
+     *   <li>必须一瓶为「末地暗窖 + 另外 2 个非末地/非基岩特质」，另一瓶为「基岩压窖 + 另外 2 个非末地/非基岩特质」；</li>
+     *   <li>单瓶不可同时含末地与基岩特质，且两瓶所带的 4 个其余特质互不重复；</li>
+     *   <li>两瓶必须在 1 分钟（60 秒）内先后喝下。</li>
+     * </ol>
      */
-    public static void recordCellarSecretsDrunk(EntityPlayer player, int secretMask) {
-        if(player == null || secretMask == 0) return;
+    public static void recordCellarSecretsDrunk(EntityPlayer player, com.makentmgreatagain.brew.BrewData data) {
+        if(player == null || player.worldObj == null || player.worldObj.isRemote || data == null) return;
+        // 严格限制一次发酵/一次陈酿，不支持二次复酿、混酿或换窖二次陈酿
+        if(data.blendDepth > 0 || data.hasCellarFlag(com.makentmgreatagain.brew.BrewData.CELLAR_BIT_REAGED)) {
+            return;
+        }
 
-        int validBits = secretMask & ((1 << com.makentmgreatagain.brew.BrewData.SECRET_COUNT) - 1);
-        if(validBits == 0) return;
+        int validBits = data.cellarSecretMask & ((1 << com.makentmgreatagain.brew.BrewData.SECRET_COUNT) - 1);
+        int endBit = 1 << com.makentmgreatagain.brew.BrewData.SECRET_BIT_END_VOID;
+        int bedrockBit = 1 << com.makentmgreatagain.brew.BrewData.SECRET_BIT_BEDROCK;
+        boolean hasEnd = (validBits & endBit) != 0;
+        boolean hasBedrock = (validBits & bedrockBit) != 0;
+        // 必须且仅能含末地或基岩之一（不能同时含两个，也不能都不含）
+        if(hasEnd == hasBedrock) return;
 
-        NBTTagCompound persisted = player.getEntityData().getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG);
-        int merged = persisted.getInteger(NBT_CELLAR_SECRETS) | validBits;
-        persisted.setInteger(NBT_CELLAR_SECRETS, merged);
-        player.getEntityData().setTag(EntityPlayer.PERSISTED_NBT_TAG, persisted);
+        int otherMask = validBits & ~(endBit | bedrockBit);
+        if(Integer.bitCount(otherMask) != 2) return;
 
-        int count = Integer.bitCount(merged);
-        int bedrockOrEnd = (1 << com.makentmgreatagain.brew.BrewData.SECRET_BIT_BEDROCK)
-                | (1 << com.makentmgreatagain.brew.BrewData.SECRET_BIT_END_VOID);
-        if((count >= CELLAR_SECRET_TARGET && (merged & bedrockOrEnd) != 0) || count >= CELLAR_SECRET_TARGET + 1) {
+        java.util.UUID uuid = player.getUniqueID();
+        if(uuid == null) return;
+        long now = System.currentTimeMillis();
+
+        java.util.List<CellarDrinkEntry> list = RECENT_CELLAR_DRINKS.get(uuid);
+        if(list == null) {
+            list = new java.util.ArrayList<CellarDrinkEntry>(4);
+            RECENT_CELLAR_DRINKS.put(uuid, list);
+        }
+
+        // 清理超过 60 秒的过期记录，并检索是否存在互斥配对的另一瓶
+        boolean matched = false;
+        for(int i = list.size() - 1; i >= 0; i--) {
+            CellarDrinkEntry prev = list.get(i);
+            long dt = now - prev.timeMs;
+            if(dt < 0L || dt > CELLAR_PAIR_WINDOW_MS) {
+                list.remove(i);
+                continue;
+            }
+            if(prev.isEndBottle != hasEnd && (prev.otherMask & otherMask) == 0) {
+                matched = true;
+            }
+        }
+
+        if(matched) {
+            list.clear();
             unlock(player, cellar_hunter);
+        } else {
+            if(list.size() >= 8) list.remove(0);
+            list.add(new CellarDrinkEntry(hasEnd, otherMask, now));
         }
     }
 

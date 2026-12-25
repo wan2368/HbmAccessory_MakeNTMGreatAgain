@@ -42,6 +42,11 @@ public class ServerAuthoritySyncPacket implements IMessage {
 	public boolean enable528;
 	public boolean enable528PressurizedRecipes;
 	public boolean enableExpensiveMode;
+	public boolean enableLBSM;
+	public boolean enableLBSMUnlockAnvil;
+
+	// 服务端铁砧构造配方表条目数自检（用于联机校验双端索引对齐）
+	public int serverAnvilRecipeCount;
 
 	// MNGA RecipeLedger
 	public boolean ledgerForceUpgrade;
@@ -62,6 +67,10 @@ public class ServerAuthoritySyncPacket implements IMessage {
 		pkt.enable528 = GeneralConfig.enable528;
 		pkt.enable528PressurizedRecipes = GeneralConfig.enable528PressurizedRecipes;
 		pkt.enableExpensiveMode = GeneralConfig.enableExpensiveMode;
+		pkt.enableLBSM = GeneralConfig.enableLBSM;
+		pkt.enableLBSMUnlockAnvil = GeneralConfig.enableLBSMUnlockAnvil;
+		pkt.serverAnvilRecipeCount = com.hbm.inventory.recipes.anvil.AnvilRecipes.getConstruction() != null
+				? com.hbm.inventory.recipes.anvil.AnvilRecipes.getConstruction().size() : -1;
 
 		pkt.ledgerForceUpgrade = RecipeLedger.get().isForceUpgrade();
 		Collection<String> disabled = RecipeLedger.get().getDisabledSnapshot();
@@ -87,6 +96,9 @@ public class ServerAuthoritySyncPacket implements IMessage {
 		enable528 = buf.readBoolean();
 		enable528PressurizedRecipes = buf.readBoolean();
 		enableExpensiveMode = buf.readBoolean();
+		enableLBSM = buf.readBoolean();
+		enableLBSMUnlockAnvil = buf.readBoolean();
+		serverAnvilRecipeCount = buf.readInt();
 
 		ledgerForceUpgrade = buf.readBoolean();
 		int n = buf.readInt();
@@ -114,6 +126,9 @@ public class ServerAuthoritySyncPacket implements IMessage {
 		buf.writeBoolean(enable528);
 		buf.writeBoolean(enable528PressurizedRecipes);
 		buf.writeBoolean(enableExpensiveMode);
+		buf.writeBoolean(enableLBSM);
+		buf.writeBoolean(enableLBSMUnlockAnvil);
+		buf.writeInt(serverAnvilRecipeCount);
 
 		buf.writeBoolean(ledgerForceUpgrade);
 		int n = ledgerDisabled == null ? 0 : Math.min(ledgerDisabled.size(), MAX_DISABLED_ENTRIES);
@@ -137,6 +152,9 @@ public class ServerAuthoritySyncPacket implements IMessage {
 			final boolean enable528 = message.enable528;
 			final boolean enable528Pressurized = message.enable528PressurizedRecipes;
 			final boolean enableExpensive = message.enableExpensiveMode;
+			final boolean enableLBSM = message.enableLBSM;
+			final boolean enableLBSMUnlockAnvil = message.enableLBSMUnlockAnvil;
+			final int serverAnvilCount = message.serverAnvilRecipeCount;
 			final boolean ledgerForceUpgrade = message.ledgerForceUpgrade;
 			final List<String> ledgerDisabledCopy = message.ledgerDisabled == null
 					? null : new ArrayList<String>(message.ledgerDisabled);
@@ -158,6 +176,9 @@ public class ServerAuthoritySyncPacket implements IMessage {
 							enable528,
 							enable528Pressurized,
 							enableExpensive,
+							enableLBSM,
+							enableLBSMUnlockAnvil,
+							serverAnvilCount,
 							ledgerForceUpgrade,
 							ledgerDisabledCopy);
 				}

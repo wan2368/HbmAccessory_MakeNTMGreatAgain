@@ -58,7 +58,9 @@ public final class BrewCatalog {
 			d.hazCoal = 0.0F;
 			d.hazHydro = 0.0F;
 			d.hazExplosive = 0.0F;
-			d.residualRad = "铀子厨特调".equals(autoName) ? 0.721F : ("快速衰变".equals(autoName) ? 200.0F : 0.0F);
+			d.residualRad = "铀子厨特调".equals(autoName) ? 0.721F
+					: ("快速衰变".equals(autoName) ? 200.0F
+					: ("Radithor 镭水".equals(autoName) ? 80.0F : 0.0F));
 			d.dropMask = BrewData.DROP_NONE;
 			for(int i = 0; i < BrewData.DROP_FLAG_COUNT; i++) {
 				d.dropCounts[i] = 0;
@@ -961,6 +963,214 @@ public final class BrewCatalog {
 				addTags(d, "★ 传说秘酿", "荧光绿衰变", "乌鸦封标");
 				addEff(d, Potion.moveSpeed.id, 20 * 60 * 30, 2);
 				addEff(d, Potion.digSpeed.id, 20 * 60 * 30, 5);
+				return d;
+			}
+		}));
+
+		// ==================== 六、12 款经典无酒精饮品 / 历史与国民神水 ====================
+
+		// 62. Radithor 镭水
+		list.add(new CatalogEntry("radithor", "Radithor 镭水", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_CRAFT, BrewData.AGING_NONE, 0,
+						0.0F, 86.0F, 0x72FF9C, 0x52FF6B, true, 18, 10, 22, 28);
+				d.antiDizzy = true;
+				d.residualRad = 80.0F;
+				addTags(d, "百年保健神水", "铅棺严选");
+				addEff(d, Potion.moveSpeed.id, 20 * 180, 1);
+				addEff(d, Potion.digSpeed.id, 20 * 180, 1);
+				addEff(d, Potion.damageBoost.id, 20 * 150, 0);
+				addEff(d, Potion.weakness.id, 20 * 45, 0);
+				addEff(d, Potion.confusion.id, 20 * 18, 0);
+				return d;
+			}
+		}));
+
+		// 63. 1886古法药房可乐
+		list.add(new CatalogEntry("vintage_cola", "1886古法药房可乐", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_CRAFT, BrewData.AGING_NONE, 0,
+						0.0F, 88.0F, 0x3D1E10, 0xD93B3B, false, 82, 18, 24, 16);
+				d.antiDizzy = true;
+				d.cellarFlags |= BrewData.CELLAR_BIT_SPARKLING;
+				addTags(d, "1886原版配方", "药房提神剂");
+				addEff(d, Potion.moveSpeed.id, 20 * 210, 1);
+				addEff(d, Potion.digSpeed.id, 20 * 180, 0);
+				addEff(d, Potion.confusion.id, 20 * 8, 0);
+				return d;
+			}
+		}));
+
+		// 64. 恒河圣水
+		list.add(new CatalogEntry("ganges_water", "恒河圣水", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_CRAFT, BrewData.AGING_NONE, 0,
+						0.0F, 78.0F, 0x8F763B, 0xC8A24A, false, 4, 74, 82, 24);
+				d.xpBonus = 120;
+				addTags(d, "免疫副本", "灵魂净化");
+				addEff(d, Potion.poison.id, 20 * 14, 0);
+				addEff(d, Potion.hunger.id, 20 * 30, 1);
+				addEff(d, Potion.confusion.id, 20 * 18, 0);
+				addEff(d, Potion.regeneration.id, 20 * 45, 0);
+				addEff(d, Potion.resistance.id, 20 * 120, 0);
+				return d;
+			}
+		}));
+
+		// 65. 崂山白花蛇草水
+		list.add(new CatalogEntry("laoshan_water", "崂山白花蛇草水", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_CRAFT, BrewData.AGING_NONE, 0,
+						0.0F, 84.0F, 0xD2F0E8, 0x45B8A8, false, 2, 32, 78, 10);
+				d.antiDizzy = true;
+				d.cureDebuffs = true;
+				d.cleanseRad = 65.0F;
+				d.cellarFlags |= BrewData.CELLAR_BIT_SPARKLING;
+				addTags(d, "旧凉席风味", "解酒神水");
+				addEff(d, Potion.confusion.id, 20 * 10, 0);
+				addEff(d, Potion.resistance.id, 20 * 180, 0);
+				return d;
+			}
+		}));
+
+		// 66. 老北京豆汁儿
+		list.add(new CatalogEntry("douzhir", "老北京豆汁儿", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_CRAFT, BrewData.AGING_NONE, 0,
+						0.0F, 82.0F, 0x8F9A78, 0x6E7858, false, 4, 100, 42, 6);
+				d.restoreFood = 12;
+				addTags(d, "地道酸爽", "配焦圈绝佳");
+				addEff(d, Potion.confusion.id, 20 * 12, 0);
+				addEff(d, Potion.resistance.id, 20 * 180, 0);
+				addEff(d, Potion.field_76434_w.id, 20 * 180, 0);
+				return d;
+			}
+		}));
+
+		// 67. 秋林格瓦斯
+		list.add(new CatalogEntry("kvass", "秋林格瓦斯", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_CRAFT, BrewData.AGING_NONE, 0,
+						0.5F, 88.0F, 0xB86E22, 0xE6B84C, false, 62, 34, 16, 4);
+				d.antiDizzy = true;
+				d.restoreFood = 10;
+				d.cellarFlags |= BrewData.CELLAR_BIT_SPARKLING;
+				addTags(d, "液体大列巴", "面包发酵汽水");
+				addEff(d, Potion.regeneration.id, 20 * 60, 0);
+				addEff(d, Potion.moveSpeed.id, 20 * 150, 0);
+				return d;
+			}
+		}));
+
+		// 68. 东方树叶
+		list.add(new CatalogEntry("oriental_leaves", "东方树叶", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_CRAFT, BrewData.AGING_NONE, 0,
+						0.0F, 90.0F, 0xB8D47A, 0x62A84C, false, 0, 8, 68, 0);
+				d.antiDizzy = true;
+				d.cureDebuffs = true;
+				addTags(d, "0糖真茶", "曾经爱答不理");
+				addEff(d, Potion.resistance.id, 20 * 210, 0);
+				addEff(d, Potion.regeneration.id, 20 * 60, 0);
+				return d;
+			}
+		}));
+
+		// 69. 冰红茶
+		list.add(new CatalogEntry("iced_tea", "冰红茶", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_CRAFT, BrewData.AGING_CRYO, 0,
+						0.0F, 89.0F, 0xB84A18, 0xF5B82E, false, 74, 28, 14, 2);
+				d.extinguishFire = true;
+				d.antiDizzy = true;
+				d.restoreFood = 4;
+				addTags(d, "冰力十足", "再来一瓶");
+				addEff(d, Potion.moveSpeed.id, 20 * 240, 0);
+				addEff(d, Potion.digSpeed.id, 20 * 240, 0);
+				return d;
+			}
+		}));
+
+		// 70. 红色尖叫
+		list.add(new CatalogEntry("red_scream", "红色尖叫", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_CRAFT, BrewData.AGING_NONE, 0,
+						0.0F, 85.0F, 0xD92B2B, 0xFF4545, false, 34, 42, 54, 38);
+				d.antiDizzy = true;
+				addTags(d, "稀释风油精", "直冲天灵盖");
+				addEff(d, Potion.confusion.id, 20 * 6, 0);
+				addEff(d, Potion.moveSpeed.id, 20 * 210, 1);
+				addEff(d, Potion.digSpeed.id, 20 * 210, 1);
+				return d;
+			}
+		}));
+
+		// 71. 昏睡红茶
+		list.add(new CatalogEntry("sleeping_tea", "昏睡红茶", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_CRAFT, BrewData.AGING_NONE, 0,
+						0.0F, 83.0F, 0x9C3E18, 0x6E2610, false, 76, 8, 14, 4);
+				addTags(d, "红茶可以吗", "喝完就睡");
+				addEff(d, Potion.moveSlowdown.id, 20 * 35, 2);
+				addEff(d, Potion.blindness.id, 20 * 20, 0);
+				addEff(d, Potion.confusion.id, 20 * 25, 0);
+				addEff(d, Potion.resistance.id, 20 * 90, 0);
+				return d;
+			}
+		}));
+
+		// 72. 旺仔牛奶
+		list.add(new CatalogEntry("want_want_milk", "旺仔牛奶", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_CRAFT, BrewData.AGING_NONE, 0,
+						0.0F, 89.0F, 0xFFFDF5, 0xE62E2E, false, 92, 2, 0, 0);
+				d.antiDizzy = true;
+				d.restoreFood = 10;
+				addTags(d, "再看就把你喝掉", "复原乳浓甜");
+				addEff(d, Potion.regeneration.id, 20 * 80, 0);
+				addEff(d, Potion.resistance.id, 20 * 180, 0);
+				return d;
+			}
+		}));
+
+		// 73. 椰树牌椰汁
+		list.add(new CatalogEntry("coconut_palm", "椰树牌椰汁", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_CRAFT, BrewData.AGING_NONE, 0,
+						0.0F, 89.0F, 0xFAFAFA, 0xFFCC00, false, 80, 2, 0, 0);
+				d.antiDizzy = true;
+				d.restoreFood = 10;
+				addTags(d, "从小喝到大", "白白嫩嫩");
+				addEff(d, Potion.field_76434_w.id, 20 * 210, 0);
+				addEff(d, Potion.resistance.id, 20 * 180, 0);
+				return d;
+			}
+		}));
+
+		// 74. 可口可乐（酒桶专属混液：水 + CO2 各半 + 糖 + 可可豆）
+		list.add(new CatalogEntry("coca_cola", "可口可乐", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_CRAFT, BrewData.AGING_NONE, 0,
+						0.0F, 90.0F, 0x2E150A, 0xE61C1C, false, 86, 20, 14, 12);
+				d.antiDizzy = true;
+				d.restoreFood = 4;
+				d.cellarFlags |= BrewData.CELLAR_BIT_SPARKLING;
+				addTags(d, "肥宅快乐水", "经典原味");
+				addEff(d, Potion.moveSpeed.id, 20 * 210, 0);
+				addEff(d, Potion.digSpeed.id, 20 * 210, 0);
 				return d;
 			}
 		}));

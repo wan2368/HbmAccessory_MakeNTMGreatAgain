@@ -383,6 +383,9 @@ public class ModItems {
 	/** Eeloo硫化精矿（工业酸洗洗矿机选矿产物）与铜铁冰铜渣（热解焙烧富集产物） */
 	public static Item eeloo_sulfide_concentrate;
 	public static Item copper_iron_matte;
+	/** 硫化镍富集晶（矿物酸化器硫酸酸化产物）与粗镍冰铜（大型电弧炉吹炼产物，航天版欧罗巴提镍中间体） */
+	public static Item nickel_sulfide_crystal;
+	public static Item crude_nickel_matte;
 	/** 橡胶工业部件：橡胶马达 / 橡胶罐 / 橡胶壳 */
 	public static Item motor_rubber;
 	public static Item tank_rubber;
@@ -1842,6 +1845,8 @@ public class ModItems {
 
         eeloo_sulfide_concentrate = makeSimpleResource("eeloo_sulfide_concentrate");
         copper_iron_matte = makeSimpleResource("copper_iron_matte");
+        nickel_sulfide_crystal = makeSimpleResource("nickel_sulfide_crystal");
+        crude_nickel_matte = makeSimpleResource("crude_nickel_matte");
 
         // 橡胶工业部件（耐酸防腐封装件）
         motor_rubber = makeSimpleResource("motor_rubber");

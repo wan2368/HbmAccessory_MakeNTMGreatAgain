@@ -472,6 +472,10 @@ public class ClientProxy extends CommonProxy {
         com.makentmgreatagain.europa.BlockAcidRainCollector.renderID =
                 cpw.mods.fml.client.registry.RenderingRegistry.getNextAvailableRenderId();
         cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(new com.makentmgreatagain.client.RenderRainCollectorBlock());
+        // 可燃冰矿层 / Eeloo可燃冰矿层：燃烧态静态烘焙幽蓝火焰
+        com.makentmgreatagain.blocks.BlockGasHydrateDeposit.renderId =
+                cpw.mods.fml.client.registry.RenderingRegistry.getNextAvailableRenderId();
+        cpw.mods.fml.client.registry.RenderingRegistry.registerBlockHandler(new com.makentmgreatagain.client.RenderGasHydrateDeposit());
         // 锆钛合金流体桶：复用 HBM 桶模型，绑定锆钛专属贴图
         ClientRegistry.bindTileEntitySpecialRenderer(
                 com.makentmgreatagain.tileentity.TileEntityZircaloyBarrel.class,
@@ -1151,6 +1155,13 @@ public class ClientProxy extends CommonProxy {
     }
 
     @Override
+    public String getLocalPlayerName() {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc == null || mc.thePlayer == null) return null;
+        return mc.thePlayer.getCommandSenderName();
+    }
+
+    @Override
     public void spawnThermalSmoke(World world, double x, double y, double z) {
         Minecraft mc = Minecraft.getMinecraft();
         if (mc == null || mc.effectRenderer == null || world == null) return;
@@ -1160,6 +1171,14 @@ public class ClientProxy extends CommonProxy {
         float scale = 6.5F + world.rand.nextFloat() * 1.5F;
         mc.effectRenderer.addEffect(new com.makentmgreatagain.client.ParticleThermalSmoke(
                 world, x, y, z, mX, mY, mZ, scale));
+    }
+
+    @Override
+    public void spawnBlueFlame(World world, double x, double y, double z, double mX, double mY, double mZ) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc == null || mc.effectRenderer == null || world == null) return;
+        mc.effectRenderer.addEffect(new com.makentmgreatagain.client.ParticleBlueFlame(
+                world, x, y, z, mX, mY, mZ));
     }
 
     @Override

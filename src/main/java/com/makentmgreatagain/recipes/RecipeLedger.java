@@ -228,10 +228,16 @@ public final class RecipeLedger {
             return;
         }
 
-        // 逐条对账
+        // 逐条对账（仅对真正从硬盘自定义 json / 联机同步流加载的表执行对账与摘除重建；
+        // 未启用自定义 json 的表（handler.modified == false）刚由 registerDefaults + additionalListeners
+        // 写入当前版本默认配方，跳过可避免：1) 把本模组新增配方误判成“玩家手改”永久踢出账本并反复刷 WARN；
+        // 2) 没更新模组也每次重启无意义摘除重建并刷 INFO。）
         playerOwned.clear();
+        int modifiedTables = 0;
         for (SerializableRecipe handler : SerializableRecipe.recipeHandlers) {
             if (!(handler instanceof GenericRecipes)) continue;
+            if (!handler.modified) continue;
+            modifiedTables++;
             GenericRecipes table = (GenericRecipes) handler;
             String tableName = handler.getFileName();
 
@@ -290,7 +296,12 @@ public final class RecipeLedger {
         }
 
         if (statProtected == 0 && detachCount == 0) {
-            LOG.info("配方账本：" + countOwned() + " 条附属配方全部与基线一致，无需升级。");
+            if (modifiedTables == 0) {
+                LOG.info("配方账本：未检测到自定义配方 json，全部 " + countOwned()
+                        + " 条附属配方均为当前版本，无需摘除重建。");
+            } else {
+                LOG.info("配方账本：" + countOwned() + " 条附属配方全部与基线一致，无需升级。");
+            }
         }
     }
 

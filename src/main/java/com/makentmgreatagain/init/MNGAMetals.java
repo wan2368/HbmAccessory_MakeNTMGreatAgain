@@ -1,6 +1,10 @@
 package com.makentmgreatagain.init;
 
+import java.util.Iterator;
+import java.util.List;
+
 import com.hbm.inventory.FluidStack;
+import com.hbm.inventory.RecipesCommon.AStack;
 import com.hbm.inventory.RecipesCommon.ComparableStack;
 import com.hbm.inventory.RecipesCommon.OreDictStack;
 import com.hbm.inventory.fluid.Fluids;
@@ -8,6 +12,9 @@ import com.hbm.inventory.material.MaterialShapes;
 import com.hbm.inventory.material.Mats;
 import com.hbm.inventory.material.Mats.MaterialStack;
 import com.hbm.inventory.material.NTMMaterial;
+import com.hbm.inventory.material.NTMMaterial.SmeltingBehavior;
+import com.hbm.inventory.recipes.ArcFurnaceRecipes;
+import com.hbm.inventory.recipes.ArcFurnaceRecipes.ArcFurnaceRecipe;
 import com.hbm.inventory.recipes.ArcWelderRecipes;
 import com.hbm.inventory.recipes.ArcWelderRecipes.ArcWelderRecipe;
 import com.hbm.inventory.recipes.CrucibleRecipe;
@@ -266,48 +273,124 @@ public class MNGAMetals {
 	}
 
 	/**
-	 * 铁砧。比例照抄 HBM：
-	 * 1 锭 → 1 板（tier 3）、1 锭 → 8 线（tier 4）、4 板 → 1 壳（tier 1）、3 板 → 1 管（tier 1）。
+	 * 剥离 HBM {@code AnvilRecipes.registerConstruction()} 在二次重载（联机权威同步或 {@code /ntmreload}）
+	 * 时因 {@code Mats.orderedList} 已含本附属材质而在板材区中途自动插入的 4 条 {@code OreDictStack("ingot*")} 板配方。
+	 *
+	 * <p>HBM 铁砧发包（{@code AnvilCraftPacket}）按 {@code constructionRecipes} 列表下标寻址；
+	 * 服务端首启时本附属材质尚未入 {@code Mats.orderedList}，若客户端二次重建时在列表前部多插 4 条，
+	 * 会导致后续全部铁砧配方下标整体偏移 +4 而联机无法合成。剥离后统一由 {@link #addSmithingRecipes()}
+	 * 幂等追加至列表尾部，保证双端下标 100% 对齐。</p>
 	 */
-	public static void addSmithingRecipes() {
-		smithToPlate(ModItems.ingot_helicopter, ModItems.plate_helicopter);
-		smithToPlate(ModItems.ingot_erbium, ModItems.plate_erbium);
-		smithToPlate(ModItems.ingot_platinum, ModItems.plate_platinum);
-		smithToPlate(ModItems.ingot_zircaloy_ti, ModItems.plate_zircaloy_ti);
-
-		smithToWire(ModItems.ingot_helicopter, ModItems.wire_helicopter);
-		smithToWire(ModItems.ingot_erbium, ModItems.wire_erbium);
-		smithToWire(ModItems.ingot_platinum, ModItems.wire_platinum);
-		smithToWire(ModItems.ingot_zircaloy_ti, ModItems.wire_zircaloy_ti);
-
-		smithPlateToPart(ModItems.plate_helicopter, ModItems.shell_helicopter, 4, ModItems.pipe_helicopter, 3);
-		smithPlateToPart(ModItems.plate_erbium, ModItems.shell_erbium, 4, ModItems.pipe_erbium, 3);
-		smithPlateToPart(ModItems.plate_platinum, ModItems.shell_platinum, 4, ModItems.pipe_platinum, 3);
-		smithPlateToPart(ModItems.plate_zircaloy_ti, ModItems.shell_zircaloy_ti, 4, ModItems.pipe_zircaloy_ti, 3);
-
-		MakeNTMGreatAgain.LOG.info("MNGAMetals: anvil recipes added");
+	public static void stripAutogenAnvilPlateRecipes() {
+		if(AnvilRecipes.constructionRecipes == null || AnvilRecipes.constructionRecipes.isEmpty()) return;
+		int removed = 0;
+		Iterator<AnvilConstructionRecipe> it = AnvilRecipes.constructionRecipes.iterator();
+		while(it.hasNext()) {
+			AnvilConstructionRecipe rec = it.next();
+			if(isAutogenMngaAnvilPlate(rec)) {
+				it.remove();
+				removed++;
+			}
+		}
+		if(removed > 0) {
+			MakeNTMGreatAgain.LOG.info("MNGAMetals: stripped " + removed
+					+ " mid-list autogen anvil plate recipe(s) to preserve server/client index parity");
+		}
 	}
 
-	private static void smithToPlate(Item ingot, Item plate) {
+	private static boolean isAutogenMngaAnvilPlate(AnvilConstructionRecipe rec) {
+		if(rec == null || rec.input == null || rec.output == null) return false;
+		if(rec.input.size() != 1 || rec.output.size() != 1) return false;
+		AStack in = rec.input.get(0);
+		if(!(in instanceof OreDictStack) || in.stacksize != 1) return false;
+		AnvilOutput out = rec.output.get(0);
+		if(out == null || out.stack == null || out.stack.stackSize != 1) return false;
+
+		String oreName = ((OreDictStack) in).name;
+		Item outItem = out.stack.getItem();
+		return ("ingotHelicopter".equals(oreName) && outItem == ModItems.plate_helicopter)
+				|| ("ingotErbium".equals(oreName) && outItem == ModItems.plate_erbium)
+				|| ("ingotMngaPlatinum".equals(oreName) && outItem == ModItems.plate_platinum)
+				|| ("ingotZircaloyTi".equals(oreName) && outItem == ModItems.plate_zircaloy_ti);
+	}
+
+	/**
+	 * 铁砧。比例照抄 HBM：
+	 * 1 锭 → 1 板（tier 3）、1 锭 → 8 线（tier 4）、4 板 → 1 壳（tier 1）、3 板 → 1 管（tier 1）。
+	 * 全程按输入/输出幂等判重，避免重载或同步后在表尾堆积重复条目。
+	 */
+	public static void addSmithingRecipes() {
+		int added = 0;
+		added += smithToPlate(ModItems.ingot_helicopter, ModItems.plate_helicopter);
+		added += smithToPlate(ModItems.ingot_erbium, ModItems.plate_erbium);
+		added += smithToPlate(ModItems.ingot_platinum, ModItems.plate_platinum);
+		added += smithToPlate(ModItems.ingot_zircaloy_ti, ModItems.plate_zircaloy_ti);
+
+		added += smithToWire(ModItems.ingot_helicopter, ModItems.wire_helicopter);
+		added += smithToWire(ModItems.ingot_erbium, ModItems.wire_erbium);
+		added += smithToWire(ModItems.ingot_platinum, ModItems.wire_platinum);
+		added += smithToWire(ModItems.ingot_zircaloy_ti, ModItems.wire_zircaloy_ti);
+
+		added += smithPlateToPart(ModItems.plate_helicopter, ModItems.shell_helicopter, 4, ModItems.pipe_helicopter, 3);
+		added += smithPlateToPart(ModItems.plate_erbium, ModItems.shell_erbium, 4, ModItems.pipe_erbium, 3);
+		added += smithPlateToPart(ModItems.plate_platinum, ModItems.shell_platinum, 4, ModItems.pipe_platinum, 3);
+		added += smithPlateToPart(ModItems.plate_zircaloy_ti, ModItems.shell_zircaloy_ti, 4, ModItems.pipe_zircaloy_ti, 3);
+
+		if(added > 0) {
+			MakeNTMGreatAgain.LOG.info("MNGAMetals: " + added + " anvil recipes added");
+		}
+	}
+
+	private static boolean hasAnvilConstructionRecipe(Item inputItem, int inputCount, Item outputItem, int outputCount) {
+		if(inputItem == null || outputItem == null || AnvilRecipes.constructionRecipes == null) return true;
+		ItemStack probe = new ItemStack(inputItem, inputCount, 0);
+		for(int i = 0; i < AnvilRecipes.constructionRecipes.size(); i++) {
+			AnvilConstructionRecipe rec = AnvilRecipes.constructionRecipes.get(i);
+			if(rec == null || rec.input == null || rec.output == null) continue;
+			if(rec.input.size() != 1 || rec.output.size() != 1) continue;
+			AStack in = rec.input.get(0);
+			AnvilOutput out = rec.output.get(0);
+			if(in == null || out == null || out.stack == null) continue;
+			if(in.stacksize == inputCount && in.matchesRecipe(probe, true)
+					&& out.stack.getItem() == outputItem && out.stack.stackSize == outputCount) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static int smithToPlate(Item ingot, Item plate) {
+		if(hasAnvilConstructionRecipe(ingot, 1, plate, 1)) return 0;
 		AnvilRecipes.constructionRecipes.add(new AnvilConstructionRecipe(
 				new ComparableStack(new ItemStack(ingot)),
 				new AnvilOutput(new ItemStack(plate))).setTier(3));
+		return 1;
 	}
 
-	private static void smithToWire(Item ingot, Item wire) {
+	private static int smithToWire(Item ingot, Item wire) {
+		if(hasAnvilConstructionRecipe(ingot, 1, wire, 8)) return 0;
 		AnvilRecipes.constructionRecipes.add(new AnvilConstructionRecipe(
 				new ComparableStack(new ItemStack(ingot)),
 				new AnvilOutput(new ItemStack(wire, 8))).setTier(4));
+		return 1;
 	}
 
-	private static void smithPlateToPart(Item plate, Item shell, int shellPlates,
+	private static int smithPlateToPart(Item plate, Item shell, int shellPlates,
 			Item pipe, int pipePlates) {
-		AnvilRecipes.constructionRecipes.add(new AnvilConstructionRecipe(
-				new ComparableStack(plate, shellPlates),
-				new AnvilOutput(new ItemStack(shell))).setTier(1));
-		AnvilRecipes.constructionRecipes.add(new AnvilConstructionRecipe(
-				new ComparableStack(plate, pipePlates),
-				new AnvilOutput(new ItemStack(pipe))).setTier(1));
+		int added = 0;
+		if(!hasAnvilConstructionRecipe(plate, shellPlates, shell, 1)) {
+			AnvilRecipes.constructionRecipes.add(new AnvilConstructionRecipe(
+					new ComparableStack(plate, shellPlates),
+					new AnvilOutput(new ItemStack(shell))).setTier(1));
+			added++;
+		}
+		if(!hasAnvilConstructionRecipe(plate, pipePlates, pipe, 1)) {
+			AnvilRecipes.constructionRecipes.add(new AnvilConstructionRecipe(
+					new ComparableStack(plate, pipePlates),
+					new AnvilOutput(new ItemStack(pipe))).setTier(1));
+			added++;
+		}
+		return added;
 	}
 
 	/** 锻压机：板模板 1 锭 → 1 板；线模板 1 锭 → 8 线。 */
@@ -350,15 +433,65 @@ public class MNGAMetals {
 	}
 
 	private static void weldPair(String castOre, Item weldedPlate, int duration, long consumption) {
+		if(weldedPlate == null || hasArcWelderOutput(weldedPlate)) return;
 		ArcWelderRecipes.recipes.add(new ArcWelderRecipe(
 				new ItemStack(weldedPlate), duration, consumption,
 				new OreDictStack(castOre, 2)));
 	}
 
 	private static void densePair(String wireOre, Item denseWire) {
+		if(denseWire == null || hasArcWelderOutput(denseWire)) return;
 		ArcWelderRecipes.recipes.add(new ArcWelderRecipe(
 				new ItemStack(denseWire), 100, 10_000L,
 				new OreDictStack(wireOre, 8)));
+	}
+
+	private static boolean hasArcWelderOutput(Item outItem) {
+		if(ArcWelderRecipes.recipes == null) return false;
+		for(int i = 0; i < ArcWelderRecipes.recipes.size(); i++) {
+			ArcWelderRecipe r = ArcWelderRecipes.recipes.get(i);
+			if(r != null && r.output != null && r.output.getItem() == outItem) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * 电弧炉熔融兜底注册：HBM {@code ArcFurnaceRecipes.registerDefaults()} 在 {@code postLoad} 遍历
+	 * {@code Mats.orderedList} 时本附属 5 种材质尚未注册，导致专用服缺失其电弧炉熔融配方而联机客户端
+	 * 二次重载后 NEI 却会显示。此处按与 HBM 完全一致的形状规则幂等补齐（{@code ArcFurnaceRecipes.register}
+	 * 内部自带 {@code occupiedLiquid} 判重）。
+	 */
+	public static void addArcFurnaceRecipes() {
+		NTMMaterial[] mats = new NTMMaterial[] {
+			MAT_HELICOPTER, MAT_ERBIUM, MAT_PLATINUM, MAT_HELIUM, MAT_ZIRCALOY_TI
+		};
+		int before = ArcFurnaceRecipes.recipeList.size();
+		for(NTMMaterial material : mats) {
+			if(material == null) continue;
+			NTMMaterial convert = material.smeltsInto;
+			if(convert == null || convert.smeltable != SmeltingBehavior.SMELTABLE) continue;
+			int in = material.convIn;
+			int out = material.convOut;
+			if(in <= 0) continue;
+			for(MaterialShapes shape : MaterialShapes.allShapes) {
+				if(shape.noAutogen) continue;
+				String name = shape.name() + material.names[0];
+				List<ItemStack> ores = OreDictionary.getOres(name);
+				if(ores != null && !ores.isEmpty()) {
+					OreDictStack dict = new OreDictStack(name);
+					ArcFurnaceRecipe recipe = new ArcFurnaceRecipe();
+					recipe.fluid(new MaterialStack(convert, (int) (shape.q(1) * out / in)));
+					ArcFurnaceRecipes.register(dict, recipe);
+				}
+			}
+		}
+		int added = ArcFurnaceRecipes.recipeList.size() - before;
+		if(added > 0) {
+			ArcFurnaceRecipes.fastCacheLiquid.clear();
+			MakeNTMGreatAgain.LOG.info("MNGAMetals: " + added + " arc furnace melting recipes added");
+		}
 	}
 
 	/**

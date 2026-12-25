@@ -428,6 +428,11 @@ public class BrewDrunkHandler {
 	}
 
 	@SubscribeEvent
+	public void onPlayerLoggedOut(cpw.mods.fml.common.gameevent.PlayerEvent.PlayerLoggedOutEvent event) {
+		com.makentmgreatagain.init.ModAchievements.clearRecentCellarDrinks(event.player);
+	}
+
+	@SubscribeEvent
 	public void onPlayerChangedDimension(cpw.mods.fml.common.gameevent.PlayerEvent.PlayerChangedDimensionEvent event) {
 		syncMaskToClient(event.player, true);
 	}

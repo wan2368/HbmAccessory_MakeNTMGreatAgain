@@ -487,28 +487,28 @@ public final class BrewEngine {
 			float dose = catalystRad * agingFactor;
 			if(dose <= 90.0F) {
 				out.agingMode = BrewData.AGING_GAMMA;
-				// 黄金辐照剂量（1 ~ 90）：催出 12 ~ 100 年珍藏，大幅提分并赋予电离回甘
+				// 机内伽马电离催熟：改为高风险短中陈（5~18 年），更高辐射代价，不再 1 分钟白嫖百年无害珍酿
 				double norm = Math.min(1.0D, Math.log1p(dose) / Math.log1p(90.0D));
-				out.agingYears = Math.max(10, (int) Math.round(10.0D + 90.0D * norm));
-				agingBonus = (float) (8.0D + 11.0D * norm);
-				float gammaRad = Math.max(0.25F, dose * 0.08F);
+				out.agingYears = Math.max(5, (int) Math.round(5.0D + 13.0D * norm));
+				agingBonus = (float) (4.5D + 6.5D * norm);
+				float gammaRad = Math.max(1.2F, dose * 0.16F);
 				rad += gammaRad;
-				ingHazards[0] += gammaRad * 0.5F;
+				ingHazards[0] += gammaRad * 0.75F;
 				cherenkov = true;
-				effectDurMult *= (1.0F + 0.55F * (float) norm);
-				tags.add("电离回甘");
+				effectDurMult *= (1.0F + 0.35F * (float) norm);
+				tags.add("电离催熟");
 				// 向切伦科夫冰蓝微调液色
 				rSum += 45.0D; gSum += 205.0D; bSum += 255.0D; cWeight += 0.9D;
 			} else {
-				// 辐照过载变异！年份直冲半衰期刻度，狂暴高阶增益 + 显著辐射风险
+				// 辐照过载变异！强行催熟 20~60 年刻度，狂暴高阶增益 + 显著辐射风险
 				out.agingMode = BrewData.AGING_OVERDOSE;
-				out.agingYears = Math.min(999, 120 + (int) Math.min(879.0F, dose * 0.6F));
-				agingBonus = (out.routeId == BrewData.ROUTE_NUCLEAR) ? 14.0F : -6.0F;
-				float overRad = Math.min(300.0F, 12.0F + dose * 0.25F);
+				out.agingYears = Math.min(60, 20 + (int) Math.min(40.0F, dose * 0.15F));
+				agingBonus = (out.routeId == BrewData.ROUTE_NUCLEAR) ? 9.0F : -8.0F;
+				float overRad = Math.min(300.0F, 18.0F + dose * 0.35F);
 				rad += overRad;
-				ingHazards[0] += overRad * 0.6F;
+				ingHazards[0] += overRad * 0.75F;
 				cherenkov = true;
-				effectDurMult *= 1.8F;
+				effectDurMult *= 1.55F;
 				effectAmpBonus += 1;
 				tags.add("半衰期变异");
 				mergeEffect(effectMap, Potion.damageBoost.id, 1800, 2);
@@ -516,46 +516,45 @@ public final class BrewEngine {
 				rSum += 35.0D; gSum += 255.0D; bSum += 235.0D; cWeight += 1.4D;
 			}
 		} else if(vesselType == BrewRegistry.VESSEL_STONE || vesselType == BrewRegistry.VESSEL_OBSIDIAN) {
-			// 石桶 / 陶瓮 / 黑曜石玄武地窖：大幅柔化杂味与辛辣，显著延长草药/药酒增益时间
+			// 机内石桶 / 黑曜石短陈（0~3 年）：柔化杂味与辛辣，延长草药/药酒增益，高年份留给酒桶慢陈
 			boolean obsidian = (vesselType == BrewRegistry.VESSEL_OBSIDIAN);
 			out.agingMode = BrewData.AGING_STONE;
-			int baseY = agingTier == 0 ? 2 : (agingTier == 1 ? 5 : (agingTier == 2 ? 12 : 20));
-			out.agingYears = baseY + (obsidian ? 5 : 2);
-			float baseBonus = agingTier == 0 ? 4.0F : (agingTier == 1 ? 8.0F : (agingTier == 2 ? 13.0F : 17.0F));
-			agingBonus = baseBonus + (obsidian ? 3.5F : 1.5F)
-					+ (out.routeId == BrewData.ROUTE_PHARMA || out.routeId == BrewData.ROUTE_CRAFT ? 3.0F : 0.0F);
+			out.agingYears = Math.min(3, agingTier + (obsidian && agingTier > 0 ? 1 : 0));
+			float baseBonus = agingTier == 0 ? 2.5F : (agingTier == 1 ? 5.0F : (agingTier == 2 ? 7.5F : 10.0F));
+			agingBonus = baseBonus + (obsidian ? 2.0F : 1.0F)
+					+ (out.routeId == BrewData.ROUTE_PHARMA || out.routeId == BrewData.ROUTE_CRAFT ? 2.0F : 0.0F);
 			spicy = Math.max(0, spicy - 10);
 			bitter = Math.max(0, bitter - 6);
-			effectDurMult *= (1.22F + 0.12F * agingTier);
+			effectDurMult *= (1.15F + 0.08F * agingTier);
 			tags.add(obsidian ? "玄武地窖" : "石桶窖香");
 		} else if(vesselType == BrewRegistry.VESSEL_COPPER) {
-			// 铜釜脱硫精陈：消除苦涩异味与杂酸，高温精馏/麦芽酒大幅提分
+			// 机内铜釜脱硫短陈（0~3 年）：消除苦涩与杂酸，高温精馏提分
 			out.agingMode = BrewData.AGING_COPPER;
-			out.agingYears = agingTier == 0 ? 1 : (agingTier == 1 ? 3 : (agingTier == 2 ? 7 : 12));
-			float baseBonus = agingTier == 0 ? 3.5F : (agingTier == 1 ? 7.5F : (agingTier == 2 ? 12.0F : 16.0F));
-			agingBonus = baseBonus + (out.routeId == BrewData.ROUTE_DISTILL ? 5.0F : 1.5F);
+			out.agingYears = Math.min(3, agingTier);
+			float baseBonus = agingTier == 0 ? 2.5F : (agingTier == 1 ? 5.0F : (agingTier == 2 ? 7.5F : 9.5F));
+			agingBonus = baseBonus + (out.routeId == BrewData.ROUTE_DISTILL ? 3.5F : 1.0F);
 			bitter = Math.max(0, bitter - 14);
 			sour = Math.max(0, sour - 6);
 			abv += 3.0F;
-			effectDurMult *= (1.08F + 0.08F * agingTier);
+			effectDurMult *= (1.06F + 0.06F * agingTier);
 			tags.add("铜釜脱硫");
 		} else if(vesselType == BrewRegistry.VESSEL_LEAD) {
-			// 铅盾 / 工业金属桶屏蔽净酿：大幅吸收成品残留辐射，并转化为清辐/抗辐效能！
+			// 机内铅盾屏蔽净酿（0~3 年）：吸收残留辐射并转化为清辐/抗辐效能
 			out.agingMode = BrewData.AGING_LEAD;
-			out.agingYears = agingTier == 0 ? 1 : (agingTier == 1 ? 4 : (agingTier == 2 ? 9 : 15));
-			float baseBonus = agingTier == 0 ? 3.0F : (agingTier == 1 ? 7.0F : (agingTier == 2 ? 11.0F : 15.0F));
-			agingBonus = baseBonus + (rad > 0.5F ? 5.0F : 2.0F);
+			out.agingYears = Math.min(3, agingTier);
+			float baseBonus = agingTier == 0 ? 2.0F : (agingTier == 1 ? 4.5F : (agingTier == 2 ? 7.0F : 9.0F));
+			agingBonus = baseBonus + (rad > 0.5F ? 4.0F : 1.5F);
 			float absorbed = rad * 0.65F;
 			rad = Math.max(0.0F, rad - absorbed);
 			cleanse += 15.0F + absorbed * 1.5F;
 			mergeEffect(effectMap, Potion.resistance.id, 1800 + agingTier * 400, 0);
 			tags.add("铅盾净酿");
 		} else if(vesselType == BrewRegistry.VESSEL_CRYO) {
-			// 冰窖 / 液氧桶冷萃：极致冰爽压辣，提甜解腻，附带抗火/迅捷感
+			// 机内冰窖冷萃（0~2 年）：压辣提甜，附带抗火/冰爽感
 			out.agingMode = BrewData.AGING_CRYO;
-			out.agingYears = agingTier == 0 ? 1 : (agingTier == 1 ? 2 : (agingTier == 2 ? 5 : 9));
-			float baseBonus = agingTier == 0 ? 3.5F : (agingTier == 1 ? 7.5F : (agingTier == 2 ? 11.5F : 15.0F));
-			agingBonus = baseBonus + (spicy >= 20 ? 4.0F : 1.5F);
+			out.agingYears = agingTier >= 2 ? 2 : agingTier;
+			float baseBonus = agingTier == 0 ? 2.5F : (agingTier == 1 ? 4.5F : (agingTier == 2 ? 7.0F : 9.0F));
+			agingBonus = baseBonus + (spicy >= 20 ? 3.0F : 1.0F);
 			spicy = Math.max(0, spicy - 16);
 			sweet += 8;
 			sour += 4;
@@ -564,20 +563,19 @@ public final class BrewEngine {
 			tags.add("冰窖冷萃");
 		} else if(hasNaturalWood) {
 			out.agingMode = BrewData.AGING_NATURAL;
-			int baseY = agingTier == 0 ? 1 : (agingTier == 1 ? 3 : (agingTier == 2 ? 8 : 15));
-			out.agingYears = baseY + 3;
-			float baseBonus = agingTier == 0 ? 2.0F : (agingTier == 1 ? 6.0F : (agingTier == 2 ? 10.0F : 14.0F));
-			agingBonus = baseBonus + 4.0F;
+			out.agingYears = Math.min(3, agingTier);
+			float baseBonus = agingTier == 0 ? 1.5F : (agingTier == 1 ? 4.0F : (agingTier == 2 ? 6.5F : 8.5F));
+			agingBonus = baseBonus + 2.5F;
 			spicy = Math.max(0, spicy - 6);
 			tags.add("橡木醇香");
-			effectDurMult *= (1.0F + 0.12F * agingTier);
+			effectDurMult *= (1.0F + 0.08F * agingTier);
 		} else if(agingTier > 0) {
-			// 未放木桶/器皿时属于「静置熟化」，不再误显示为「木桶陈酿」
+			// 未放木桶/器皿时属于「静置熟化」（0~2 年短熟）
 			out.agingMode = BrewData.AGING_RESTED;
-			out.agingYears = agingTier == 1 ? 1 : (agingTier == 2 ? 3 : 6);
-			agingBonus = agingTier == 1 ? 3.5F : (agingTier == 2 ? 6.5F : 9.5F);
+			out.agingYears = agingTier >= 3 ? 2 : 1;
+			agingBonus = agingTier == 1 ? 2.0F : (agingTier == 2 ? 4.0F : 6.0F);
 			tags.add("静置醇熟");
-			effectDurMult *= (1.0F + 0.06F * agingTier);
+			effectDurMult *= (1.0F + 0.04F * agingTier);
 		} else {
 			out.agingMode = BrewData.AGING_NONE;
 			out.agingYears = 0;
@@ -707,6 +705,7 @@ public final class BrewEngine {
 				if(fateRoll < trashChance && !BrewLegendary.isBigSmokeCombo(baseFluid, ingredients)
 						&& !BrewLegendary.isYuzusoftCombo(baseFluid, ingredients)
 						&& !BrewLegendary.isRapidDecayCombo(baseFluid, ingredients)
+						&& !BrewLegendary.isGuaranteedNonAlcDrinkCombo(baseFluid, ingredients)
 						&& (hasOtherFluids || scorched || !BrewLegendary.isAnhydrousEthanolCombo(baseFluid, ingredients))) {
 					// 突发发酵/糊锅/异物污染事故：沦为工业垃圾！
 					industrialTrash = true;

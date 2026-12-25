@@ -635,6 +635,22 @@ public class AddonModels {
 			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/zhapi_purple.png");
 	public static final ResourceLocation bottle_rapid_decay_tex =
 			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/rapid_decay_capsule.png");
+	public static final ResourceLocation bottle_coca_cola_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/coca_cola.png");
+	public static final ResourceLocation bottle_want_want_milk_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/want_want_milk.png");
+	public static final ResourceLocation bottle_coconut_palm_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/coconut_palm.png");
+	public static final ResourceLocation bottle_red_scream_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/red_scream.png");
+	public static final ResourceLocation bottle_iced_tea_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/iced_tea.png");
+	public static final ResourceLocation bottle_oriental_leaves_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/oriental_leaves.png");
+	public static final ResourceLocation bottle_ganges_water_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/ganges_water.png");
+	public static final ResourceLocation bottle_radithor_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/bottles/radithor.png");
 
 	private static IModelCustom bottleWine = null;
 	private static IModelCustom bottleWhisky = null;
@@ -654,6 +670,14 @@ public class AddonModels {
 	private static IModelCustom bottleReagent = null;
 	private static IModelCustom bottleBeerMug = null;
 	private static IModelCustom bottleRapidDecay = null;
+	private static IModelCustom bottleCocaCola = null;
+	private static IModelCustom bottleWantWantMilk = null;
+	private static IModelCustom bottleCoconutPalm = null;
+	private static IModelCustom bottleRedScream = null;
+	private static IModelCustom bottleIcedTea = null;
+	private static IModelCustom bottleOrientalLeaves = null;
+	private static IModelCustom bottleGangesWater = null;
+	private static IModelCustom bottleRadithor = null;
 
 	public static IModelCustom bottleWineModel() {
 		if(bottleWine == null) {
@@ -779,6 +803,62 @@ public class AddonModels {
 			bottleRapidDecay = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/rapid_decay_capsule.obj"));
 		}
 		return bottleRapidDecay;
+	}
+
+	public static IModelCustom bottleCocaColaModel() {
+		if(bottleCocaCola == null) {
+			bottleCocaCola = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/coca_cola.obj"));
+		}
+		return bottleCocaCola;
+	}
+
+	public static IModelCustom bottleWantWantMilkModel() {
+		if(bottleWantWantMilk == null) {
+			bottleWantWantMilk = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/want_want_milk.obj"));
+		}
+		return bottleWantWantMilk;
+	}
+
+	public static IModelCustom bottleCoconutPalmModel() {
+		if(bottleCoconutPalm == null) {
+			bottleCoconutPalm = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/coconut_palm.obj"));
+		}
+		return bottleCoconutPalm;
+	}
+
+	public static IModelCustom bottleRedScreamModel() {
+		if(bottleRedScream == null) {
+			bottleRedScream = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/red_scream.obj"));
+		}
+		return bottleRedScream;
+	}
+
+	public static IModelCustom bottleIcedTeaModel() {
+		if(bottleIcedTea == null) {
+			bottleIcedTea = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/iced_tea.obj"));
+		}
+		return bottleIcedTea;
+	}
+
+	public static IModelCustom bottleOrientalLeavesModel() {
+		if(bottleOrientalLeaves == null) {
+			bottleOrientalLeaves = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/oriental_leaves.obj"));
+		}
+		return bottleOrientalLeaves;
+	}
+
+	public static IModelCustom bottleGangesWaterModel() {
+		if(bottleGangesWater == null) {
+			bottleGangesWater = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/ganges_water.obj"));
+		}
+		return bottleGangesWater;
+	}
+
+	public static IModelCustom bottleRadithorModel() {
+		if(bottleRadithor == null) {
+			bottleRadithor = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/bottles/radithor.obj"));
+		}
+		return bottleRadithor;
 	}
 
 	/** 「欧罗巴失联」正压空气洗涤机（2×3×2，参考航天版大气排放器机箱 + 旋转风叶） */
