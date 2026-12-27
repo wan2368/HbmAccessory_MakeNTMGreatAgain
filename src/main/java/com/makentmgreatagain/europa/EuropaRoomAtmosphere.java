@@ -987,7 +987,7 @@ public final class EuropaRoomAtmosphere {
 	 * （氧气目标 ~22 kPa，绝不诱发富氧中毒），所有注入气量均记入汽化份额防采集机套利；返回需从储罐扣减的 mB。
 	 */
 	public synchronized int injectAirPumpRegulated(FluidType ft, int availTankMb, int maxTankRateMb) {
-		if(ft == null || ft == Fluids.NONE || availTankMb <= 0 || maxTankRateMb <= 0) return 0;
+		if(!isAtmosphericGasFluid(ft) || availTankMb <= 0 || maxTankRateMb <= 0) return 0;
 		float cap = Math.max(1000.0F, baseCapacity);
 		int tankBudget = Math.min(availTankMb, maxTankRateMb);
 
@@ -1303,11 +1303,11 @@ public final class EuropaRoomAtmosphere {
 	}
 
 	/**
-	 * 可调节通风口专用无限制气体注入：不限流体类型、不设容积倍数上限，
-	 * 只要有流体输入并开启流量就会直接按 1:1 mB 增加对应室内气体数量（压缩空气自动按 20% O2 + 80% N2 拆分）。
+	 * 可调节通风口与排液管专用无限制气体注入：不设容积倍数上限，严格仅接收气态流体（液态直接返回 {@code false}），
+	 * 只要有气态流体输入就会按 1:1 mB 增加对应室内气体数量（压缩空气自动按 20% O2 + 80% N2 拆分）。
 	 */
 	public synchronized boolean injectVentGasUnlimited(FluidType type, float amountMb) {
-		if(type == null || type == Fluids.NONE || amountMb <= 0.0F) return false;
+		if(!isAtmosphericGasFluid(type) || amountMb <= 0.0F) return false;
 
 		if(type == Fluids.OXYGEN) {
 			oxygenMb += amountMb;
@@ -1616,6 +1616,20 @@ public final class EuropaRoomAtmosphere {
 	public static boolean isGaseousFluid(FluidType type) {
 		if(type == null || type == Fluids.NONE) return false;
 		return hasTraitNamed(type, "gaseous") || hasTraitNamed(type, "gaseous_art");
+	}
+
+	/** 严格判定流体是否属于可排入室内/行星大气的气态物质（绝对排除水、硫酸、水银、原油、核废液等纯液态）。 */
+	public static boolean isAtmosphericGasFluid(FluidType type) {
+		if(type == null || type == Fluids.NONE) return false;
+		return isGaseousFluid(type)
+				|| isSteamFluid(type)
+				|| type == Fluids.OXYGEN
+				|| type == Fluids.CARBONDIOXIDE
+				|| isRawEelooAirFluid(type)
+				|| isBreathableAirMixFluid(type)
+				|| type == Fluids.SMOKE
+				|| type == Fluids.SMOKE_LEADED
+				|| type == Fluids.SMOKE_POISON;
 	}
 
 	public static boolean isToxicGas(FluidType type) {

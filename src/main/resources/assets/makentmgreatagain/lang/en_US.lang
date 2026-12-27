@@ -2887,6 +2887,8 @@ mnga.vent.hud.flow_off=Flow Rate: OFF (0 mB/t | Screwdriver +10)
 mnga.vent.hud.flow_on=Flow Rate: %s mB/t (%s mB/s)
 mnga.vent.hud.pressure=Pressure: %s kPa (%s atm)
 mnga.vent.hud.vacuum=Vacuum
+mnga.vent.gas_only=Adjustable Vent only emits gaseous fluids; rejected liquid: %s
+mnga.vent.hud.gas_only=Gaseous fluids only (liquid blocked)
 
 # ===== Custom Forge Sword System =====
 item.forge_alloy_billet.name=Custom Alloy Billet

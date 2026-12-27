@@ -93,6 +93,11 @@ public class LargeChemicalFactoryRecipes extends ChemicalPlantRecipes {
 		return EXCLUSIVE.containsKey(name);
 	}
 
+	/** 读取已登记的独占配方（供长流程/权威同步动态刷新压力参数） */
+	public static GenericRecipe getExclusive(String name) {
+		return name != null ? EXCLUSIVE.get(name) : null;
+	}
+
 	/** 配方表重载后清掉缓存，下次访问时重建 */
 	public static void invalidate() {
 		INSTANCE.built = false;
@@ -131,7 +136,8 @@ public class LargeChemicalFactoryRecipes extends ChemicalPlantRecipes {
 			if(!RecipeRegistrar.add(this, recipe)) skipped++;
 		}
 
-		// 大型机独占配方
+		// 大型机独占配方（重建前按当前长流程/528 权威状态同步压力）
+		com.makentmgreatagain.init.ModRecipes.syncLongProcessExclusivePressures();
 		for(GenericRecipe recipe : EXCLUSIVE.values()) {
 			if(!RecipeRegistrar.add(this, recipe)) skipped++;
 		}
@@ -180,19 +186,93 @@ public class LargeChemicalFactoryRecipes extends ChemicalPlantRecipes {
 		}
 
 		// 搅拌机配方也并入：整个大化工可以直接跑搅拌机的活。
-		// 实时读表，后续新增的搅拌机配方下次重建时自动出现。
+		// 先为已有配方建立输入/输出签名集合，跳过与化工厂/独占配方完全相同的同配比搅拌机条目（避免重复显示）。
+		java.util.Set<String> existingSignatures = new java.util.HashSet<String>();
+		for(GenericRecipe existing : this.recipeOrderedList) {
+			if(existing != null) existingSignatures.add(buildSignature(existing));
+		}
 		int mixIndex = 0;
+		int mixDupSkipped = 0;
 		for(java.util.Map.Entry<FluidType, com.hbm.inventory.recipes.MixerRecipes.MixerRecipe[]> entry
 				: com.hbm.inventory.recipes.MixerRecipes.recipes.entrySet()) {
-			if(entry.getValue() == null) continue;
+			if(entry.getKey() == null || entry.getValue() == null) continue;
+			int subIndex = 0;
 			for(com.hbm.inventory.recipes.MixerRecipes.MixerRecipe mix : entry.getValue()) {
 				if(mix == null) continue;
-				if(!RecipeRegistrar.add(this, convertMixer(entry.getKey(), mix, mixIndex++))) skipped++;
+				int legacyIdx = mixIndex++;
+				GenericRecipe converted = convertMixer(entry.getKey(), mix, subIndex++);
+				String sig = buildSignature(converted);
+				if(!existingSignatures.add(sig)) {
+					mixDupSkipped++;
+					continue;
+				}
+				this.legacySolidFuelNames.put("makentmgreatagain.mixer." + legacyIdx, converted.getInternalName());
+				if(!RecipeRegistrar.add(this, converted)) skipped++;
 			}
 		}
 
 		com.makentmgreatagain.MakeNTMGreatAgain.LOG.info("[大型催化化工厂] 配方表重建完成，共 "
-				+ this.recipeOrderedList.size() + " 条（独占 " + EXCLUSIVE.size() + " 条）");
+				+ this.recipeOrderedList.size() + " 条（独占 " + EXCLUSIVE.size()
+				+ " 条，跳过重复搅拌机配方 " + mixDupSkipped + " 条）");
+	}
+
+	/** 生成配方输入/输出的归一化签名（忽略配方名与功耗），用于过滤大化工中与化工厂同配比的重复搅拌机配方。 */
+	private static String buildSignature(GenericRecipe r) {
+		java.util.List<String> inItems = new java.util.ArrayList<String>();
+		if(r.inputItem != null) {
+			for(AStack a : r.inputItem) {
+				if(a == null) continue;
+				inItems.add(stackKey(a));
+			}
+		}
+		java.util.Collections.sort(inItems);
+
+		java.util.List<String> inFluids = new java.util.ArrayList<String>();
+		if(r.inputFluid != null) {
+			for(com.hbm.inventory.FluidStack f : r.inputFluid) {
+				if(f == null || f.type == null) continue;
+				inFluids.add(f.type.getUnlocalizedName() + "@" + f.fill + "p" + f.pressure);
+			}
+		}
+		java.util.Collections.sort(inFluids);
+
+		java.util.List<String> outItems = new java.util.ArrayList<String>();
+		if(r.outputItem != null) {
+			for(com.hbm.inventory.recipes.loader.GenericRecipes.IOutput o : r.outputItem) {
+				if(o == null) continue;
+				ItemStack st = o.getSingle();
+				if(st != null && st.getItem() != null) {
+					outItems.add(st.getItem().getUnlocalizedName() + ":" + st.getItemDamage() + "x" + st.stackSize);
+				} else {
+					outItems.add(o.toString());
+				}
+			}
+		}
+		java.util.Collections.sort(outItems);
+
+		java.util.List<String> outFluids = new java.util.ArrayList<String>();
+		if(r.outputFluid != null) {
+			for(com.hbm.inventory.FluidStack f : r.outputFluid) {
+				if(f == null || f.type == null) continue;
+				outFluids.add(f.type.getUnlocalizedName() + "@" + f.fill + "p" + f.pressure);
+			}
+		}
+		java.util.Collections.sort(outFluids);
+
+		return "II=" + inItems + "|IF=" + inFluids + "|OI=" + outItems + "|OF=" + outFluids;
+	}
+
+	private static String stackKey(AStack a) {
+		if(a instanceof com.hbm.inventory.RecipesCommon.OreDictStack) {
+			com.hbm.inventory.RecipesCommon.OreDictStack od = (com.hbm.inventory.RecipesCommon.OreDictStack) a;
+			return "OD:" + od.name + "x" + od.stacksize;
+		}
+		if(a instanceof ComparableStack) {
+			ComparableStack cs = (ComparableStack) a;
+			String itemName = cs.item != null ? cs.item.getUnlocalizedName() : "null";
+			return "CS:" + itemName + ":" + cs.meta + "x" + cs.stacksize;
+		}
+		return a.toString();
 	}
 
 	/** 基岩矿（ItemBedrockOreNew）相关配方跳过 */
@@ -236,9 +316,12 @@ public class LargeChemicalFactoryRecipes extends ChemicalPlantRecipes {
 	 * 只耗电，与搅拌机本体的行为一致。</p>
 	 */
 	private static GenericRecipe convertMixer(FluidType outputType,
-			com.hbm.inventory.recipes.MixerRecipes.MixerRecipe mix, int index) {
+			com.hbm.inventory.recipes.MixerRecipes.MixerRecipe mix, int subIndex) {
 
-		HeatChemicalRecipe recipe = new HeatChemicalRecipe("makentmgreatagain.mixer." + index, MIXER_HEAT);
+		String outKey = (outputType.getName() != null && !outputType.getName().isEmpty())
+				? outputType.getName().toLowerCase(java.util.Locale.US)
+				: String.valueOf(outputType.getID());
+		HeatChemicalRecipe recipe = new HeatChemicalRecipe("makentmgreatagain.mixer." + outKey + "." + subIndex, MIXER_HEAT);
 		recipe.setup(Math.max(1, mix.processTime), MIXER_POWER);
 
 		if(mix.solidInput != null) recipe.inputItems(mix.solidInput);

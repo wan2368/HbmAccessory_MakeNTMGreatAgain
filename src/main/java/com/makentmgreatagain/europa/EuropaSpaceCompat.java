@@ -1356,9 +1356,9 @@ public final class EuropaSpaceCompat {
 		return false;
 	}
 
-	/** 航天版室外行星大气排放：无流体类型限制地将指定 mB 流体注入当前维度的 {@code CBT_Atmosphere}。 */
+	/** 航天版室外行星大气排放：仅允许气态流体注入当前维度的 {@code CBT_Atmosphere}（液态直接拒收）。 */
 	public static boolean emitGasToSpaceAtmosphere(World world, FluidType type, double amountMb) {
-		if(world == null || world.isRemote || type == null || type == Fluids.NONE || amountMb <= 0.0D || !isSpaceModLoaded()) {
+		if(world == null || world.isRemote || !EuropaRoomAtmosphere.isAtmosphericGasFluid(type) || amountMb <= 0.0D || !isSpaceModLoaded()) {
 			return false;
 		}
 		ensureAtmosphereReflection();

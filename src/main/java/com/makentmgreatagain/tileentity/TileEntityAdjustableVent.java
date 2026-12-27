@@ -93,15 +93,16 @@ public class TileEntityAdjustableVent extends TileEntityLoadedBase implements IF
 		return this.flowRate;
 	}
 
-	/** 流体识别码无限制切换目标排放流体。 */
-	public void setSelectedFluid(FluidType selected) {
-		if(selected == null || selected == Fluids.NONE) return;
+	/** 流体识别码切换目标排放气体（严格仅允许气态流体，绝不接收液态排入大气）。 */
+	public boolean setSelectedFluid(FluidType selected) {
+		if(!EuropaRoomAtmosphere.isAtmosphericGasFluid(selected)) return false;
 		this.tank.setTankType(selected);
 		this.tank.setFill(0);
 		this.markDirty();
 		if(worldObj != null && !worldObj.isRemote) {
 			this.networkPackNT(100);
 		}
+		return true;
 	}
 
 	@Override
@@ -115,7 +116,8 @@ public class TileEntityAdjustableVent extends TileEntityLoadedBase implements IF
 
 			if(this.flowRate > 0 && this.tank.getFill() > 0) {
 				FluidType ft = this.tank.getTankType();
-				if(ft != null && ft != Fluids.NONE && !com.makentmgreatagain.hook.LongProcessFluidHook.isDisposalBlocked(ft)) {
+				if(EuropaRoomAtmosphere.isAtmosphericGasFluid(ft)
+						&& !com.makentmgreatagain.hook.LongProcessFluidHook.isDisposalBlocked(ft)) {
 					int toEmit = Math.min(this.flowRate, this.tank.getFill());
 					if(toEmit > 0) {
 						this.tank.setFill(this.tank.getFill() - toEmit);
@@ -131,12 +133,15 @@ public class TileEntityAdjustableVent extends TileEntityLoadedBase implements IF
 			}
 
 			this.networkPackNT(100);
-		} else if(this.onTicks > 0 && !com.makentmgreatagain.hook.LongProcessFluidHook.isDisposalBlocked(this.tank.getTankType())) {
+		} else if(this.onTicks > 0
+				&& EuropaRoomAtmosphere.isAtmosphericGasFluid(this.tank.getTankType())
+				&& !com.makentmgreatagain.hook.LongProcessFluidHook.isDisposalBlocked(this.tank.getTankType())) {
 			spawnParticles();
 		}
 	}
 
 	private void emitToEnvironment(FluidType ft, int amountMb) {
+		if(!EuropaRoomAtmosphere.isAtmosphericGasFluid(ft)) return;
 		if(EuropaCleanRoomManager.isMultiGasSystemEnabled(worldObj)) {
 			EuropaRoomAtmosphere room = findOrActivateRoomAtmosphere(worldObj, xCoord, yCoord, zCoord);
 			if(room != null) {
@@ -383,7 +388,10 @@ public class TileEntityAdjustableVent extends TileEntityLoadedBase implements IF
 
 	@Override
 	public FluidTank[] getReceivingTanks() {
-		if(this.tank != null && com.makentmgreatagain.hook.LongProcessFluidHook.isDisposalBlocked(this.tank.getTankType())) {
+		if(this.tank == null) return FluidTank.EMPTY_ARRAY;
+		FluidType ft = this.tank.getTankType();
+		if(!EuropaRoomAtmosphere.isAtmosphericGasFluid(ft)
+				|| com.makentmgreatagain.hook.LongProcessFluidHook.isDisposalBlocked(ft)) {
 			return FluidTank.EMPTY_ARRAY;
 		}
 		return new FluidTank[] { this.tank };
@@ -391,6 +399,8 @@ public class TileEntityAdjustableVent extends TileEntityLoadedBase implements IF
 
 	@Override
 	public boolean canConnect(FluidType type, ForgeDirection dir) {
-		return this.tank != null && type != null && type != Fluids.NONE && type == this.tank.getTankType();
+		return this.tank != null
+				&& EuropaRoomAtmosphere.isAtmosphericGasFluid(type)
+				&& type == this.tank.getTankType();
 	}
 }

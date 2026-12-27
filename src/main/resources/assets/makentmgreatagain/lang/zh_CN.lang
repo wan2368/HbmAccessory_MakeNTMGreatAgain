@@ -758,7 +758,7 @@ achievement.mnga_lithium.desc=从含矿液里提出锂粉。
 
 achievement.mnga_zinc=我的'心'都碎了！
 achievement.mnga_zinc.desc=断头台夺走了我的心！
-w
+
 achievement.mnga_hover=我飞了
 achievement.mnga_hover.desc=穿着电力悬浮作业背包离地。
 
@@ -2819,6 +2819,8 @@ mnga.vent.hud.flow_off=流量: 关闭 (0 mB/t | 螺丝刀右键 +10)
 mnga.vent.hud.flow_on=流量: %s mB/t (%s mB/s)
 mnga.vent.hud.pressure=气压: %s kPa (%s atm)
 mnga.vent.hud.vacuum=真空
+mnga.vent.gas_only=可调节通风口仅支持排放气态流体，已拒绝液态：%s
+mnga.vent.hud.gas_only=仅支持气态流体（已拦截液态）
 
 # ===== 定制锻刀系统 (Custom Forge Sword) =====
 item.forge_alloy_billet.name=定制合金坯料

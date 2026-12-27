@@ -843,13 +843,14 @@ public class ModRecipes {
 		}
 
 		// ---- C 锇酸解锁（200t/批，唯一消耗星流浆）：铂残渣4 + 星流浆100 → 锇酸250 ----
-		// 热量拉满到化工厂上限 1,000,000 TU（MAX_HEAT），这是整条线最苛刻的一步
+		// 热量拉满到化工厂上限 1,000,000 TU（MAX_HEAT），长流程模式下星流浆要求 3 PU
+		int osmicPu = com.makentmgreatagain.hook.LongProcessFluidHook.isLongProcessActive() ? 3 : 0;
 		if(!LargeChemicalFactoryRecipes.hasExclusive("makentmgreatagain.core.osmic")) {
 			LargeChemicalFactoryRecipes.registerExclusive(
 				new HeatChemicalRecipe("makentmgreatagain.core.osmic", 1_000_000, 3)
 					.setup(200, 100_000)
 					.inputItems(new ComparableStack(ModItems.core_platinum_residue, 4))
-					.inputFluids(new FluidStack(Fluids.STELLAR_FLUX, 100))
+					.inputFluids(new FluidStack(Fluids.STELLAR_FLUX, 100, osmicPu))
 					.outputFluids(new FluidStack(Fluids.DEATH, 250)));
 		}
 
@@ -859,19 +860,20 @@ public class ModRecipes {
 	/**
 	 * 气凝胶线（大型催化化工厂独占配方）：
 	 * <ul>
-	 *   <li>铂催化剂：硅晶圆 + 800mB 氯气 + 2000mB 乙醇(1PU) → 气凝胶锭 + 1000mB 盐酸，600t，600k HE/t</li>
+	 *   <li>铂催化剂：硅晶圆 + 800mB 氯气 + 2000mB 乙醇(常驻 1PU / 长流程 2PU) → 气凝胶锭 + 1000mB 盐酸，600t，600k HE/t</li>
 	 *   <li>CMB 催化剂：气凝胶锭 + 8000mB 氦-3 → 氦气凝锭，300t，250k HE/t</li>
 	 * </ul>
 	 */
 	public static void addAerogelRecipes() {
 		FluidType hcl = HBMCompat.hcl();
+		int ethanolPu = com.makentmgreatagain.hook.LongProcessFluidHook.isLongProcessActive() ? 2 : 1;
 		if(!LargeChemicalFactoryRecipes.hasExclusive("makentmgreatagain.aerogel.synth")) {
 			HeatChemicalRecipe aerogel = new HeatChemicalRecipe("makentmgreatagain.aerogel.synth", 0, 2);
 			aerogel.setup(600, 600_000L);
 			aerogel.inputItems(new ComparableStack(com.hbm.items.ModItems.billet_silicon, 1));
 			aerogel.inputFluids(
 				new FluidStack(Fluids.CHLORINE, 800),
-				new FluidStack(Fluids.ETHANOL, 2_000, 1));
+				new FluidStack(Fluids.ETHANOL, 2_000, ethanolPu));
 			aerogel.outputItems(new ItemStack(ModItems.ingot_aerogel, 1));
 			if(hcl != Fluids.NONE) aerogel.outputFluids(new FluidStack(hcl, 1_000));
 			LargeChemicalFactoryRecipes.registerExclusive(aerogel);
@@ -1447,7 +1449,7 @@ public class ModRecipes {
 				new ComparableStack(com.hbm.items.ModItems.motor_desh, 8),
 				new OreDictStack(CU.plateWelded(), 64),
 				new ComparableStack(com.hbm.items.ModItems.item_expensive, 4, EnumExpensiveType.HEAVY_FRAME),
-				new OreDictStack(TCALLOY.plateWelded(), 32));
+				new OreDictStack(TCALLOY.plateWelded(), 16));
 		}
 
 		RecipeRegistrar.add(AssemblyMachineRecipes.INSTANCE, recipe);
@@ -1653,76 +1655,86 @@ public class ModRecipes {
 				.outputFluids(new FluidStack(acetic, 1_000)));
 		}
 
-		// 难②：乙酸加氢制乙醇（1000 乙酸 + 1000 氢 → 1000 乙醇 + 1000 水）
+		// 难②：乙酸加氢制乙醇（1000 乙酸 + 1000 氢(长流程 1PU) → 1000 乙醇 + 1000 水）
+		int lpPu = com.makentmgreatagain.hook.LongProcessFluidHook.isLongProcessActive() ? 1 : 0;
 		if(!hasChemRecipe("makentmgreatagain.ethanol.acetic_hydrogenation")) {
 			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.ethanol.acetic_hydrogenation")
 				.setNamed()
 				.setIcon(com.hbm.items.machine.ItemFluidIcon.make(Fluids.ETHANOL, 1000))
 				.setup(200, 2_000)
-				.inputFluids(new FluidStack(acetic, 1_000), new FluidStack(Fluids.HYDROGEN, 1_000))
+				.inputFluids(new FluidStack(acetic, 1_000), new FluidStack(Fluids.HYDROGEN, 1_000, lpPu))
 				.outputFluids(new FluidStack(Fluids.ETHANOL, 1_000), new FluidStack(Fluids.WATER, 1_000)));
 		}
 	}
 
-	/** 合成乙醇两条配方的搅拌机版本，与化工厂同配比；追加时保留原有条目（register 是整组覆盖） */
+	/** 合成乙醇两条配方的搅拌机版本，与化工厂同配比；长流程模式下禁用并清理（迫使走化工厂高压路线）。 */
 	public static void addSyntheticEthanolMixerRecipes() {
 		FluidType methanol = addonFluid(ModFluids.METHANOL);
 		FluidType acetic = addonFluid(ModFluids.ACETIC_ACID);
 
 		if(methanol == Fluids.NONE || acetic == Fluids.NONE) return;
 
+		boolean blockedByLongProcess = com.makentmgreatagain.hook.LongProcessFluidHook.isLongProcessActive();
+
 		// 甲醇羰基化：500 甲醇 + 500 合成气 → 1000 乙酸
 		AddonMixerRecipe carbonylation = new AddonMixerRecipe(1_000, 200);
 		carbonylation.input1 = new FluidStack(methanol, 500);
 		carbonylation.input2 = new FluidStack(Fluids.SYNGAS, 500);
-		appendMixerRecipe(acetic, carbonylation);
+		if(blockedByLongProcess) removeMixerRecipe(acetic, carbonylation);
+		else appendMixerRecipe(acetic, carbonylation);
 
 		// 乙酸加氢：1000 乙酸 + 1000 氢 → 1000 乙醇
 		AddonMixerRecipe hydrogenation = new AddonMixerRecipe(1_000, 200);
 		hydrogenation.input1 = new FluidStack(acetic, 1_000);
 		hydrogenation.input2 = new FluidStack(Fluids.HYDROGEN, 1_000);
-		appendMixerRecipe(Fluids.ETHANOL, hydrogenation);
+		if(blockedByLongProcess) removeMixerRecipe(Fluids.ETHANOL, hydrogenation);
+		else appendMixerRecipe(Fluids.ETHANOL, hydrogenation);
 	}
 
-	/** 将化工厂的单流体产物路线同步添加到搅拌机，按原配比并合并同产物配方表。 */
+	/** 将化工厂的单流体产物路线同步添加到搅拌机；长流程模式下禁用这 6 条抄近道配方。 */
 	public static void addChemicalPlantMixerRecipes() {
 		FluidType acetic = addonFluid(ModFluids.ACETIC_ACID);
 		FluidType po = addonFluid(ModFluids.PROPYLENE_OXIDE);
 		FluidType methanol = addonFluid(ModFluids.METHANOL);
 		FluidType ammonia = addonFluid(ModFluids.AMMONIA);
-		FluidType sodiumSulphite = addonFluid(ModFluids.SODIUM_SULPHITE);
-		FluidType goldThiosulfate = addonFluid(ModFluids.GOLD_THIOSULFATE);
 		FluidType hf = addonFluid(ModFluids.HYDROFLUORIC_ACID);
+
+		boolean blockedByLongProcess = com.makentmgreatagain.hook.LongProcessFluidHook.isLongProcessActive();
 
 		if(acetic != Fluids.NONE) {
 			AddonMixerRecipe r = new AddonMixerRecipe(2_000, 240);
 			r.input1 = new FluidStack(Fluids.ETHANOL, 2_000);
 			r.input2 = new FluidStack(Fluids.WATER, 2_000);
-			appendMixerRecipe(acetic, r);
+			if(blockedByLongProcess) removeMixerRecipe(acetic, r);
+			else appendMixerRecipe(acetic, r);
 		}
 		if(po != Fluids.NONE && methanol != Fluids.NONE) {
 			AddonMixerRecipe r = new AddonMixerRecipe(2_000, 150);
 			r.input1 = new FluidStack(po, 500);
 			r.input2 = new FluidStack(methanol, 1_500);
-			appendMixerRecipe(Fluids.SOLVENT, r);
+			if(blockedByLongProcess) removeMixerRecipe(Fluids.SOLVENT, r);
+			else appendMixerRecipe(Fluids.SOLVENT, r);
 		}
 		if(ammonia != Fluids.NONE) {
 			AddonMixerRecipe r = new AddonMixerRecipe(1_000, 100);
 			r.input1 = new FluidStack(ammonia, 1_000);
 			r.input2 = new FluidStack(Fluids.WATER, 500);
-			appendMixerRecipe(Fluids.NITRIC_ACID, r);
+			if(blockedByLongProcess) removeMixerRecipe(Fluids.NITRIC_ACID, r);
+			else appendMixerRecipe(Fluids.NITRIC_ACID, r);
 		}
 
 		if(hf != Fluids.NONE) {
 			AddonMixerRecipe uf6 = new AddonMixerRecipe(2_000, 100);
 			uf6.input1 = new FluidStack(hf, 1_500);
 			uf6.solidInput = new ComparableStack(com.hbm.items.ModItems.powder_yellowcake, 1);
-			appendMixerRecipe(Fluids.UF6, uf6);
+			if(blockedByLongProcess) removeMixerRecipe(Fluids.UF6, uf6);
+			else appendMixerRecipe(Fluids.UF6, uf6);
 
 			AddonMixerRecipe puf6 = new AddonMixerRecipe(1_500, 160);
 			puf6.input1 = new FluidStack(hf, 1_500);
 			puf6.solidInput = new OreDictStack(com.hbm.inventory.OreDictManager.PU.dust(), 1);
-			appendMixerRecipe(Fluids.PUF6, puf6);
+			if(blockedByLongProcess) removeMixerRecipe(Fluids.PUF6, puf6);
+			else appendMixerRecipe(Fluids.PUF6, puf6);
 		}
 
 		if(po != Fluids.NONE) {
@@ -1730,7 +1742,34 @@ public class ModRecipes {
 			coolant.input1 = new FluidStack(po, 500);
 			coolant.input2 = new FluidStack(Fluids.WATER, 1_500);
 			coolant.solidInput = new OreDictStack(KNO.dust(), 1);
-			appendMixerRecipe(Fluids.COOLANT, coolant);
+			if(blockedByLongProcess) removeMixerRecipe(Fluids.COOLANT, coolant);
+			else appendMixerRecipe(Fluids.COOLANT, coolant);
+		}
+	}
+
+	/** 精确移除附属注册的单条搅拌机配方（不影响同产物的其他原版/附属配方）。 */
+	private static void removeMixerRecipe(FluidType out, MixerRecipes.MixerRecipe target) {
+		if(out == null || target == null || MixerRecipes.recipes == null) return;
+		MixerRecipes.MixerRecipe[] existing = MixerRecipes.getOutput(out);
+		if(existing == null || existing.length == 0) return;
+
+		java.util.List<MixerRecipes.MixerRecipe> kept = new java.util.ArrayList<MixerRecipes.MixerRecipe>(existing.length);
+		boolean removed = false;
+		for(MixerRecipes.MixerRecipe r : existing) {
+			if(r != null && r.output == target.output
+					&& sameMixerInput(r.input1, target.input1)
+					&& sameMixerInput(r.input2, target.input2)
+					&& sameMixerSolid(r.solidInput, target.solidInput)) {
+				removed = true;
+				continue;
+			}
+			kept.add(r);
+		}
+		if(!removed) return;
+		if(kept.isEmpty()) {
+			MixerRecipes.recipes.remove(out);
+		} else {
+			MixerRecipes.register(out, kept.toArray(new MixerRecipes.MixerRecipe[kept.size()]));
 		}
 	}
 
@@ -1812,6 +1851,7 @@ public class ModRecipes {
 		FluidType glycerol = ModFluids.GLYCEROL.type;
 		FluidType propane = addonFluid(ModFluids.PROPANE);
 		FluidType hcl = HBMCompat.hcl();
+		int lpPu = com.makentmgreatagain.hook.LongProcessFluidHook.isLongProcessActive() ? 1 : 0;
 
 		// 环氧丙烷上游（丙烷环氧化）：丙烷 + 过氧化氢 → 环氧丙烷 + 水
 		if(propane != Fluids.NONE && !hasChemRecipe("makentmgreatagain.po.propane_oxidation")) {
@@ -1823,11 +1863,11 @@ public class ModRecipes {
 				.outputFluids(new FluidStack(po, 1_500), new FluidStack(Fluids.WATER, 1_000)));
 		}
 
-		// 环氧丙烷、水、盐酸
+		// 环氧丙烷、水、盐酸（长流程石油气 1PU）
 		if(!hasChemRecipe("makentmgreatagain.po.chlorohydrin")) {
 			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.po.chlorohydrin")
 				.setup(300, 2_000)
-				.inputFluids(new FluidStack(Fluids.PETROLEUM, 2_000), new FluidStack(Fluids.CHLORINE, 500),
+				.inputFluids(new FluidStack(Fluids.PETROLEUM, 2_000, lpPu), new FluidStack(Fluids.CHLORINE, 500),
 							 new FluidStack(Fluids.WATER, 3_000))
 				.outputFluids(hcl == Fluids.NONE
 					? new FluidStack[] { new FluidStack(po, 4_000), new FluidStack(Fluids.WATER, 1_000) }
@@ -1868,19 +1908,19 @@ public class ModRecipes {
 				.outputFluids(new FluidStack(Fluids.COOLANT, 4_000)));
 		}
 
-		// 聚合物锭
+		// 聚合物锭（长流程环氧丙烷 1PU + 光气 1PU）
 		if(glycerol != Fluids.NONE && !hasChemRecipe("makentmgreatagain.po.polyurethane")) {
 			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.po.polyurethane")
 				.setup(120, 800)
-				.inputFluids(new FluidStack(po, 800), new FluidStack(glycerol, 200), new FluidStack(Fluids.PHOSGENE, 400))
+				.inputFluids(new FluidStack(po, 800, lpPu), new FluidStack(glycerol, 200), new FluidStack(Fluids.PHOSGENE, 400, lpPu))
 				.outputItems(new ItemStack(com.hbm.items.ModItems.ingot_polymer, 12)));
 		}
 
-		// 硬质塑料锭
+		// 硬质塑料锭（长流程环氧丙烷 1PU）
 		if(!hasChemRecipe("makentmgreatagain.po.polycarbonate")) {
 			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.po.polycarbonate")
 				.setup(100, 1_000)
-				.inputFluids(new FluidStack(po, 500), new FluidStack(Fluids.CARBONDIOXIDE, 500),
+				.inputFluids(new FluidStack(po, 500, lpPu), new FluidStack(Fluids.CARBONDIOXIDE, 500),
 							 new FluidStack(Fluids.XYLENE, 500))
 				.outputItems(new ItemStack(com.hbm.items.ModItems.ingot_pc, 1)));
 		}
@@ -2013,16 +2053,20 @@ public class ModRecipes {
 		MakeNTMGreatAgain.LOG.info("Added mixer recipe: water + dustSalt -> salt water");
 	}
 
-	/** 盐酸 */
+	/** 盐酸（长流程模式下禁用搅拌机合成路线，仅走化工厂/下游回收） */
 	public static void addHCLMixerRecipe() {
 		FluidType hcl = HBMCompat.hcl();
 		if(hcl == Fluids.NONE) return;
-		if(MixerRecipes.getOutput(hcl) != null) return;
 
 		AddonMixerRecipe recipe = new AddonMixerRecipe(400, 50);
 		recipe.input1 = new FluidStack(Fluids.HYDROGEN, 300);
 		recipe.input2 = new FluidStack(Fluids.CHLORINE, 1000);
 
+		if(com.makentmgreatagain.hook.LongProcessFluidHook.isLongProcessActive()) {
+			removeMixerRecipe(hcl, recipe);
+			return;
+		}
+		if(MixerRecipes.getOutput(hcl) != null) return;
 		MixerRecipes.register(hcl, recipe);
 	}
 
@@ -3672,14 +3716,15 @@ public class ModRecipes {
 		MakeNTMGreatAgain.LOG.info("Added chemical plant recipe: rare earth chunks + sulfuric acid -> neodymium x1 ingot");
 	}
 
-	/** 氦-4、二氧化碳 */
+	/** 氦-4、二氧化碳（长流程天然气 2PU） */
 	public static void addGasHeliumRecipe() {
 		if(hasChemRecipe("makentmgreatagain.gas.helium")) return;
+		int lpPu = com.makentmgreatagain.hook.LongProcessFluidHook.isLongProcessActive() ? 2 : 0;
 
 		RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.gas.helium")
 			.setupNamed(400, 5_000)
 			.setIcon(com.hbm.items.ModItems.gas_full, Fluids.HELIUM4.getID())
-			.inputFluids(new FluidStack(Fluids.GAS, 20_000), new FluidStack(Fluids.IONGEL, 500))
+			.inputFluids(new FluidStack(Fluids.GAS, 20_000, lpPu), new FluidStack(Fluids.IONGEL, 500))
 			.outputFluids(new FluidStack(Fluids.HELIUM4, 100), new FluidStack(Fluids.CARBONDIOXIDE, 1_000)));
 
 		MakeNTMGreatAgain.LOG.info("Added chemical plant recipe: natural gas -> helium-4 + carbon dioxide");
@@ -3689,13 +3734,15 @@ public class ModRecipes {
 	public static void addHighEnergyGasRecipes() {
 		FluidType propane = addonFluid(ModFluids.PROPANE);
 		FluidType heGas = addonFluid(ModFluids.HIGH_ENERGY_GAS);
+		int lpPu1 = com.makentmgreatagain.hook.LongProcessFluidHook.isLongProcessActive() ? 1 : 0;
+		int lpPu2 = (lpPu1 == 1) ? 2 : 0;
 
 		if(propane != Fluids.NONE && !hasChemRecipe("makentmgreatagain.gas.propane")) {
 			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.gas.propane")
 				.setNamed()
 				.setIcon(com.hbm.items.machine.ItemFluidIcon.make(propane, 800))
 				.setup(80, 300)
-				.inputFluids(new FluidStack(Fluids.PETROLEUM, 1_000), new FluidStack(Fluids.HYDROGEN, 500))
+				.inputFluids(new FluidStack(Fluids.PETROLEUM, 1_000), new FluidStack(Fluids.HYDROGEN, 500, lpPu1))
 				.outputFluids(new FluidStack(propane, 800), new FluidStack(Fluids.GAS, 200)));
 		}
 
@@ -3746,8 +3793,8 @@ public class ModRecipes {
 				.setNamed()
 				.setIcon(com.hbm.items.machine.ItemFluidIcon.make(heGas, 3_200))
 				.setup(80, 1_500)
-				.inputFluids(new FluidStack(Fluids.GAS, 2_000), new FluidStack(Fluids.STEAM, 1_000),
-						new FluidStack(Fluids.HYDROGEN, 500), new FluidStack(propane, 500))
+				.inputFluids(new FluidStack(Fluids.GAS, 2_000, lpPu1), new FluidStack(Fluids.STEAM, 1_000),
+						new FluidStack(Fluids.HYDROGEN, 500, lpPu2), new FluidStack(propane, 500))
 				.outputFluids(new FluidStack(heGas, 3_200), new FluidStack(Fluids.WATER, 400)));
 		}
 	}
@@ -3796,7 +3843,9 @@ public class ModRecipes {
 			MakeNTMGreatAgain.LOG.warn("[配方] 石油三期流体未注册，跳过整组石油配方");
 			return;
 		}
-		int pu = GeneralConfig.enable528PressurizedRecipes ? 1 : 0;
+		boolean lpActive = com.makentmgreatagain.hook.LongProcessFluidHook.isLongProcessActive();
+		int pu = (GeneralConfig.enable528PressurizedRecipes || lpActive) ? 1 : 0;
+		int lpPu = lpActive ? 1 : 0;
 
 		// 甘油、生物燃料
 		if(!hasChemRecipe("makentmgreatagain.petro.glycerol")) {
@@ -3870,11 +3919,11 @@ public class ModRecipes {
 				.outputFluids(new FluidStack(tbpkero, 1_000), new FluidStack(Fluids.WATER, 300)));
 		}
 
-		// 四氧化二氮、水
+		// 四氧化二氮、水（长流程液氧 1PU，硝酸保持常压）
 		if(!LargeChemicalFactoryRecipes.hasExclusive("makentmgreatagain.petro.n2o4")) {
 			LargeChemicalFactoryRecipes.registerExclusive(new HeatChemicalRecipe("makentmgreatagain.petro.n2o4", 300_000)
 				.setup(350, 1_000)
-				.inputFluids(new FluidStack(Fluids.NITRIC_ACID, 1_000, pu), new FluidStack(Fluids.OXYGEN, 2_000))
+				.inputFluids(new FluidStack(Fluids.NITRIC_ACID, 1_000), new FluidStack(Fluids.OXYGEN, 2_000, lpPu))
 				.outputFluids(new FluidStack(n2o4, 2_500), new FluidStack(Fluids.WATER, 500)));
 		}
 
@@ -3886,15 +3935,15 @@ public class ModRecipes {
 				.outputFluids(new FluidStack(avgas, 2_000)));
 		}
 
-		// 甲醇
+		// 甲醇（长流程液氢 1PU，合成气常压）
 		if(methanol != Fluids.NONE && !hasChemRecipe("makentmgreatagain.petro.methanol")) {
 			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.petro.methanol")
 				.setup(300, 800)
-				.inputFluids(new FluidStack(Fluids.SYNGAS, 1_000), new FluidStack(Fluids.HYDROGEN, 2_000))
+				.inputFluids(new FluidStack(Fluids.SYNGAS, 1_000), new FluidStack(Fluids.HYDROGEN, 2_000, lpPu))
 				.outputFluids(new FluidStack(methanol, 3_000)));
 		}
 
-		// 航天版可能复用同一氨流体，但其配方 ID/工艺不同，不代表附属产线已存在。
+		// 航天版可能复用同一氨流体，但其配方 ID/工艺不同，不代表附属产线已存在（常压）。
 		if(ammonia != Fluids.NONE && !hasChemRecipe("makentmgreatagain.petro.ammonia")) {
 			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.petro.ammonia")
 				.setup(250, 900)
@@ -3909,15 +3958,60 @@ public class ModRecipes {
 				.outputFluids(new FluidStack(Fluids.NITRIC_ACID, 1_000)));
 		}
 
-		// 528 加压：天然气 / 硝酸必须先过压缩机
-		if(pu == 1) {
-			CompressorRecipes.recipes.put(new Pair(Fluids.GAS, 0),
-				new CompressorRecipes.CompressorRecipe(1_000, new FluidStack(Fluids.GAS, 1_000, 1), 20));
-			CompressorRecipes.recipes.put(new Pair(Fluids.NITRIC_ACID, 0),
-				new CompressorRecipes.CompressorRecipe(1_000, new FluidStack(Fluids.NITRIC_ACID, 1_000, 1), 20));
-		}
+		// 528 / 长流程加压：天然气 / 硝酸 20t 快速压缩配方
+		addLongProcessCompressorRecipes();
 
 		MakeNTMGreatAgain.LOG.info("Added 11 chemical plant recipes: oil phase 1-3 petrochemicals");
+	}
+
+	/** 528 / 长流程快速加压压缩机配方（天然气 / 硝酸 0 -> 1 PU，20t；其余任意流体原版压缩机原生支持逐级加压）。 */
+	public static void addLongProcessCompressorRecipes() {
+		if(CompressorRecipes.recipes == null) return;
+		if(!GeneralConfig.enable528PressurizedRecipes && !com.makentmgreatagain.hook.LongProcessFluidHook.isLongProcessActive()) return;
+
+		Pair<FluidType, Integer> gas0 = new Pair<FluidType, Integer>(Fluids.GAS, 0);
+		if(!CompressorRecipes.recipes.containsKey(gas0)) {
+			CompressorRecipes.recipes.put(gas0,
+				new CompressorRecipes.CompressorRecipe(1_000, new FluidStack(Fluids.GAS, 1_000, 1), 20));
+		}
+		Pair<FluidType, Integer> nitric0 = new Pair<FluidType, Integer>(Fluids.NITRIC_ACID, 0);
+		if(!CompressorRecipes.recipes.containsKey(nitric0)) {
+			CompressorRecipes.recipes.put(nitric0,
+				new CompressorRecipes.CompressorRecipe(1_000, new FluidStack(Fluids.NITRIC_ACID, 1_000, 1), 20));
+		}
+	}
+
+	/**
+	 * 同步大型催化化工厂 4 条独占配方的长流程输入压力（在 {@link LargeChemicalFactoryRecipes#rebuild()} 前调用），
+	 * 确保联机服务器权威配置同步、断线还原或重载后不会残留旧的静态独占压力值。
+	 */
+	public static void syncLongProcessExclusivePressures() {
+		boolean lp = com.makentmgreatagain.hook.LongProcessFluidHook.isLongProcessActive();
+		int lp1 = lp ? 1 : 0;
+		int lp2 = lp ? 2 : 0;
+		int lp3 = lp ? 3 : 0;
+
+		setExclusiveInputFluidPressure("makentmgreatagain.petro.n2o4", Fluids.NITRIC_ACID, 0);
+		setExclusiveInputFluidPressure("makentmgreatagain.petro.n2o4", Fluids.OXYGEN, lp1);
+
+		setExclusiveInputFluidPressure("makentmgreatagain.large.high_energy_gas", Fluids.GAS, lp1);
+		setExclusiveInputFluidPressure("makentmgreatagain.large.high_energy_gas", Fluids.HYDROGEN, lp2);
+
+		setExclusiveInputFluidPressure("makentmgreatagain.aerogel.synth", Fluids.ETHANOL, lp ? 2 : 1);
+
+		setExclusiveInputFluidPressure("makentmgreatagain.core.osmic", Fluids.STELLAR_FLUX, lp3);
+	}
+
+	private static void setExclusiveInputFluidPressure(String recipeId, FluidType fluid, int pressure) {
+		if(fluid == null || fluid == Fluids.NONE) return;
+		GenericRecipe rec = LargeChemicalFactoryRecipes.getExclusive(recipeId);
+		if(rec == null || rec.inputFluid == null) return;
+		for(int i = 0; i < rec.inputFluid.length; i++) {
+			FluidStack fs = rec.inputFluid[i];
+			if(fs != null && fs.type == fluid && fs.pressure != pressure) {
+				rec.inputFluid[i] = new FluidStack(fs.type, fs.fill, pressure);
+			}
+		}
 	}
 
 	/** 苯胺、水 */
@@ -7169,10 +7263,11 @@ public class ModRecipes {
 		}
 	}
 
-	/** 欧罗巴核海水及馏分化工厂：液氮制氨（对齐航天版 chem.ammonia）；氟磺酸拆解制氢氟酸+硫酸；六氯乙硅烷氢还原制 6 硅晶 + 1000 mB 氯气。 */
+	/** 欧罗巴核海水及馏分化工厂：液氮制氨（对齐航天版 chem.ammonia，常压）；氟磺酸拆解制氢氟酸+硫酸；六氯乙硅烷氢还原（长流程液氢 1PU）制 6 硅晶 + 1000 mB 氯气。 */
 	public static void addEuropaSeawaterChemRecipes() {
 		FluidType nitrogen = addonFluid(ModFluids.NITROGEN);
 		FluidType ammonia = addonFluid(ModFluids.AMMONIA);
+		int lpPu = com.makentmgreatagain.hook.LongProcessFluidHook.isLongProcessActive() ? 1 : 0;
 		if(nitrogen != Fluids.NONE && ammonia != Fluids.NONE
 				&& !hasChemRecipe("chem.ammonia")
 				&& !hasChemRecipe("makentmgreatagain.europa.ammonia_nitrogen")) {
@@ -7204,7 +7299,7 @@ public class ModRecipes {
 					.setIcon(com.hbm.items.ModItems.ingot_silicon)
 					.inputFluids(
 							new FluidStack(si2cl6, 1_000),
-							new FluidStack(Fluids.HYDROGEN, 1_000))
+							new FluidStack(Fluids.HYDROGEN, 1_000, lpPu))
 					.outputItems(new ItemStack(com.hbm.items.ModItems.ingot_silicon, 6))
 					.outputFluids(new FluidStack(Fluids.CHLORINE, 1_000)));
 		}
@@ -7936,7 +8031,7 @@ public class ModRecipes {
 	}
 
 	/**
-	 * 红磷 + 水 + 液氧 → 磷酸（搅拌机，与化工厂热法同配比）。
+	 * 红磷 + 水 + 液氧 → 磷酸（搅拌机，与化工厂热法同配比；长流程模式下禁用）。
 	 */
 	public static void addRedPhosphorusMixerRecipes() {
 		FluidType h3po4 = addonFluid(ModFluids.PHOSPHORIC_ACID);
@@ -7947,7 +8042,11 @@ public class ModRecipes {
 		recipe.input1 = new FluidStack(Fluids.WATER, 1_000);
 		recipe.input2 = new FluidStack(Fluids.OXYGEN, 1_000);
 		recipe.solidInput = new OreDictStack(com.hbm.inventory.OreDictManager.P_RED.dust(), 4);
-		appendMixerRecipe(h3po4, recipe);
+		if(com.makentmgreatagain.hook.LongProcessFluidHook.isLongProcessActive()) {
+			removeMixerRecipe(h3po4, recipe);
+		} else {
+			appendMixerRecipe(h3po4, recipe);
+		}
 	}
 
 	/**

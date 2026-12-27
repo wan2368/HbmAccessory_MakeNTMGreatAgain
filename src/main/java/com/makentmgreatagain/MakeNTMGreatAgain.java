@@ -77,7 +77,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 
     public static final String MODID = "makentmgreatagain";
     public static final String NAME = "Make NTM Great Again";
-    public static final String VERSION = "1.0.54_5911-5911H261";
+    public static final String VERSION = "1.0.6_5911-5911H261";
 
     /** 统一用这个 logger 打日志，输出会带上模组名，比 System.out.println 好排查。 */
     public static final Logger LOG = LogManager.getLogger(NAME);
@@ -706,6 +706,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 				}
 				if(recipeClassName.equals("CompressorRecipes")) {
 					ModRecipes.addHighEnergyGasCompressorRecipes(); // 液化高能天然气
+					ModRecipes.addLongProcessCompressorRecipes(); // 528 / 长流程：天然气与硝酸快速加压
 				}
 				if(recipeClassName.equals("BreederRecipes")) {
 					ModRecipes.addXenCrystalBreederRecipe(); // 稳定X晶体 → 不稳态X晶体（增殖反应堆）
