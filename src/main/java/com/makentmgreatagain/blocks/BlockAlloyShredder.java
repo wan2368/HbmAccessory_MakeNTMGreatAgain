@@ -1,5 +1,7 @@
 package com.makentmgreatagain.blocks;
 
+import java.util.List;
+
 import com.makentmgreatagain.util.AddonRedstoneHelper;
 
 import com.hbm.blocks.BlockDummyable;
@@ -14,11 +16,14 @@ import cpw.mods.fml.relauncher.SideOnly;
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
 import net.minecraft.client.renderer.texture.IIconRegister;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.IIcon;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
@@ -28,6 +33,12 @@ public class BlockAlloyShredder extends BlockDummyable {
 
 	@SideOnly(Side.CLIENT)
 	private IIcon iconTop;
+	@SideOnly(Side.CLIENT)
+	private IIcon iconTopSlow;     // 运转动画（基础转速 frametime=3）
+	@SideOnly(Side.CLIENT)
+	private IIcon iconTopFast;     // 运转动画（1/2 级速度升级 frametime=2）
+	@SideOnly(Side.CLIENT)
+	private IIcon iconTopTurbo;    // 运转动画（3 级速度升级 frametime=1）
 	@SideOnly(Side.CLIENT)
 	private IIcon iconBottom;
 	@SideOnly(Side.CLIENT)
@@ -39,6 +50,12 @@ public class BlockAlloyShredder extends BlockDummyable {
 	/** 顶/底 32×32 大图切成的 2×2 个 16×16 子块：[row][col]，row0=上排（必须在 registerBlockIcons 中初始化，避免服务端构造器触发 NoSuchFieldError） */
 	@SideOnly(Side.CLIENT)
 	private IIcon[] iconTopSub;
+	@SideOnly(Side.CLIENT)
+	private IIcon[] iconTopSlowSub;
+	@SideOnly(Side.CLIENT)
+	private IIcon[] iconTopFastSub;
+	@SideOnly(Side.CLIENT)
+	private IIcon[] iconTopTurboSub;
 	@SideOnly(Side.CLIENT)
 	private IIcon[] iconBottomSub;
 
@@ -91,21 +108,102 @@ public class BlockAlloyShredder extends BlockDummyable {
 	public boolean isOpaqueCube() { return true; }
 	@Override
 	public boolean renderAsNormalBlock() { return true; }
+	/** 禁止 EntityPlayerSP.pushOutOfBlocks 在玩家下陷进上层刀槽 >0.5 格时把玩家横向暴力弹出 */
+	@Override
+	public boolean isNormalCube() { return false; }
+	@Override
+	public boolean isNormalCube(IBlockAccess world, int x, int y, int z) { return false; }
+
+	/**
+	 * 动态凹槽碰撞箱（服务端/客户端基于同步的 {@code clientIntakeReady} 与双端一致的 {@code entity.height} 严格对齐）：
+	 * <ul>
+	 *   <li>注意：1.7.10 客户端 {@code EntityClientPlayerMP.getEyeHeight()} 返回 0.12F 而非 1.62F，
+	 *       因此必须使用双端完全一致的 {@code entity.height} 计算下陷深度，避免客户端几乎不下陷；</li>
+	 *   <li>玩家/人形怪（height≈1.8）可一路平缓下陷 1.28 格至胸口/下巴高度（眼睛仍高出顶面 0.34 格，零卡墙黑屏窒息），
+	 *       矮小生物按身高自动收浅；四周 0.1875 格红色金属边框全高封堵，外面走过不穿模、陷进去后逃不出。</li>
+	 * </ul>
+	 */
+	@Override
+	@SuppressWarnings({ "rawtypes", "unchecked" })
+	public void addCollisionBoxesToList(World world, int x, int y, int z, AxisAlignedBB mask, List list, Entity entity) {
+		if(entity instanceof EntityLivingBase
+				&& !entity.isDead
+				&& ((EntityLivingBase) entity).getHealth() > 0.0F
+				&& !(entity instanceof EntityPlayer && ((EntityPlayer) entity).capabilities.isCreativeMode)) {
+			int[] core = this.findCore(world, x, y, z);
+			if(core != null && (y == core[1] || y == core[1] + 1)) {
+				TileEntity te = world.getTileEntity(core[0], core[1], core[2]);
+				if(te instanceof TileEntityAlloyShredder && ((TileEntityAlloyShredder) te).clientIntakeReady) {
+					int coreMeta = world.getBlockMetadata(core[0], core[1], core[2]);
+					if(coreMeta >= 12) {
+						ForgeDirection dir = ForgeDirection.getOrientation(coreMeta - 10);
+						ForgeDirection rot = dir.getRotation(ForgeDirection.UP);
+						int x2 = core[0] - dir.offsetX, z2 = core[2] - dir.offsetZ;
+						int x3 = core[0] + rot.offsetX, z3 = core[2] + rot.offsetZ;
+						int x4 = x2 + rot.offsetX,     z4 = z2 + rot.offsetZ;
+						int minX = Math.min(Math.min(core[0], x2), Math.min(x3, x4));
+						int minZ = Math.min(Math.min(core[2], z2), Math.min(z3, z4));
+						int dx = x - minX;
+						int dz = z - minZ;
+						if(dx >= 0 && dx <= 1 && dz >= 0 && dz <= 1) {
+							// 严格用双端一致的 entity.height：玩家(1.8) -> 1.28 格（眼高仍高出顶面 0.34 格），蜘蛛(0.9) -> 0.515 格
+							double maxSink = Math.max(0.15D, Math.min(1.28D, (double) entity.height * 0.85D - 0.25D));
+							double floorY = (core[1] + 2.0D) - maxSink;
+
+							// 若当前层完全在底板以下（例如矮怪仅陷上层，本层是下层），保持整块实心
+							if(floorY >= y + 1.0D) {
+								super.addCollisionBoxesToList(world, x, y, z, mask, list, entity);
+								return;
+							}
+							// 当前层包含底板时，铺设下沉底板
+							if(floorY > y) {
+								addBoxIfIntersects(AxisAlignedBB.getBoundingBox(x, y, z, x + 1.0D, floorY, z + 1.0D), mask, list);
+							}
+							// 四周 0.1875 格红色外框全高挡墙（外部走过严密实体，槽内防横向逃逸）
+							double rim = 0.1875D;
+							if(dx == 0) addBoxIfIntersects(AxisAlignedBB.getBoundingBox(x, y, z, x + rim, y + 1.0D, z + 1.0D), mask, list);
+							if(dx == 1) addBoxIfIntersects(AxisAlignedBB.getBoundingBox(x + 1.0D - rim, y, z, x + 1.0D, y + 1.0D, z + 1.0D), mask, list);
+							if(dz == 0) addBoxIfIntersects(AxisAlignedBB.getBoundingBox(x, y, z, x + 1.0D, y + 1.0D, z + rim), mask, list);
+							if(dz == 1) addBoxIfIntersects(AxisAlignedBB.getBoundingBox(x, y, z + 1.0D - rim, x + 1.0D, y + 1.0D, z + 1.0D), mask, list);
+							return;
+						}
+					}
+				}
+			}
+		}
+		super.addCollisionBoxesToList(world, x, y, z, mask, list, entity);
+	}
+
+	@SuppressWarnings({ "rawtypes", "unchecked" })
+	private static void addBoxIfIntersects(AxisAlignedBB box, AxisAlignedBB mask, List list) {
+		if(mask == null || mask.intersectsWith(box)) {
+			list.add(box);
+		}
+	}
 
 	@Override
 	@SideOnly(Side.CLIENT)
 	public void registerBlockIcons(IIconRegister reg) {
 		this.iconTop = reg.registerIcon("makentmgreatagain:machines/machine_advanced_shredder_top_alt");
+		this.iconTopSlow = reg.registerIcon("makentmgreatagain:machines/machine_advanced_shredder_top_alt_an");
+		this.iconTopFast = reg.registerIcon("makentmgreatagain:machines/machine_advanced_shredder_top_alt_an_fast");
+		this.iconTopTurbo = reg.registerIcon("makentmgreatagain:machines/machine_advanced_shredder_top_alt_an_turbo");
 		this.iconBottom = reg.registerIcon("makentmgreatagain:machines/machine_advanced_shredder_bottom");
 		this.iconSideUpper = reg.registerIcon("makentmgreatagain:machines/machine_advanced_shredder_side_top");
 		this.iconLowerA = reg.registerIcon("makentmgreatagain:machines/machine_advanced_shredder_side_down");
 		this.iconLowerB = reg.registerIcon("makentmgreatagain:machines/machine_advanced_shredder_side2_down");
 		
 		this.iconTopSub = new IIcon[4];
+		this.iconTopSlowSub = new IIcon[4];
+		this.iconTopFastSub = new IIcon[4];
+		this.iconTopTurboSub = new IIcon[4];
 		this.iconBottomSub = new IIcon[4];
 		for(int i = 0; i < 4; i++) {
-			this.iconTopSub[i]    = new IconSub(this.iconTop,    i % 2, i / 2, TOP_FLIP_U[i], TOP_FLIP_V[i]);
-			this.iconBottomSub[i] = new IconSub(this.iconBottom, i % 2, i / 2, BOT_FLIP_U[i], BOT_FLIP_V[i]);
+			this.iconTopSub[i]      = new IconSub(this.iconTop,      i % 2, i / 2, TOP_FLIP_U[i], TOP_FLIP_V[i]);
+			this.iconTopSlowSub[i]  = new IconSub(this.iconTopSlow,  i % 2, i / 2, TOP_FLIP_U[i], TOP_FLIP_V[i]);
+			this.iconTopFastSub[i]  = new IconSub(this.iconTopFast,  i % 2, i / 2, TOP_FLIP_U[i], TOP_FLIP_V[i]);
+			this.iconTopTurboSub[i] = new IconSub(this.iconTopTurbo, i % 2, i / 2, TOP_FLIP_U[i], TOP_FLIP_V[i]);
+			this.iconBottomSub[i]   = new IconSub(this.iconBottom,   i % 2, i / 2, BOT_FLIP_U[i], BOT_FLIP_V[i]);
 		}
 	}
 	
@@ -149,13 +247,35 @@ public class BlockAlloyShredder extends BlockDummyable {
 		int minZ = Math.min(Math.min(core[2], z2), Math.min(z3, z4));
 		int dx = x - minX;
 		int dz = z - minZ;
+		byte speedMode = 0;
+		if(side == 1) {
+			TileEntity coreTe = world.getTileEntity(core[0], core[1], core[2]);
+			if(coreTe instanceof TileEntityAlloyShredder) {
+				speedMode = ((TileEntityAlloyShredder) coreTe).clientSpeedMode;
+			}
+		}
+
 		// 本世界可能存在旧版结构残留（占地角点集不同），象限越界时回退整图，防崩溃
 		if(dx < 0 || dz < 0 || dx > 1 || dz > 1) {
-			if(side == 1) return this.iconTop;
+			if(side == 1) {
+				switch(speedMode) {
+					case 1: return this.iconTopSlow;
+					case 2: return this.iconTopFast;
+					case 3: return this.iconTopTurbo;
+					default: return this.iconTop;
+				}
+			}
 			if(side == 0) return this.iconBottom;
 		} else {
 			int cell = dz * 2 + dx;   // 0=西北 1=东北 2=西南 3=东南（世界轴向，固定）
-			if(side == 1) return this.iconTopSub[cell];
+			if(side == 1) {
+				switch(speedMode) {
+					case 1: return this.iconTopSlowSub[cell];
+					case 2: return this.iconTopFastSub[cell];
+					case 3: return this.iconTopTurboSub[cell];
+					default: return this.iconTopSub[cell];
+				}
+			}
 			if(side == 0) return this.iconBottomSub[cell];
 		}
 

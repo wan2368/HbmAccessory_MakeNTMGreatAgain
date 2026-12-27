@@ -46,7 +46,8 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 	public static final int MAX_NBT_FILTERS = 256;
 	public static final int MAX_TARGETS = 16;
 	public static final int DEFAULT_MAX_SEND = 64;
-	public static final int HARD_MAX_SEND = 256; // 最大 4 组
+	public static final int HARD_MAX_SEND = 256; // 发送端单次最大 4 组
+	public static final int HARD_MAX_CAP = 65536; // 接收端库存上限最大值
 
 	public static final byte STATE_IDLE = 0;
 	public static final byte STATE_ALIGNING = 1;
@@ -77,9 +78,11 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 	public boolean batchMode = false;
 	public boolean roundRobin = false;
 
-	// 9 格快捷幽灵过滤样本 + 内部 NBT 扩展过滤库（搜索批量添加，最多 256 项）
+	// 9 格快捷幽灵过滤样本 + 独立数量覆盖（0=跟随全局默认） + 内部 NBT 扩展过滤库（搜索批量添加，最多 256 项，1:1 对齐独立数量）
 	public final ItemStack[] filters = new ItemStack[FILTER_SLOTS];
+	public final int[] filterCounts = new int[FILTER_SLOTS];
 	public final List<ItemStack> nbtFilters = new ArrayList<ItemStack>();
+	public final List<Integer> nbtFilterCounts = new ArrayList<Integer>();
 	/** 投送目标满且源容器拒绝回填时的持久暂存缓冲（存档持久化，每 tick 自动重试归还/重投，拆除时掉落，杜绝吞货） */
 	public final List<ItemStack> recoveryBuffer = new ArrayList<ItemStack>();
 
@@ -91,6 +94,7 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 	public final List<int[]> preferredSenders = new ArrayList<int[]>();
 	public int rrIndex = 0;
 	private transient boolean checkingPriority = false;
+	private transient long lastTransferTick = -1L;
 
 	// 当前锁定的目标接收端 + 中间经过的中继节点路径（同步给客户端用于云台对准与多段激光渲染）
 	public boolean hasActiveTarget = false;
@@ -242,7 +246,9 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 
 		if(replaceIfAuto && filtersAutoPopulated) {
 			Arrays.fill(filters, null);
+			Arrays.fill(filterCounts, 0);
 			nbtFilters.clear();
+			nbtFilterCounts.clear();
 		}
 		if(detected.isEmpty()) {
 			if(replaceIfAuto && filtersAutoPopulated) {
@@ -258,8 +264,10 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 			ItemStack sample = detected.get(i);
 			if(i < FILTER_SLOTS) {
 				filters[i] = sample;
+				filterCounts[i] = 0;
 			} else {
 				nbtFilters.add(sample);
+				nbtFilterCounts.add(Integer.valueOf(0));
 			}
 		}
 		this.whitelist = true;
@@ -619,8 +627,8 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 			}
 
 			hasReachableTarget = true;
-			if(receiver.isSenderBlockedByHigherPriority(this)) continue;
-			TransferPlan plan = planTransferTo(receiver);
+			List<TransferPlan> higherRes = receiver.collectHigherPriorityReservations(this);
+			TransferPlan plan = planTransferTo(receiver, higherRes);
 			if(plan == null) continue;
 
 			boolean sameTargetLocked = (lockHoldTicks > 0 && hasActiveTarget
@@ -819,10 +827,14 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 
 	/** 同一 tick 内直接从发送端宿主容器搬运至接收端宿主容器（支持最多 4 组 = 256 个分堆搬运，无音效，绝不吞货）。 */
 	private void executeDirectTransfer(TileEntityAtomicProbe receiver) {
+		if(worldObj != null) {
+			lastTransferTick = worldObj.getTotalWorldTime();
+		}
 		boolean movedAny = false;
 		if(pendingSample != null && pendingCount > 0) {
 			int avail = countExtractableInHost(pendingSample);
-			int room = receiver.computeAcceptRoom(pendingSample, pendingCount);
+			List<TransferPlan> higherRes = receiver.collectHigherPriorityReservations(this);
+			int room = receiver.computeAcceptRoom(pendingSample, pendingCount, higherRes);
 			int actual = Math.min(pendingCount, Math.min(avail, room));
 
 			boolean ok = actual > 0 && (!pendingExact || actual >= pendingCount);
@@ -880,51 +892,29 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 	}
 
 	private TransferPlan planTransferTo(TileEntityAtomicProbe receiver) {
+		return planTransferTo(receiver, null);
+	}
+
+	private TransferPlan planTransferTo(TileEntityAtomicProbe receiver, List<TransferPlan> reservations) {
 		IInventory host = getHostInventory();
 		if(host == null) return null;
 
 		int pulseCap = Math.max(1, Math.min(HARD_MAX_SEND, maxSendPerPulse));
-
-		if(batchMode) {
-			int sideOnHost = getFacing().ordinal();
-			IInventory second = getSecondChest(host);
-			for(int i = 0; i < filters.length; i++) {
-				ItemStack f = filters[i];
-				if(f == null || f.stackSize <= 0) continue;
-				int req = Math.min(pulseCap, f.stackSize);
-				// 按过滤规则扫描源容器中实际可抽取的具体物品样本（精确按 Item+meta+NBT 统计、预留与抽取）
-				TransferPlan batchPlan = planBatchForFilter(host, second, sideOnHost, receiver, f, req);
-				if(batchPlan != null) {
-					return batchPlan;
-				}
-			}
-			return null;
-		}
-
 		int sideOnHost = getFacing().ordinal();
-		TransferPlan p = planFromSingle(host, sideOnHost, receiver, pulseCap);
+		List<ItemStack> seen = new ArrayList<ItemStack>();
+
+		TransferPlan p = planFromSingle(host, sideOnHost, receiver, pulseCap, reservations, seen);
 		if(p != null) return p;
 
 		IInventory second = getSecondChest(host);
 		if(second != null) {
-			return planFromSingle(second, sideOnHost, receiver, pulseCap);
+			return planFromSingle(second, sideOnHost, receiver, pulseCap, reservations, seen);
 		}
 		return null;
 	}
 
-	private TransferPlan planBatchForFilter(IInventory first, IInventory second, int sideOnHost,
-			TileEntityAtomicProbe receiver, ItemStack filter, int req) {
-		List<ItemStack> seen = new ArrayList<ItemStack>();
-		TransferPlan p = planBatchFromSingle(first, sideOnHost, receiver, filter, req, seen);
-		if(p != null) return p;
-		if(second != null) {
-			return planBatchFromSingle(second, sideOnHost, receiver, filter, req, seen);
-		}
-		return null;
-	}
-
-	private TransferPlan planBatchFromSingle(IInventory inv, int sideOnHost, TileEntityAtomicProbe receiver,
-			ItemStack filter, int req, List<ItemStack> seen) {
+	private TransferPlan planFromSingle(IInventory inv, int sideOnHost, TileEntityAtomicProbe receiver,
+			int pulseCap, List<TransferPlan> reservations, List<ItemStack> seen) {
 		int[] slots = getSlotsForSide(inv, sideOnHost);
 		boolean isSided = inv instanceof ISidedInventory;
 
@@ -932,9 +922,8 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 			ItemStack stack = inv.getStackInSlot(slot);
 			if(stack == null || stack.stackSize <= 0) continue;
 			if(isSided && !((ISidedInventory) inv).canExtractItem(slot, stack, sideOnHost)) continue;
-			if(!matchesFilterEntry(stack, filter)) continue;
-			if(!receiver.acceptsFilter(stack)) continue;
 
+			// 同类物品在源容器内跨多格时只评估一次，避免反复过滤/统计
 			boolean dup = false;
 			for(int k = 0; k < seen.size(); k++) {
 				if(areItemStacksMergeable(seen.get(k), stack)) {
@@ -947,40 +936,57 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 			candidate.stackSize = 1;
 			seen.add(candidate);
 
+			if(!this.acceptsFilter(candidate) || !receiver.acceptsFilter(candidate)) continue;
+
 			int avail = countExtractableInHost(candidate);
-			if(avail < req) continue;
-			int room = receiver.computeAcceptRoom(candidate, req);
-			if(room < req) continue;
-			return new TransferPlan(candidate, req, true);
+			if(avail <= 0) continue;
+
+			int batchReq = getEffectiveBatchCount(candidate, pulseCap);
+			if(batchReq > 0) {
+				if(avail < batchReq) continue;
+				int room = receiver.computeAcceptRoom(candidate, batchReq, reservations);
+				if(room < batchReq) continue;
+				return new TransferPlan(candidate, batchReq, true);
+			} else {
+				int maxTake = Math.min(pulseCap, avail);
+				int room = receiver.computeAcceptRoom(candidate, maxTake, reservations);
+				if(room <= 0) continue;
+				return new TransferPlan(candidate, room, false);
+			}
 		}
 		return null;
 	}
 
-	private TransferPlan planFromSingle(IInventory inv, int sideOnHost, TileEntityAtomicProbe receiver, int pulseCap) {
-		int[] slots = getSlotsForSide(inv, sideOnHost);
-		boolean isSided = inv instanceof ISidedInventory;
-
-		for(int slot : slots) {
-			ItemStack stack = inv.getStackInSlot(slot);
-			if(stack == null || stack.stackSize <= 0) continue;
-			if(isSided && !((ISidedInventory) inv).canExtractItem(slot, stack, sideOnHost)) continue;
-			if(!this.acceptsFilter(stack) || !receiver.acceptsFilter(stack)) continue;
-
-			int avail = countExtractableInHost(stack);
-			if(sendThreshold > 0) {
-				if(avail < sendThreshold) continue;
-				int req = Math.min(pulseCap, sendThreshold);
-				int room = receiver.computeAcceptRoom(stack, req);
-				if(room < req) continue;
-				return new TransferPlan(stack.copy(), req, true);
-			} else {
-				int maxTake = Math.min(pulseCap, avail);
-				int room = receiver.computeAcceptRoom(stack, maxTake);
-				if(room <= 0) continue;
-				return new TransferPlan(stack.copy(), room, false);
+	/**
+	 * 发送端定量模式生效数量解析：
+	 * 1. 优先读取 9 格快捷槽独立数量（>0）；
+	 * 2. 其次读取搜索规则库独立数量（>0）；
+	 * 3. 再次回退全局默认定量值（{@link #sendThreshold} > 0，适用于所有过滤放行物品）；
+	 * 4. 若全局默认未设（0）但命中了 9 格快捷槽，兼容旧版按该槽堆叠数作为定量值。
+	 */
+	public int getEffectiveBatchCount(ItemStack sample, int pulseCap) {
+		if(isReceiver || !batchMode || sample == null) return 0;
+		boolean matchedFilterSlot = false;
+		int legacySlotSize = 0;
+		for(int i = 0; i < filters.length; i++) {
+			ItemStack f = filters[i];
+			if(f != null && matchesFilterEntry(sample, f)) {
+				if(filterCounts[i] > 0) return Math.min(pulseCap, filterCounts[i]);
+				if(!matchedFilterSlot) {
+					matchedFilterSlot = true;
+					legacySlotSize = Math.max(1, f.stackSize);
+				}
 			}
 		}
-		return null;
+		for(int i = 0; i < nbtFilters.size(); i++) {
+			ItemStack nf = nbtFilters.get(i);
+			if(nf != null && matchesFilterEntry(sample, nf)) {
+				int custom = getNbtFilterCount(i);
+				if(custom > 0) return Math.min(pulseCap, custom);
+			}
+		}
+		if(sendThreshold > 0) return Math.min(pulseCap, sendThreshold);
+		return matchedFilterSlot ? Math.min(pulseCap, legacySlotSize) : 0;
 	}
 
 	// ==================== 宿主容器读写 ====================
@@ -1103,6 +1109,71 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 				&& ItemStack.areItemStackTagsEqual(a, b);
 	}
 
+	public int getGlobalLimitValue() {
+		return isReceiver ? stockLimit : sendThreshold;
+	}
+
+	public int getMaxLimitForCurrentMode() {
+		return isReceiver ? HARD_MAX_CAP : HARD_MAX_SEND;
+	}
+
+	private void ensureNbtFilterCountsAligned() {
+		while(nbtFilterCounts.size() < nbtFilters.size()) {
+			nbtFilterCounts.add(Integer.valueOf(0));
+		}
+		while(nbtFilterCounts.size() > nbtFilters.size()) {
+			nbtFilterCounts.remove(nbtFilterCounts.size() - 1);
+		}
+	}
+
+	public int getNbtFilterCount(int index) {
+		if(index < 0 || index >= nbtFilterCounts.size()) return 0;
+		Integer v = nbtFilterCounts.get(index);
+		return v != null && v.intValue() > 0 ? v.intValue() : 0;
+	}
+
+	/** 查询搜索规则库中指定样本的独立设定数量：未找到返回 -1，跟随默认返回 0，独立设定返回 >0。 */
+	public int getNbtFilterCountBySample(ItemStack sample) {
+		if(sample == null) return -1;
+		ensureNbtFilterCountsAligned();
+		for(int i = 0; i < nbtFilters.size(); i++) {
+			if(sameFilterIdentity(nbtFilters.get(i), sample)) {
+				return getNbtFilterCount(i);
+			}
+		}
+		return -1;
+	}
+
+	public boolean setNbtFilterCount(ItemStack sample, int count) {
+		if(sample == null) return false;
+		ensureNbtFilterCountsAligned();
+		int clamped = Math.max(0, Math.min(getMaxLimitForCurrentMode(), count));
+		for(int i = 0; i < nbtFilters.size(); i++) {
+			if(sameFilterIdentity(nbtFilters.get(i), sample)) {
+				nbtFilterCounts.set(i, Integer.valueOf(clamped));
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** 获取 9 格槽当前生效展示数量（仅用于 GUI/HUD：0 表示无限制/无默认，>0 为实际数量）。 */
+	public int getEffectiveSlotDisplayCount(int slot) {
+		if(!batchMode || slot < 0 || slot >= filters.length || filters[slot] == null) return 0;
+		if(filterCounts[slot] > 0) return filterCounts[slot];
+		int defVal = getGlobalLimitValue();
+		if(defVal > 0) return defVal;
+		return Math.max(1, filters[slot].stackSize);
+	}
+
+	/** 获取搜索库条目的生效展示数量（仅用于 GUI/HUD：0 表示未限量，>0 为独立值或全局默认值）。 */
+	public int getEffectiveNbtDisplayCount(int index) {
+		if(!batchMode || index < 0 || index >= nbtFilters.size()) return 0;
+		int custom = getNbtFilterCount(index);
+		if(custom > 0) return custom;
+		return getGlobalLimitValue();
+	}
+
 	public boolean containsNbtFilter(ItemStack sample) {
 		if(sample == null) return false;
 		for(int i = 0; i < nbtFilters.size(); i++) {
@@ -1113,9 +1184,11 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 
 	public boolean toggleNbtFilter(ItemStack sample) {
 		if(sample == null) return false;
+		ensureNbtFilterCountsAligned();
 		for(int i = 0; i < nbtFilters.size(); i++) {
 			if(sameFilterIdentity(nbtFilters.get(i), sample)) {
 				nbtFilters.remove(i);
+				nbtFilterCounts.remove(i);
 				return true;
 			}
 		}
@@ -1123,14 +1196,17 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 		ItemStack copy = sample.copy();
 		copy.stackSize = 1;
 		nbtFilters.add(copy);
+		nbtFilterCounts.add(Integer.valueOf(0));
 		return true;
 	}
 
 	public boolean addNbtFilterIfAbsent(ItemStack sample) {
 		if(sample == null || containsNbtFilter(sample) || nbtFilters.size() >= MAX_NBT_FILTERS) return false;
+		ensureNbtFilterCountsAligned();
 		ItemStack copy = sample.copy();
 		copy.stackSize = 1;
 		nbtFilters.add(copy);
+		nbtFilterCounts.add(Integer.valueOf(0));
 		return true;
 	}
 
@@ -1217,39 +1293,168 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 	}
 
 	public int computeAcceptRoom(ItemStack sample, int requested) {
+		return computeAcceptRoom(sample, requested, null);
+	}
+
+	public int computeAcceptRoom(ItemStack sample, int requested, List<TransferPlan> reservations) {
 		if(sample == null || requested <= 0) return 0;
 		IInventory host = getHostInventory();
 		if(host == null) return 0;
 
+		int reservedSame = 0;
+		List<TransferPlan> otherRes = null;
+		if(reservations != null && !reservations.isEmpty()) {
+			for(int i = 0; i < reservations.size(); i++) {
+				TransferPlan r = reservations.get(i);
+				if(r == null || r.sample == null || r.count <= 0) continue;
+				if(areItemsSameType(r.sample, sample)) {
+					reservedSame += r.count;
+				} else {
+					if(otherRes == null) otherRes = new ArrayList<TransferPlan>(2);
+					otherRes.add(r);
+				}
+			}
+		}
+
 		int cap = requested;
 		int effectiveLimit = getEffectiveStockLimit(sample);
 		if(effectiveLimit > 0) {
-			int existing = countInHost(sample);
+			int existing = countInHost(sample) + reservedSame;
 			cap = Math.min(cap, Math.max(0, effectiveLimit - existing));
 			if(cap <= 0) return 0;
 		}
 
 		int sideOnHost = getFacing().ordinal();
-		int space = computeInsertSpaceSingle(host, sideOnHost, sample, cap);
-		if(space < cap) {
-			IInventory second = getSecondChest(host);
-			if(second != null) {
+		IInventory second = getSecondChest(host);
+
+		if(reservedSame == 0 && otherRes == null) {
+			int space = computeInsertSpaceSingle(host, sideOnHost, sample, cap);
+			if(space < cap && second != null) {
 				space += computeInsertSpaceSingle(second, sideOnHost, sample, cap - space);
 			}
+			return Math.min(cap, space);
 		}
-		return Math.min(cap, space);
-	}
 
-	/** 接收端上限模式开启时，按过滤槽中匹配样本的堆叠数作为该物品的库存上限（未开启则无上限）。 */
-	private int getEffectiveStockLimit(ItemStack sample) {
-		if(!isReceiver || !batchMode) return 0;
-		for(int i = 0; i < filters.length; i++) {
-			ItemStack f = filters[i];
-			if(f != null && f.stackSize > 0 && matchesFilterEntry(sample, f)) {
-				return f.stackSize;
+		// 计算高优先级异种物品会占用的共享空槽数量（仅当双方共享可用空槽时才计入，专用机槽位互不干扰）
+		int reservedEmptySlots = 0;
+		if(otherRes != null) {
+			for(int i = 0; i < otherRes.size(); i++) {
+				TransferPlan r = otherRes.get(i);
+				if(!sharesAnyEmptySlot(host, second, sideOnHost, sample, r.sample)) continue;
+				int mergeSpace = computeMergeOnlySpaceSingle(host, sideOnHost, r.sample, r.count);
+				if(mergeSpace < r.count && second != null) {
+					mergeSpace += computeMergeOnlySpaceSingle(second, sideOnHost, r.sample, r.count - mergeSpace);
+				}
+				int overflow = r.count - mergeSpace;
+				if(overflow > 0) {
+					int perSlot = Math.max(1, Math.min(r.sample.getMaxStackSize(), host.getInventoryStackLimit()));
+					reservedEmptySlots += (overflow + perSlot - 1) / perSlot;
+				}
 			}
 		}
-		return 0;
+
+		int needTotal = cap + reservedSame;
+		int[] skipHolder = new int[] { reservedEmptySlots };
+		int totalSpace = computeInsertSpaceSingleWithSkip(host, sideOnHost, sample, needTotal, skipHolder);
+		if(totalSpace < needTotal && second != null) {
+			totalSpace += computeInsertSpaceSingleWithSkip(second, sideOnHost, sample, needTotal - totalSpace, skipHolder);
+		}
+		int availAfterRes = Math.max(0, totalSpace - reservedSame);
+		return Math.min(cap, availAfterRes);
+	}
+
+	/**
+	 * 接收端上限模式开启时的有效库存上限：
+	 * 1. 优先查 9 格快捷槽独立设置；
+	 * 2. 其次查搜索规则库独立设置；
+	 * 3. 再次回退全局默认上限（{@link #stockLimit} > 0，适用于所有放行物品）；
+	 * 4. 若全局默认未设（0）但命中了 9 格快捷槽，兼容旧版按该槽堆叠数作为上限。
+	 */
+	public int getEffectiveStockLimit(ItemStack sample) {
+		if(!isReceiver || !batchMode || sample == null) return 0;
+		boolean matchedFilterSlot = false;
+		int legacySlotSize = 0;
+		for(int i = 0; i < filters.length; i++) {
+			ItemStack f = filters[i];
+			if(f != null && matchesFilterEntry(sample, f)) {
+				if(filterCounts[i] > 0) return filterCounts[i];
+				if(!matchedFilterSlot) {
+					matchedFilterSlot = true;
+					legacySlotSize = Math.max(1, f.stackSize);
+				}
+			}
+		}
+		for(int i = 0; i < nbtFilters.size(); i++) {
+			ItemStack nf = nbtFilters.get(i);
+			if(nf != null && matchesFilterEntry(sample, nf)) {
+				int custom = getNbtFilterCount(i);
+				if(custom > 0) return custom;
+			}
+		}
+		if(stockLimit > 0) return stockLimit;
+		return matchedFilterSlot ? legacySlotSize : 0;
+	}
+
+	private static boolean sharesAnyEmptySlot(IInventory first, IInventory second, int sideOnHost, ItemStack a, ItemStack b) {
+		if(sharesEmptySlotSingle(first, sideOnHost, a, b)) return true;
+		return second != null && sharesEmptySlotSingle(second, sideOnHost, a, b);
+	}
+
+	private static boolean sharesEmptySlotSingle(IInventory inv, int sideOnHost, ItemStack a, ItemStack b) {
+		int[] slots = getSlotsForSide(inv, sideOnHost);
+		boolean isSided = inv instanceof ISidedInventory;
+		for(int slot : slots) {
+			if(inv.getStackInSlot(slot) != null) continue;
+			if(!inv.isItemValidForSlot(slot, a) || !inv.isItemValidForSlot(slot, b)) continue;
+			if(isSided) {
+				ISidedInventory sided = (ISidedInventory) inv;
+				if(!sided.canInsertItem(slot, a, sideOnHost) || !sided.canInsertItem(slot, b, sideOnHost)) continue;
+			}
+			return true;
+		}
+		return false;
+	}
+
+	private static int computeMergeOnlySpaceSingle(IInventory inv, int sideOnHost, ItemStack sample, int maxNeeded) {
+		int[] slots = getSlotsForSide(inv, sideOnHost);
+		boolean isSided = inv instanceof ISidedInventory;
+		int invLimit = inv.getInventoryStackLimit();
+		int space = 0;
+		for(int slot : slots) {
+			if(space >= maxNeeded) break;
+			ItemStack existing = inv.getStackInSlot(slot);
+			if(existing == null || !areItemStacksMergeable(existing, sample)) continue;
+			if(!inv.isItemValidForSlot(slot, sample)) continue;
+			if(isSided && !((ISidedInventory) inv).canInsertItem(slot, sample, sideOnHost)) continue;
+			int max = Math.min(existing.getMaxStackSize(), invLimit);
+			if(existing.stackSize < max) space += (max - existing.stackSize);
+		}
+		return Math.min(maxNeeded, space);
+	}
+
+	private static int computeInsertSpaceSingleWithSkip(IInventory inv, int sideOnHost, ItemStack sample, int maxNeeded, int[] skipEmptySlots) {
+		int[] slots = getSlotsForSide(inv, sideOnHost);
+		boolean isSided = inv instanceof ISidedInventory;
+		int invLimit = inv.getInventoryStackLimit();
+		int space = 0;
+
+		for(int slot : slots) {
+			if(space >= maxNeeded) break;
+			if(!inv.isItemValidForSlot(slot, sample)) continue;
+			if(isSided && !((ISidedInventory) inv).canInsertItem(slot, sample, sideOnHost)) continue;
+			ItemStack existing = inv.getStackInSlot(slot);
+			if(existing == null) {
+				if(skipEmptySlots[0] > 0) {
+					skipEmptySlots[0]--;
+					continue;
+				}
+				space += Math.min(sample.getMaxStackSize(), invLimit);
+			} else if(areItemStacksMergeable(existing, sample)) {
+				int max = Math.min(existing.getMaxStackSize(), invLimit);
+				if(existing.stackSize < max) space += (max - existing.stackSize);
+			}
+		}
+		return Math.min(maxNeeded, space);
 	}
 
 	private static int computeInsertSpaceSingle(IInventory inv, int sideOnHost, ItemStack sample, int maxNeeded) {
@@ -1621,17 +1826,21 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 	}
 
 	/**
-	 * 接收端优先级调度：若存在排在 {@code sender} 之前（更靠上）的已连接发送端且其当前可达并有货发往本接收端，
-	 * 则让当前发送端本 tick 礼让，实现「谁在上面就优先收谁的」；若上位无货/离线，则下位自动补位不卡死。
+	 * 接收端优先级预留收集：仅收集排在 {@code sender} 之前、且本 tick 确实会发往本接收端（或正在转向瞄准本接收端）的高优先级发送计划。
+	 * - 高优先级正在轮询冷却或本 tick 已发完时，不再预留、不阻挡低优先级；
+	 * - 仅在争抢同类物品库存上限或最后共享空槽时让高位优先占位，不同物品或空间充足时允许多个发送端并发传输。
 	 */
-	public boolean isSenderBlockedByHigherPriority(TileEntityAtomicProbe sender) {
-		if(!isReceiver || sender == null || worldObj == null || checkingPriority) return false;
+	public List<TransferPlan> collectHigherPriorityReservations(TileEntityAtomicProbe sender) {
+		if(!isReceiver || sender == null || worldObj == null || checkingPriority) return null;
 		int myIdx = getPreferredSenderIndex(sender.xCoord, sender.yCoord, sender.zCoord);
 		if(myIdx < 0) {
 			ensurePreferredSender(sender.xCoord, sender.yCoord, sender.zCoord);
 			myIdx = getPreferredSenderIndex(sender.xCoord, sender.yCoord, sender.zCoord);
 		}
-		if(myIdx <= 0) return false;
+		if(myIdx <= 0) return null;
+
+		List<TransferPlan> res = null;
+		long now = worldObj.getTotalWorldTime();
 		checkingPriority = true;
 		try {
 			for(int i = 0; i < myIdx; i++) {
@@ -1642,15 +1851,51 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 				TileEntityAtomicProbe higher = (TileEntityAtomicProbe) te;
 				if(higher == sender || higher.isReceiver) continue;
 				if(!higher.isBoundTo(xCoord, yCoord, zCoord)) continue;
-				if(higher.getCachedRoute(this) == null) continue;
-				if(higher.planTransferTo(this) != null) {
-					return true;
+				TransferPlan hp = higher.planReservationFor(this, now, res);
+				if(hp != null) {
+					if(res == null) res = new ArrayList<TransferPlan>(2);
+					res.add(hp);
 				}
 			}
 		} finally {
 			checkingPriority = false;
 		}
-		return false;
+		return res;
+	}
+
+	/** 预测本发送端在本 tick 是否会发往指定接收端；若会，返回其预计占用的物品计划，否则返回 null。 */
+	private TransferPlan planReservationFor(TileEntityAtomicProbe targetReceiver, long now, List<TransferPlan> priorRes) {
+		if(alignTicks > 0) {
+			if(state == STATE_ALIGNING && hasActiveTarget
+					&& activeTargetX == targetReceiver.xCoord
+					&& activeTargetY == targetReceiver.yCoord
+					&& activeTargetZ == targetReceiver.zCoord
+					&& pendingSample != null && pendingCount > 0) {
+				return new TransferPlan(pendingSample, pendingCount, pendingExact);
+			}
+			return null;
+		}
+		if((pollInterval > 1 && pollTimer > 0) || lastTransferTick == now) return null;
+		if(!hostHasAnyItem()) return null;
+
+		int count = targets.size();
+		if(count <= 0) return null;
+		int startIdx = roundRobin ? (rrIndex < count ? rrIndex : 0) : 0;
+		for(int step = 0; step < count; step++) {
+			int idx = (startIdx + step) % count;
+			int[] pos = targets.get(idx);
+			if(pos[0] == targetReceiver.xCoord && pos[1] == targetReceiver.yCoord && pos[2] == targetReceiver.zCoord) {
+				if(getCachedRoute(targetReceiver) == null) return null;
+				return planTransferTo(targetReceiver, priorRes);
+			}
+			TileEntityAtomicProbe other = getLoadedReceiver(pos[0], pos[1], pos[2]);
+			if(other == null) continue;
+			if(getCachedRoute(other) == null) continue;
+			if(planTransferTo(other, null) != null) {
+				return null;
+			}
+		}
+		return null;
 	}
 
 	public boolean isBoundTo(int tx, int ty, int tz) {
@@ -1793,7 +2038,8 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 			this.pollTimer = Math.min(this.pollTimer, this.pollInterval);
 		}
 		if(data.hasKey("setLimitValue")) {
-			int val = Math.max(0, Math.min(65536, data.getInteger("setLimitValue")));
+			int max = getMaxLimitForCurrentMode();
+			int val = Math.max(0, Math.min(max, data.getInteger("setLimitValue")));
 			if(this.isReceiver) {
 				this.stockLimit = val;
 			} else {
@@ -1865,12 +2111,24 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 			}
 			filtersAutoPopulated = false;
 		}
+		if(data.hasKey("setNbtFilterCount") && data.hasKey("setNbtFilterCountItem")) {
+			ItemStack sample = ItemStack.loadItemStackFromNBT(data.getCompoundTag("setNbtFilterCountItem"));
+			if(sample != null) {
+				setNbtFilterCount(sample, data.getInteger("setNbtFilterCount"));
+				filtersAutoPopulated = false;
+			}
+		}
 		if(data.hasKey("clearAllFilters")) {
-			for(int i = 0; i < filters.length; i++) filters[i] = null;
+			for(int i = 0; i < filters.length; i++) {
+				filters[i] = null;
+				filterCounts[i] = 0;
+			}
 			nbtFilters.clear();
+			nbtFilterCounts.clear();
 			filtersAutoPopulated = false;
 		} else if(data.hasKey("clearNbtFilters")) {
 			nbtFilters.clear();
+			nbtFilterCounts.clear();
 			filtersAutoPopulated = false;
 		}
 		if(data.hasKey("setFilterSlot")) {
@@ -1878,17 +2136,35 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 			if(idx >= 0 && idx < filters.length) {
 				if(data.hasKey("filterCount")) {
 					if(filters[idx] != null) {
-						int c = Math.max(1, Math.min(HARD_MAX_SEND, data.getInteger("filterCount")));
-						filters[idx].stackSize = c;
+						int rawCount = data.getInteger("filterCount");
+						if(rawCount <= 0) {
+							filterCounts[idx] = 0;
+							filters[idx].stackSize = 1;
+						} else {
+							int c = Math.min(getMaxLimitForCurrentMode(), rawCount);
+							filterCounts[idx] = c;
+							filters[idx].stackSize = Math.max(1, Math.min(64, c));
+						}
 					}
 				} else if(data.hasKey("filterItem")) {
 					ItemStack sample = ItemStack.loadItemStackFromNBT(data.getCompoundTag("filterItem"));
 					if(sample != null) {
-						sample.stackSize = Math.max(1, Math.min(HARD_MAX_SEND, sample.stackSize));
+						int customCount = 0;
+						if(data.hasKey("filterCustomCount")) {
+							int rawCustom = data.getInteger("filterCustomCount");
+							customCount = rawCustom > 0 ? Math.min(getMaxLimitForCurrentMode(), rawCustom) : 0;
+						} else if(batchMode && sample.stackSize > 1) {
+							customCount = Math.min(getMaxLimitForCurrentMode(), sample.stackSize);
+						}
+						filterCounts[idx] = customCount;
+						sample.stackSize = customCount > 0 ? Math.max(1, Math.min(64, customCount)) : 1;
+					} else {
+						filterCounts[idx] = 0;
 					}
 					filters[idx] = sample;
 				} else {
 					filters[idx] = null;
+					filterCounts[idx] = 0;
 				}
 				filtersAutoPopulated = false;
 			}
@@ -2028,6 +2304,7 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 				NBTTagCompound fTag = new NBTTagCompound();
 				fTag.setByte("slot", (byte) i);
 				filters[i].writeToNBT(fTag);
+				fTag.setInteger("customCount", Math.max(0, filterCounts[i]));
 				fList.appendTag(fTag);
 			}
 		}
@@ -2042,12 +2319,17 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 		}
 		nbt.setTag("preferredSenders", psList);
 
+		ensureNbtFilterCountsAligned();
 		NBTTagList nfList = new NBTTagList();
 		for(int i = 0; i < nbtFilters.size(); i++) {
 			ItemStack nf = nbtFilters.get(i);
 			if(nf != null) {
 				NBTTagCompound nfTag = new NBTTagCompound();
 				nf.writeToNBT(nfTag);
+				int custom = getNbtFilterCount(i);
+				if(custom > 0) {
+					nfTag.setInteger("customCount", custom);
+				}
 				nfList.appendTag(nfTag);
 			}
 		}
@@ -2114,22 +2396,39 @@ public class TileEntityAtomicProbe extends TileEntity implements IControlReceive
 		}
 
 		nbtFilters.clear();
+		nbtFilterCounts.clear();
 		NBTTagList nfList = nbt.getTagList("nbtFilters", 10);
 		for(int i = 0; i < nfList.tagCount() && nbtFilters.size() < MAX_NBT_FILTERS; i++) {
-			ItemStack nf = ItemStack.loadItemStackFromNBT(nfList.getCompoundTagAt(i));
+			NBTTagCompound nfTag = nfList.getCompoundTagAt(i);
+			ItemStack nf = ItemStack.loadItemStackFromNBT(nfTag);
 			if(nf != null) {
 				nf.stackSize = 1;
 				nbtFilters.add(nf);
+				nbtFilterCounts.add(Integer.valueOf(Math.max(0, nfTag.getInteger("customCount"))));
 			}
 		}
 
-		for(int i = 0; i < filters.length; i++) filters[i] = null;
+		for(int i = 0; i < filters.length; i++) {
+			filters[i] = null;
+			filterCounts[i] = 0;
+		}
 		NBTTagList fList = nbt.getTagList("filters", 10);
 		for(int i = 0; i < fList.tagCount(); i++) {
 			NBTTagCompound fTag = fList.getCompoundTagAt(i);
 			int slot = fTag.getByte("slot") & 0xFF;
 			if(slot < filters.length) {
-				filters[slot] = ItemStack.loadItemStackFromNBT(fTag);
+				ItemStack loaded = ItemStack.loadItemStackFromNBT(fTag);
+				if(loaded != null) {
+					int custom = 0;
+					if(fTag.hasKey("customCount")) {
+						custom = Math.max(0, fTag.getInteger("customCount"));
+					} else if(loaded.stackSize > 1) {
+						custom = loaded.stackSize;
+					}
+					if(loaded.stackSize <= 0) loaded.stackSize = 1;
+					filters[slot] = loaded;
+					filterCounts[slot] = custom;
+				}
 			}
 		}
 	}

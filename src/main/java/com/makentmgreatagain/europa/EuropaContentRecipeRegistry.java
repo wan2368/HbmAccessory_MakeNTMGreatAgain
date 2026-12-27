@@ -610,6 +610,23 @@ public final class EuropaContentRecipeRegistry {
 					'L', "plateLead",
 					'R', "ingotRubber"));
 		}
+		// 耐酸钓竿（工业主力配方 + 骨苇橡胶生态替代配方）
+		if(ModItems.acid_fishing_rod != null && ModBlocks.acid_glowstick != null) {
+			GameRegistry.addRecipe(new ShapedOreRecipe(
+					new ItemStack(ModItems.acid_fishing_rod, 1),
+					"  S", " SP", "SPL",
+					'S', "ingotSteel",
+					'P', com.hbm.inventory.OreDictManager.ANY_PLASTIC.ingot(),
+					'L', ModBlocks.acid_glowstick));
+			if(ModItems.calcified_bone_reed != null) {
+				GameRegistry.addRecipe(new ShapedOreRecipe(
+						new ItemStack(ModItems.acid_fishing_rod, 1),
+						"  S", " SP", "SPL",
+						'S', ModItems.calcified_bone_reed,
+						'P', "ingotRubber",
+						'L', ModBlocks.acid_glowstick));
+			}
+		}
 		// 气象探测预警仪
 		if(ModItems.storm_barometer != null && com.hbm.items.ModItems.circuit != null) {
 			GameRegistry.addRecipe(new ShapedOreRecipe(

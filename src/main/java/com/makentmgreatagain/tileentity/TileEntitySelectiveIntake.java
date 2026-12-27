@@ -197,6 +197,10 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase
 				this.compair.setFill(Math.min(this.compair.getMaxFill(), this.compair.getFill() + taken));
 				return BLOCKED_NONE;
 			}
+			// 罐满时跳过按需 BFS 探测以避免额外开销，此时不应误报“环境中无目标气体”
+			if(room == null && toExtract <= 0) {
+				return BLOCKED_NONE;
+			}
 		}
 
 		if(EuropaLostMode.isEuropaWorld(worldObj)) {
@@ -348,11 +352,18 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase
 		return dir != ForgeDirection.UP && dir != ForgeDirection.DOWN;
 	}
 
+	private static boolean sameFluid(FluidType a, FluidType b) {
+		if(a == b) return true;
+		if(a == null || b == null) return false;
+		String na = a.getUnlocalizedName();
+		return na != null && na.equals(b.getUnlocalizedName());
+	}
+
 	@Override
 	public boolean canConnect(FluidType type, ForgeDirection dir) {
 		if(dir == ForgeDirection.UP || dir == ForgeDirection.DOWN) return false;
 		if(this.compair == null || type == null || type == Fluids.NONE) return false;
-		return type == this.compair.getTankType();
+		return sameFluid(type, this.compair.getTankType());
 	}
 
 	@Override public void setPower(long i) { this.power = i; }

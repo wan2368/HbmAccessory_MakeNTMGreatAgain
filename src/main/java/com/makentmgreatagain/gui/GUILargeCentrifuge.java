@@ -1,5 +1,6 @@
 package com.makentmgreatagain.gui;
 
+import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.GL11;
 
 import com.hbm.inventory.gui.GuiInfoContainer;
@@ -60,10 +61,17 @@ public class GUILargeCentrifuge extends GuiInfoContainer {
 	/** 拖动块的点击判定向外各放 4 像素，否则 8×4 太难点中 */
 	private static final int HANDLE_PAD = 4;
 
+	/** 并行倍率滑块轨道顶边（IV 档 y=118） */
+	private static final int SLIDER_TOP = SLIDER_BOTTOM - 3 * SLIDER_STEP;
+	private static final long PREDICT_LOCK_MS = 600L;
+
 	private final TileEntityLargeCentrifuge tile;
 
-	/** 鼠标是否正按在滑块上拖动 */
+	/** 鼠标是否正按在滑块轨道上拖动 */
 	private boolean draggingSlider;
+	/** 客户端短时预测锁，防止等待服务端回包期间被旧档位覆盖闪回 */
+	private Integer pendingMode;
+	private long pendingModeUntilMs;
 
 	public GUILargeCentrifuge(InventoryPlayer inventory, TileEntityLargeCentrifuge tile) {
 		super(new ContainerLargeCentrifuge(inventory, tile));
@@ -74,6 +82,15 @@ public class GUILargeCentrifuge extends GuiInfoContainer {
 
 	@Override
 	public void drawScreen(int mouseX, int mouseY, float partial) {
+		if(this.draggingSlider) {
+			if(!Mouse.isButtonDown(0)) {
+				this.draggingSlider = false;
+				if(this.pendingMode != null) this.pendingModeUntilMs = System.currentTimeMillis() + PREDICT_LOCK_MS;
+			} else {
+				dragSlider(mouseY);
+			}
+		}
+
 		super.drawScreen(mouseX, mouseY, partial);
 
 		// 电力条悬浮提示
@@ -87,14 +104,28 @@ public class GUILargeCentrifuge extends GuiInfoContainer {
 		this.tile.coolantCold.renderTankInfo(this, mouseX, mouseY, guiLeft + COOL_X_COLD, guiTop + COOL_Y, COOL_W, COOL_H);
 		this.tile.coolantHot.renderTankInfo(this, mouseX, mouseY, guiLeft + COOL_X_HOT, guiTop + COOL_Y, COOL_W, COOL_H);
 
-		// 并行倍率滑块悬浮说明
-		if(isOverSlider(mouseX, mouseY)) {
+		// 并行倍率滑块悬浮说明（整条滑轨与罗马数字区域均响应）
+		if(isOverSliderTrack(mouseX, mouseY)) {
 			int mode = getSliderMode();
-			this.drawCustomInfoStat(mouseX, mouseY, guiLeft + SLIDER_X - 1, guiTop + sliderY(mode) - HANDLE_PAD,
-					SLIDER_W + 2, SLIDER_H + HANDLE_PAD * 2, mouseX, mouseY, new String[] {
+			this.drawCustomInfoStat(mouseX, mouseY, guiLeft + NUMERAL_X, guiTop + SLIDER_TOP - 2,
+					(SLIDER_X + SLIDER_W + 2) - NUMERAL_X, (SLIDER_BOTTOM + SLIDER_H + 2) - (SLIDER_TOP - 2),
+					mouseX, mouseY, new String[] {
 							I18nUtil.resolveKey("container.large_centrifuge.parallel"),
 							I18nUtil.resolveKey("container.large_centrifuge.parallel." + (mode + 1))
 					});
+		}
+	}
+
+	@Override
+	public void handleMouseInput() {
+		super.handleMouseInput();
+		int wheel = Mouse.getEventDWheel();
+		if(wheel == 0) return;
+		int mx = Mouse.getEventX() * this.width / this.mc.displayWidth;
+		int my = this.height - Mouse.getEventY() * this.height / this.mc.displayHeight - 1;
+		if(isOverSliderTrack(mx, my)) {
+			int cur = getSliderMode();
+			setSliderMode(wheel > 0 ? cur + 1 : cur - 1);
 		}
 	}
 
@@ -158,8 +189,16 @@ public class GUILargeCentrifuge extends GuiInfoContainer {
 
 	/* ---------------- 并行倍率滑块 ---------------- */
 
-	/** 当前档位（0 = I 档 / 1 份，3 = IV 档 / 8 份） */
+	/** 当前档位（0 = I 档 / 1 份，3 = IV 档 / 8 份；优先采用未过期的客户端预测锁防止联机闪回） */
 	private int getSliderMode() {
+		if(this.pendingMode != null) {
+			if(!this.draggingSlider
+					&& (this.tile.parallelMode == this.pendingMode.intValue() || System.currentTimeMillis() > this.pendingModeUntilMs)) {
+				this.pendingMode = null;
+			} else {
+				return this.pendingMode.intValue();
+			}
+		}
 		return MathHelper.clamp_int(this.tile.parallelMode, 0, 3);
 	}
 
@@ -182,41 +221,41 @@ public class GUILargeCentrifuge extends GuiInfoContainer {
 		drawTexturedModalRect(guiX + SLIDER_X, guiY + y, HANDLE_U, HANDLE_V, SLIDER_W, SLIDER_H);
 	}
 
-	/** 鼠标是否落在拖动块上（判定区比贴图略大，方便抓取） */
-	private boolean isOverSlider(int mouseX, int mouseY) {
-
-		int y = guiTop + sliderY(getSliderMode());
-
-		return mouseX >= guiLeft + SLIDER_X - 1 && mouseX < guiLeft + SLIDER_X + SLIDER_W + 1
-				&& mouseY >= y - HANDLE_PAD && mouseY < y + SLIDER_H + HANDLE_PAD;
+	/** 鼠标是否落在整条并行倍率滑轨区域内（含罗马数字与 I~IV 全部档位，支持点击任意档位直达） */
+	private boolean isOverSliderTrack(int mouseX, int mouseY) {
+		return mouseX >= guiLeft + NUMERAL_X && mouseX < guiLeft + SLIDER_X + SLIDER_W + 2
+				&& mouseY >= guiTop + SLIDER_TOP - 2 && mouseY < guiTop + SLIDER_BOTTOM + SLIDER_H + 2;
 	}
 
 	/** 拖动时把鼠标位置吸附到最近的档位 */
 	private void dragSlider(int mouseY) {
 
 		int rel = mouseY - this.guiTop;
-		int mode = Math.round((SLIDER_BOTTOM - rel) / (float) SLIDER_STEP);
+		int mode = Math.round((SLIDER_BOTTOM + SLIDER_H * 0.5F - rel) / (float) SLIDER_STEP);
 		setSliderMode(MathHelper.clamp_int(mode, 0, 3));
 	}
 
-	/** 客户端先改本地值让拖动跟手，再发 NBT 控制包让服务端写入权威值 */
+	/** 客户端先写入预测锁并改本地值让拖动跟手，再发 NBT 控制包让服务端写入权威值 */
 	private void setSliderMode(int mode) {
 
-		if(this.tile.parallelMode == mode) return;
-
-		this.tile.parallelMode = mode;
+		int clamped = MathHelper.clamp_int(mode, 0, 3);
+		int cur = getSliderMode();
+		this.pendingMode = Integer.valueOf(clamped);
+		this.pendingModeUntilMs = System.currentTimeMillis() + PREDICT_LOCK_MS;
+		this.tile.parallelMode = clamped;
+		if(cur == clamped) return;
 
 		NBTTagCompound data = new NBTTagCompound();
-		data.setByte("parallelMode", (byte) mode);
+		data.setByte("parallelMode", (byte) clamped);
 		PacketDispatcher.wrapper.sendToServer(
 				new NBTControlPacket(data, this.tile.xCoord, this.tile.yCoord, this.tile.zCoord));
 	}
 
-	/** 只有按在拖动块上才开始拖，按下不交给 GuiContainer，避免顺手拿起槽里的物品 */
+	/** 按在滑轨任意位置都可直达并拖动，按下不交给 GuiContainer，避免顺手拿起槽里的物品 */
 	@Override
 	protected void mouseClicked(int mouseX, int mouseY, int button) {
 
-		if(button == 0 && isOverSlider(mouseX, mouseY)) {
+		if(button == 0 && isOverSliderTrack(mouseX, mouseY)) {
 			this.draggingSlider = true;
 			dragSlider(mouseY);
 			return;
@@ -242,10 +281,17 @@ public class GUILargeCentrifuge extends GuiInfoContainer {
 		// which = 0 表示左键松开，结束拖动
 		if(this.draggingSlider && which == 0) {
 			this.draggingSlider = false;
+			if(this.pendingMode != null) this.pendingModeUntilMs = System.currentTimeMillis() + PREDICT_LOCK_MS;
 			return;
 		}
 
 		super.mouseMovedOrUp(mouseX, mouseY, which);
+	}
+
+	@Override
+	public void onGuiClosed() {
+		this.draggingSlider = false;
+		super.onGuiClosed();
 	}
 
 	/** 按指定贴图尺寸换算 UV 画矩形（本体 gui_utility.png 是 256×256） */

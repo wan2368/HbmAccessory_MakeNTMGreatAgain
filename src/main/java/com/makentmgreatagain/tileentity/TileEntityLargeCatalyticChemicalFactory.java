@@ -762,6 +762,9 @@ public class TileEntityLargeCatalyticChemicalFactory extends TileEntityMachineBa
 
 		// 模式旋钮：切换高并行 / 多配方，并清空全部输入输出流体
 		if(data.hasKey("mode")) {
+			if(!com.makentmgreatagain.hook.LongProcessFluidHook.checkAndHandleTanksReset(worldObj, xCoord, yCoord, zCoord, player, inputTanks, outputTanks)) {
+				return;
+			}
 			this.multiRecipeMode = !this.multiRecipeMode;
 
 			// 两套模式的流体口分配不同，残留流体会串味，直接清空
@@ -782,6 +785,9 @@ public class TileEntityLargeCatalyticChemicalFactory extends TileEntityMachineBa
 
 		// MF：整份已选列表（选择器关屏时一次性同步，含删除后的补位结果）
 		if(data.hasKey("mfSet")) {
+			if(!com.makentmgreatagain.hook.LongProcessFluidHook.checkAndHandleTanksReset(worldObj, xCoord, yCoord, zCoord, player, inputTanks, outputTanks)) {
+				return;
+			}
 			for(int i = 0; i < MULTI_RECIPE_COUNT; i++) {
 				String name = data.getString("mf" + i);
 				this.multiSelections[i] = name == null ? "" : name;
@@ -806,6 +812,9 @@ public class TileEntityLargeCatalyticChemicalFactory extends TileEntityMachineBa
 
 		// MF：删除某个格位的配方，后面的前移补位
 		if(data.hasKey("mfRemove")) {
+			if(!com.makentmgreatagain.hook.LongProcessFluidHook.checkAndHandleTanksReset(worldObj, xCoord, yCoord, zCoord, player, inputTanks, outputTanks)) {
+				return;
+			}
 			this.removeMultiSelection(data.getInteger("mfRemove"));
 			this.markChanged();
 			return;
@@ -813,12 +822,20 @@ public class TileEntityLargeCatalyticChemicalFactory extends TileEntityMachineBa
 
 		if(data.hasKey("index") && data.hasKey("selection")) {
 			String selection = LargeChemicalFactoryRecipes.get().resolveSelection(data.getString("selection"));
+			String prevRecipe = this.module.getRecipeName();
 			boolean wasSolidFuel = this.module.getRecipe() instanceof SolidFuelRecipe;
 			this.module.setRecipe(selection, false);
+			if(prevRecipe != null && prevRecipe.equals(this.module.getRecipeName())) {
+				return;
+			}
 
 			// 从合并配方切走时，把各罐残留的原料流体清掉，
 			// 避免下一 tick setupTanks 换罐型时把它们静默清空
 			if(wasSolidFuel && !(this.module.getRecipe() instanceof SolidFuelRecipe)) {
+				if(!com.makentmgreatagain.hook.LongProcessFluidHook.checkAndHandleTanksReset(worldObj, xCoord, yCoord, zCoord, player, inputTanks)) {
+					this.module.setRecipe(prevRecipe, false);
+					return;
+				}
 				for(FluidTank tank : inputTanks) tank.resetTank();
 				destroySolidFuelInPorts();
 			}
@@ -882,8 +899,22 @@ public class TileEntityLargeCatalyticChemicalFactory extends TileEntityMachineBa
 
 	/* ============================== 动态流体输入（合并固体燃料配方） ============================== */
 
+	/**
+	 * 兼容原生/航天版 HBM 的端口子类：直接读取父类 {@code protected GenNode node}，
+	 * 不依赖本地改过的 {@code TilePort.getNode()}（正式服 HBM 本体 jar 中无此方法）。
+	 */
+	private static final class SolidFuelTilePort extends TilePort {
+		GenNode peekNode() {
+			return this.node;
+		}
+
+		void clearNode() {
+			this.node = null;
+		}
+	}
+
 	/** 合并配方接管输入端口时，为每种白名单流体各建一个端口 */
-	private TilePort[] solidFuelInPorts;
+	private SolidFuelTilePort[] solidFuelInPorts;
 	/** 是否正在接管输入流体端口（合并配方选中期间） */
 	private boolean solidFuelPortsActive = false;
 
@@ -944,13 +975,14 @@ public class TileEntityLargeCatalyticChemicalFactory extends TileEntityMachineBa
 		PortDef unified = PortDef.combine(ports);
 
 		List<SolidFuelRecipe.Entry> entries = recipe.getEntries();
-		this.solidFuelInPorts = new TilePort[entries.size()];
+		this.solidFuelInPorts = new SolidFuelTilePort[entries.size()];
 		for(int i = 0; i < entries.size(); i++) {
-			this.solidFuelInPorts[i] = new TilePort()
-					.setupOwner(this)
+			SolidFuelTilePort p = new SolidFuelTilePort();
+			p.setupOwner(this)
 					.setupType(entries.get(i).type.getNetworkProvider())
 					.setupPositions(unified.portPositions)
 					.setupConnections(unified.portConnections);
+			this.solidFuelInPorts[i] = p;
 		}
 		this.solidFuelPortsActive = true;
 	}
@@ -963,9 +995,9 @@ public class TileEntityLargeCatalyticChemicalFactory extends TileEntityMachineBa
 	 */
 	private void destroySolidFuelInPorts() {
 		if(this.solidFuelInPorts != null) {
-			for(TilePort port : this.solidFuelInPorts) {
+			for(SolidFuelTilePort port : this.solidFuelInPorts) {
 				if(port == null) continue;
-				GenNode node = port.getNode();
+				GenNode node = port.peekNode();
 				if(node != null) {
 					NodeNet net = node.net;
 					if(net != null) {
@@ -977,6 +1009,7 @@ public class TileEntityLargeCatalyticChemicalFactory extends TileEntityMachineBa
 						}
 					}
 					UniNodespace.destroyNode(worldObj, node);
+					port.clearNode();
 				}
 			}
 			this.solidFuelInPorts = null;

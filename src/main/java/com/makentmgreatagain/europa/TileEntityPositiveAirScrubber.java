@@ -390,6 +390,8 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase implemen
 			syncFieldsFromAtmosphere();
 		} else {
 			if(this.roomAtmosphere != null && this.lastRoomCells != null && !this.roomAtmosphere.isFullyFlushedToOutdoor(outdoor)) {
+				this.roomAtmosphere = EuropaCleanRoomManager.detachSharedAtmosphereOnUnseal(
+						worldObj, xCoord, yCoord, zCoord, this.lastRoomCells, this.roomAtmosphere);
 				this.roomAtmosphere.setStatus(EuropaRoomAtmosphere.STATUS_DEPRESSURIZING, this.lastBreachCount);
 				EuropaCleanRoomManager.updateRoomAtmosphere(worldObj, xCoord, yCoord, zCoord, this.lastRoomCells, this.roomAtmosphere);
 				syncFieldsFromAtmosphere();

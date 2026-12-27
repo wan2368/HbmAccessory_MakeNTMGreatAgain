@@ -574,6 +574,9 @@ public class ForgeSwordEventHandler {
 		ComputedStats st = ItemCustomForgeSword.computeStats(held);
 		if(st.state == ItemCustomForgeSword.STATE_RAW_BLANK) return;
 
+		// 《巫师 3》湖女之剑满层永久成长 + 爱丽丝「别忘了一朵紫玫瑰」成就
+		WitcherSwordEasterEggs.onKillWithForgeSword(killer, event.entityLiving, held);
+
 		if(st.traits.contains(MaterialTrait.AUSTRALIUM_SURGE)) {
 			long now = killer.worldObj.getTotalWorldTime();
 			PlayerCombatState pcs = getCombatState(killer);
@@ -601,6 +604,8 @@ public class ForgeSwordEventHandler {
 			if(held != null && held.getItem() instanceof ItemCustomForgeSword) {
 				ComputedStats dst = ItemCustomForgeSword.computeStats(held);
 				if(dst.state != ItemCustomForgeSword.STATE_RAW_BLANK) {
+					// 湖女之剑受击仅掉 2 层充能
+					WitcherSwordEasterEggs.onDefenderHurt(def, held);
 					if(event.source == DamageSource.fall && dst.traits.contains(MaterialTrait.CRASHPROOF_SLAM)) {
 						event.ammount *= 0.25F;
 					}
@@ -771,6 +776,10 @@ public class ForgeSwordEventHandler {
 			dmg *= (1.0F + vulnBonus);
 		}
 
+		// 3B) 《巫师 3》湖女之剑（连击充能+满层必暴）与爱丽丝（满 4 层猩红重斩）结算
+		boolean[] triggeredIrisSlash = new boolean[] { false };
+		dmg = WitcherSwordEasterEggs.applyOffensiveEasterEggs(attacker, target, held, dmg, triggeredIrisSlash);
+
 		// 4) 攻速影响：记录本次命中应缩减的无敌帧（在 finally 仅修改本次 hurtResistantTime，绝不永久篡改 maxHurtResistantTime）
 		int shavedIFrame = -1;
 		if(st.attackSpeedBonus > 0.05F) {
@@ -787,6 +796,9 @@ public class ForgeSwordEventHandler {
 
 		enterSuppress();
 		try {
+			if(triggeredIrisSlash[0]) {
+				WitcherSwordEasterEggs.triggerIrisCrimsonShockwave(attacker, target, dmg);
+			}
 			if(pierceDmg > 0.4F) {
 				target.hurtResistantTime = 0;
 				target.attackEntityFrom(DamageSource.causePlayerDamage(attacker).setDamageBypassesArmor(), pierceDmg);

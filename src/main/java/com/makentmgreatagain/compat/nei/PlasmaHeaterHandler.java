@@ -229,6 +229,8 @@ public class PlasmaHeaterHandler extends TemplateRecipeHandler {
 
 	@Override
 	public void loadTransferRects() {
+		transferRects.add(new RecipeTransferRect(new Rectangle(147, 1, 18, 18), KEY));
+
 		LinkedList<RecipeTransferRect> rects = new LinkedList<RecipeTransferRect>();
 		LinkedList<Class<? extends GuiContainer>> guis = new LinkedList<Class<? extends GuiContainer>>();
 

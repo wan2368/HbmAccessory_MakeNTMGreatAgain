@@ -115,7 +115,7 @@ public class TileEntityAdjustableVent extends TileEntityLoadedBase implements IF
 
 			if(this.flowRate > 0 && this.tank.getFill() > 0) {
 				FluidType ft = this.tank.getTankType();
-				if(ft != null && ft != Fluids.NONE) {
+				if(ft != null && ft != Fluids.NONE && !com.makentmgreatagain.hook.LongProcessFluidHook.isDisposalBlocked(ft)) {
 					int toEmit = Math.min(this.flowRate, this.tank.getFill());
 					if(toEmit > 0) {
 						this.tank.setFill(this.tank.getFill() - toEmit);
@@ -131,7 +131,7 @@ public class TileEntityAdjustableVent extends TileEntityLoadedBase implements IF
 			}
 
 			this.networkPackNT(100);
-		} else if(this.onTicks > 0) {
+		} else if(this.onTicks > 0 && !com.makentmgreatagain.hook.LongProcessFluidHook.isDisposalBlocked(this.tank.getTankType())) {
 			spawnParticles();
 		}
 	}
@@ -383,6 +383,9 @@ public class TileEntityAdjustableVent extends TileEntityLoadedBase implements IF
 
 	@Override
 	public FluidTank[] getReceivingTanks() {
+		if(this.tank != null && com.makentmgreatagain.hook.LongProcessFluidHook.isDisposalBlocked(this.tank.getTankType())) {
+			return FluidTank.EMPTY_ARRAY;
+		}
 		return new FluidTank[] { this.tank };
 	}
 

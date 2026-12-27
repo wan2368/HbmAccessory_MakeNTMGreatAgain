@@ -249,8 +249,8 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 					|| b instanceof BlockCrops || b instanceof BlockMushroom) {
 				return true;
 			}
-			// 适配 HBM 大麻（WEED）、毛地黄（FOXGLOVE）、烟草（TOBACCO）、颠茄（NIGHTSHADE）
-			if(isHbmHemp(stack) || isHbmSpecialFlower(stack)) {
+			// 适配 HBM 大麻（WEED）、毛地黄（FOXGLOVE）、烟草（TOBACCO）、颠茄（NIGHTSHADE）、航天版野薄荷（MINT）与核子魔鬼椒
+			if(isHbmHemp(stack) || isHbmSpecialFlower(stack) || isSpaceMint(stack) || isNuclearChili(stack)) {
 				return true;
 			}
 		}
@@ -308,6 +308,33 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 		return b == ModBlocks.plant_flower && stack.getItemDamage() == EnumFlowerType.TOBACCO.ordinal();
 	}
 
+	/** 判断是否为航天版薄荷（薄荷叶或野薄荷） */
+	public static boolean isSpaceMint(ItemStack stack) {
+		return com.makentmgreatagain.compat.SpaceFloraCompat.isSpaceMint(stack);
+	}
+
+	/** 判断是否为航天版野薄荷植株方块（plant_flower:MINT） */
+	public static boolean isSpaceWildMint(ItemStack stack) {
+		return com.makentmgreatagain.compat.SpaceFloraCompat.isWildMintFlowerStack(stack);
+	}
+
+	/** 判断是否为核子魔鬼椒（果实或野生魔鬼椒丛） */
+	public static boolean isNuclearChili(ItemStack stack) {
+		if(stack == null || stack.getItem() == null) return false;
+		if(com.makentmgreatagain.init.ModItems.nuclear_chili != null
+				&& stack.getItem() == com.makentmgreatagain.init.ModItems.nuclear_chili) {
+			return true;
+		}
+		return isWildNuclearChili(stack);
+	}
+
+	/** 判断是否为野生核子魔鬼椒丛方块 */
+	public static boolean isWildNuclearChili(ItemStack stack) {
+		if(stack == null || !(stack.getItem() instanceof ItemBlock)) return false;
+		return com.makentmgreatagain.init.ModBlocks.wild_nuclear_chili != null
+				&& ((ItemBlock) stack.getItem()).field_150939_a == com.makentmgreatagain.init.ModBlocks.wild_nuclear_chili;
+	}
+
 	/**
 	 * 判断是否为 HBM 芥子柳（plant_flower CD0/CD1 或 plant_tall CD2/CD3/CD4）。
 	 *
@@ -355,6 +382,16 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 		if(item == Items.reeds) return Blocks.reeds;
 		if(item == Items.nether_wart) return Blocks.nether_wart;
 		if(item == Items.dye && stack.getItemDamage() == 3) return Blocks.cocoa;
+		if(com.makentmgreatagain.compat.SpaceFloraCompat.getMintLeaves() != null
+				&& item == com.makentmgreatagain.compat.SpaceFloraCompat.getMintLeaves()
+				&& com.makentmgreatagain.compat.SpaceFloraCompat.getCropMint() != null) {
+			return com.makentmgreatagain.compat.SpaceFloraCompat.getCropMint();
+		}
+		if(com.makentmgreatagain.init.ModItems.nuclear_chili != null
+				&& item == com.makentmgreatagain.init.ModItems.nuclear_chili
+				&& com.makentmgreatagain.init.ModBlocks.crop_nuclear_chili != null) {
+			return com.makentmgreatagain.init.ModBlocks.crop_nuclear_chili;
+		}
 		if(item instanceof ItemBlock) return ((ItemBlock) item).field_150939_a;
 		if(item instanceof IPlantable) return ((IPlantable) item).getPlant(null, 0, 0, 0);
 		return null;
@@ -441,8 +478,20 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 		Block giantStem = com.makentmgreatagain.init.ModBlocks.giant_plant_stem;
 		Block giantCanopy = com.makentmgreatagain.init.ModBlocks.giant_plant_canopy;
 
-		// HBM 巨型特色植物（大麻 / 毛地黄 / 烟草 / 颠茄）
+		// HBM 巨型特色植物（大麻 / 毛地黄 / 烟草 / 颠茄 / 航天版薄荷 / 核子魔鬼椒）
 		if(giantStem != null && giantCanopy != null) {
+			if(isNuclearChili(seed)) {
+				List<ItemStack> out = new ArrayList<ItemStack>(2);
+				out.add(new ItemStack(giantStem, 10, BlockGiantHbmFlora.STEM_CHILI));
+				out.add(new ItemStack(giantCanopy, 22, BlockGiantHbmFlora.CANOPY_CHILI));
+				return out;
+			}
+			if(isSpaceMint(seed)) {
+				List<ItemStack> out = new ArrayList<ItemStack>(2);
+				out.add(new ItemStack(giantStem, 10, BlockGiantHbmFlora.STEM_MINT));
+				out.add(new ItemStack(giantCanopy, 22, BlockGiantHbmFlora.CANOPY_MINT));
+				return out;
+			}
 			if(isHbmHemp(seed)) {
 				List<ItemStack> out = new ArrayList<ItemStack>(2);
 				out.add(new ItemStack(giantStem, 8, BlockGiantHbmFlora.STEM_HEMP));
@@ -565,6 +614,16 @@ public class TileEntityIndustrialCultivationStation extends TileEntityMachineBas
 		}
 		if(item == Items.dye && seed.getItemDamage() == 3) {
 			drops.add(new ItemStack(Items.dye, 3 + extra, 3));
+			return drops;
+		}
+		// 核子魔鬼椒（果实 / 野生丛）-> 产出核子魔鬼椒
+		if(isNuclearChili(seed) && com.makentmgreatagain.init.ModItems.nuclear_chili != null) {
+			drops.add(new ItemStack(com.makentmgreatagain.init.ModItems.nuclear_chili, 3 + extra));
+			return drops;
+		}
+		// 航天版薄荷（薄荷叶 / 野薄荷）-> 产出薄荷叶
+		if(isSpaceMint(seed) && com.makentmgreatagain.compat.SpaceFloraCompat.getMintLeaves() != null) {
+			drops.add(new ItemStack(com.makentmgreatagain.compat.SpaceFloraCompat.getMintLeaves(), 3 + extra));
 			return drops;
 		}
 		// HBM 大麻 -> 产出大麻植株

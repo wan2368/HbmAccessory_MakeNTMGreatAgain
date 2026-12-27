@@ -859,6 +859,123 @@ public class BrewVatHandler extends TemplateRecipeHandler {
 				vatsOf(ModBlocks.brew_vat_wood, ModBlocks.brew_vat_brick, ModBlocks.brew_vat_ice),
 				tr("mnga.brew.vat_nei.sum.any_1d"),
 				tr("mnga.brew.vat_nei.note.milk_ok"));
+		if(com.makentmgreatagain.init.ModItems.nuclear_chili != null) {
+			addCatalogVatBrew(list, "地狱椒烈酒",
+					fluidList(Fluids.ETHANOL, Fluids.WATER),
+					Arrays.<List<ItemStack>>asList(
+							stackList(new ItemStack(com.makentmgreatagain.init.ModItems.nuclear_chili),
+									safeItem(com.makentmgreatagain.init.ModItems.capsaicin_crystal)),
+							sweetList),
+					allVats(),
+					tr("mnga.brew.vat_nei.sum.any_1d"),
+					tr("mnga.brew.vat_nei.note.general_ferment"));
+		}
+
+		// 《巫师 3》陶森特「白狼特酿」与 12 种经典猎魔人魔药
+		addCatalogVatBrew(list, "白鸦葡萄园 · 白狼特酿",
+				fluidList(ModFluids.FRUIT_MUST != null ? ModFluids.FRUIT_MUST.type : Fluids.WATER, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.apple), new ItemStack(Items.golden_apple)),
+						stackList(new ItemStack(Items.bone))),
+				vatsOf(ModBlocks.brew_vat_wood),
+				tr("mnga.brew.vat_nei.sum.wood_1d"),
+				tr("mnga.brew.vat_nei.note.general_ferment"));
+		addCatalogVatBrew(list, "燕子",
+				fluidList(Fluids.ETHANOL, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.feather)),
+						stackList(flowerStack(EnumFlowerType.FOXGLOVE), new ItemStack(Blocks.red_mushroom))),
+				vatsOf(ModBlocks.brew_vat_brick, ModBlocks.brew_vat_wood, ModBlocks.brew_vat_ice),
+				tr("mnga.brew.vat_nei.sum.brick_1d"),
+				tr("mnga.brew.vat_nei.note.general_ferment"));
+		addCatalogVatBrew(list, "猫",
+				fluidList(Fluids.ETHANOL, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.fish, 1, 0)),
+						stackList(new ItemStack(Items.glowstone_dust))),
+				vatsOf(ModBlocks.brew_vat_brick, ModBlocks.brew_vat_wood),
+				tr("mnga.brew.vat_nei.sum.brick_1d"),
+				tr("mnga.brew.vat_nei.note.general_ferment"));
+		addCatalogVatBrew(list, "雷霆",
+				fluidList(Fluids.ETHANOL, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.redstone)),
+						stackList(new ItemStack(Items.blaze_powder))),
+				vatsOf(ModBlocks.brew_vat_brick, ModBlocks.brew_vat_wood),
+				tr("mnga.brew.vat_nei.sum.brick_1d"),
+				tr("mnga.brew.vat_nei.note.general_ferment"));
+		addCatalogVatBrew(list, "白蜂蜜",
+				fluidList(Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						sweetList,
+						stackList(new ItemStack(Items.milk_bucket), safeItem(ModItems.pill_herbal))),
+				vatsOf(ModBlocks.brew_vat_brick),
+				tr("mnga.brew.vat_nei.sum.brick_1d"),
+				tr("mnga.brew.vat_nei.note.milk_ok"));
+		addCatalogVatBrew(list, "金莺",
+				fluidList(Fluids.ETHANOL, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.spider_eye), new ItemStack(Items.poisonous_potato)),
+						stackList(new ItemStack(Items.gold_nugget), new ItemStack(Items.gold_ingot))),
+				vatsOf(ModBlocks.brew_vat_brick, ModBlocks.brew_vat_wood),
+				tr("mnga.brew.vat_nei.sum.brick_1d"),
+				tr("mnga.brew.vat_nei.note.general_ferment"));
+		addCatalogVatBrew(list, "暴风雪",
+				fluidList(Fluids.ETHANOL, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.snowball), safeBlock(Blocks.ice)),
+						stackList(new ItemStack(Items.redstone))),
+				vatsOf(ModBlocks.brew_vat_ice, ModBlocks.brew_vat_brick),
+				tr("mnga.brew.vat_nei.sum.ice_1d"),
+				tr("mnga.brew.vat_nei.note.general_ferment"));
+		addCatalogVatBrew(list, "白拉法达煎药",
+				fluidList(Fluids.ETHANOL, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.golden_apple)),
+						sweetList),
+				vatsOf(ModBlocks.brew_vat_brick),
+				tr("mnga.brew.vat_nei.sum.brick_1d"),
+				tr("mnga.brew.vat_nei.note.general_ferment"));
+		addCatalogVatBrew(list, "黑血",
+				fluidList(Fluids.ETHANOL, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.rotten_flesh)),
+						stackList(new ItemStack(Items.nether_wart))),
+				vatsOf(ModBlocks.brew_vat_brick, ModBlocks.brew_vat_wood),
+				tr("mnga.brew.vat_nei.sum.brick_1d"),
+				tr("mnga.brew.vat_nei.note.general_ferment"));
+		addCatalogVatBrew(list, "马里波森林",
+				fluidList(Fluids.ETHANOL, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						leavesList,
+						stackList(new ItemStack(Items.blaze_powder))),
+				vatsOf(ModBlocks.brew_vat_brick, ModBlocks.brew_vat_wood),
+				tr("mnga.brew.vat_nei.sum.brick_1d"),
+				tr("mnga.brew.vat_nei.note.general_ferment"));
+		addCatalogVatBrew(list, "满月",
+				fluidList(Fluids.ETHANOL, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.glowstone_dust)),
+						stackList(new ItemStack(Items.bone))),
+				vatsOf(ModBlocks.brew_vat_brick, ModBlocks.brew_vat_wood),
+				tr("mnga.brew.vat_nei.sum.brick_1d"),
+				tr("mnga.brew.vat_nei.note.general_ferment"));
+		addCatalogVatBrew(list, "黄褐色猫头鹰",
+				fluidList(Fluids.ETHANOL, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.feather)),
+						cocoaList),
+				vatsOf(ModBlocks.brew_vat_brick, ModBlocks.brew_vat_wood),
+				tr("mnga.brew.vat_nei.sum.brick_1d"),
+				tr("mnga.brew.vat_nei.note.general_ferment"));
+		addCatalogVatBrew(list, "虎鲸",
+				fluidList(Fluids.ETHANOL, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.fish, 1, 0)),
+						stackList(new ItemStack(Items.dye, 1, 4))),
+				vatsOf(ModBlocks.brew_vat_brick, ModBlocks.brew_vat_wood),
+				tr("mnga.brew.vat_nei.sum.brick_1d"),
+				tr("mnga.brew.vat_nei.note.general_ferment"));
 		addCatalogVatBrew(list, "可口可乐",
 				stackList(fluidIcon(Fluids.WATER, TileEntityBrewVat.BOTTLE_MB / 2)),
 				Arrays.<List<ItemStack>>asList(
@@ -1196,6 +1313,11 @@ public class BrewVatHandler extends TemplateRecipeHandler {
 	@Override
 	public String getRecipeName() {
 		return tr("mnga.brew.vat_nei.title");
+	}
+
+	@Override
+	public void loadTransferRects() {
+		transferRects.add(new RecipeTransferRect(new java.awt.Rectangle(147, 1, 18, 18), KEY));
 	}
 
 	@Override

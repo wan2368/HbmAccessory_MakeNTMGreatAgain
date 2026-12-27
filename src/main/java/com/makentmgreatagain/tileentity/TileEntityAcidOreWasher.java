@@ -66,8 +66,11 @@ public class TileEntityAcidOreWasher extends TileEntityMachineBase
 
 	public float progress;
 	public boolean processing;
+	/** 服务端当前每 tick 进度步进速率（1 / stepTicks）与完成轮次计数，供客户端本地推演与跨轮对齐。 */
+	public float stepRate;
+	public int cycleSeq;
 
-	/** 客户端动画状态（与 GUI 进度 progress 0.0→1.0 严格 1:1 同步，无论配方耗时或速度升级均完全一致） */
+	/** 客户端动画状态（本地连续推演 + 服务端软纠偏，单人/联机均与实际加工周期严格同步） */
 	public WasherAnimation animation = WasherAnimation.LOWERING;
 	public float slider;
 	public float prevSlider;
@@ -77,8 +80,14 @@ public class TileEntityAcidOreWasher extends TileEntityMachineBase
 	public float prevBlades;
 	public float fan;
 	public float prevFan;
+	public float clientProgress;
 	public float prevClientProgress;
 	public int delay;
+	private transient boolean clientAnimInitialized;
+	private transient int clientCycleSeq;
+	private transient float lastActiveRate = 1.0F / 120.0F;
+	private transient boolean clientVisuallyActive;
+	private transient ItemStack lastVisualOre;
 
 	/** 客户端实时渲染用的当前矿石物品（由服务端同步，任意已注册配方矿石皆可实时渲染）。 */
 	public ItemStack syncInputStack;
@@ -160,15 +169,28 @@ public class TileEntityAcidOreWasher extends TileEntityMachineBase
 			if(canProcess(active) && !this.rsPowered) {
 				this.power -= this.consumption;
 				float stepTicks = Math.max(20.0F, active.duration * (1.0F - speed * 0.25F));
-				this.progress += 1.0F / stepTicks;
+				float rate = 1.0F / stepTicks;
+				this.stepRate = rate;
+				this.progress += rate;
 				this.processing = true;
 				boolean dirty = false;
 
 				while(this.progress >= 1.0F && canProcess(active)) {
 					this.progress -= 1.0F;
+					this.cycleSeq++;
 					completeCycle(active, effect);
 					dirty = true;
 					active = AcidOreWasherRecipes.match(slots[2], tanks[0].getTankType());
+				}
+
+				// 单件/最后一件完工刻：若已无下一轮可加工，当刻直接收尾停机，消除客户端幽灵 1 刻抽动
+				if(!canProcess(active)) {
+					this.progress = 0.0F;
+					this.processing = false;
+					this.stepRate = 0.0F;
+				} else if(active != null) {
+					float nextStepTicks = Math.max(20.0F, active.duration * (1.0F - speed * 0.25F));
+					this.stepRate = 1.0F / nextStepTicks;
 				}
 
 				if(dirty) this.markDirty();
@@ -192,6 +214,9 @@ public class TileEntityAcidOreWasher extends TileEntityMachineBase
 				}
 			} else if(!this.rsPowered) {
 				this.progress = 0.0F;
+				this.stepRate = 0.0F;
+			} else {
+				this.stepRate = 0.0F;
 			}
 
 			int cmp = getComparatorValue();
@@ -202,107 +227,241 @@ public class TileEntityAcidOreWasher extends TileEntityMachineBase
 
 			this.networkPackNT(150);
 		} else {
+			updateClientAnimation(dir);
+		}
+	}
+
+	private void updateClientAnimation(ForgeDirection dir) {
+		this.prevSlider = this.slider;
+		this.prevBucket = this.bucket;
+		this.prevBlades = this.blades;
+		this.prevFan = this.fan;
+		this.prevClientProgress = this.clientProgress;
+
+		if(this.syncInputStack != null) {
+			this.lastVisualOre = this.syncInputStack;
+		}
+		if(this.stepRate > 0.0F) {
+			this.lastActiveRate = this.stepRate;
+		}
+
+		float serverP = Math.max(0.0F, Math.min(1.0F, this.progress));
+		if(!this.clientAnimInitialized) {
+			this.clientAnimInitialized = true;
+			this.clientCycleSeq = this.cycleSeq;
+			this.clientProgress = serverP;
+			this.clientVisuallyActive = this.processing;
+			applyPoseFromProgress(this.clientProgress, this.processing);
 			this.prevSlider = this.slider;
 			this.prevBucket = this.bucket;
-			this.prevBlades = this.blades;
-			this.prevFan = this.fan;
+			this.prevClientProgress = this.clientProgress;
+			return;
+		}
 
-			if(this.processing) {
-				float p = Math.max(0.0F, Math.min(1.0F, this.progress));
-				float dp = p - this.prevClientProgress;
-				if(dp < 0.0F) dp += 1.0F;
-				float speedMult = Math.max(1.0F, Math.min(3.5F, dp * 120.0F));
-				this.prevClientProgress = p;
+		double serverTotal = (double) this.cycleSeq + (double) serverP;
+		double clientTotal = (double) this.clientCycleSeq + (double) this.clientProgress;
 
-				this.blades += 15F * speedMult;
-				this.fan += 35F * speedMult;
+		if(this.processing) {
+			this.clientVisuallyActive = true;
+			float rate = this.stepRate > 0.0F ? this.stepRate : this.lastActiveRate;
+			double nextTotal = clientTotal + (double) rate;
+			double err = serverTotal - nextTotal;
 
-				if(blades >= 360F) {
-					blades -= 360F;
-					prevBlades -= 360F;
-				}
-				if(fan >= 360F) {
-					fan -= 360F;
-					prevFan -= 360F;
-				}
-
-				// 按 GUI 进度 p ∈ [0, 1] 1:1 驱动五段式动作（头尾均为 slider=0, bucket=0，循环无缝衔接）：
-				// [0.00, 0.22) 下探酸洗并短暂停留浸泡
-				// [0.22, 0.42) 抓起矿岩提升出液面
-				// [0.42, 0.62) 门架沿导轨滑移至双刀粉碎槽上方
-				// [0.62, 0.82) 倾倒粉碎并持续喷出对应矿岩碎屑粒子
-				// [0.82, 1.00] 门架空载平滑回位，恰好在 GUI 满格完成本轮产出
-				if(p < 0.22F) {
-					this.animation = WasherAnimation.LOWERING;
-					this.slider = 0.0F;
-					this.bucket = (p < 0.16F) ? smoothstep(p / 0.16F) : 1.0F;
-				} else if(p < 0.42F) {
-					this.animation = WasherAnimation.LIFTING;
-					this.slider = 0.0F;
-					this.bucket = (p < 0.38F) ? (1.0F - smoothstep((p - 0.22F) / 0.16F)) : 0.0F;
-				} else if(p < 0.62F) {
-					this.animation = WasherAnimation.MOVE_SHREDDER;
-					this.bucket = 0.0F;
-					this.slider = smoothstep((p - 0.42F) / 0.20F);
-				} else if(p < 0.82F) {
-					this.animation = WasherAnimation.DUMPING;
-					this.bucket = 0.0F;
-					this.slider = 1.0F;
+			boolean snapped = false;
+			if(Math.abs(err) > 0.65D) {
+				// 刚进视距/切维/长时间掉线恢复：直接对齐服务端权威进度并重置插值起点，避免残影瞬移
+				nextTotal = serverTotal;
+				snapped = true;
+			} else if(err > 0.0D) {
+				// 客户端略落后服务端：温和提速追齐
+				nextTotal += Math.min(err, Math.max((double) rate * 0.65D, err * 0.35D));
+			} else if(err < 0.0D) {
+				// 客户端略超前（例如服务器 TPS < 20 或网络包滞后）：温和减速等待，绝不倒退抽搐
+				if(err < -0.18D) {
+					nextTotal = clientTotal;
 				} else {
-					this.animation = WasherAnimation.MOVE_BUCKET;
+					nextTotal += Math.max(err, -(double) rate * 0.85D);
+				}
+			}
+
+			int newSeq = (int) Math.floor(nextTotal);
+			float p = (float) (nextTotal - (double) newSeq);
+			if(p < 0.0F) p = 0.0F;
+			if(p >= 1.0F) {
+				newSeq += 1;
+				p = 0.0F;
+			}
+			this.clientCycleSeq = newSeq;
+			this.clientProgress = p;
+
+			stepRotors(rate);
+			applyPoseFromProgress(p, true);
+			if(snapped) {
+				this.prevSlider = this.slider;
+				this.prevBucket = this.bucket;
+			}
+			spawnActiveClientParticles(dir, p);
+		} else {
+			double remainToFinish = serverTotal - clientTotal;
+			if(this.clientVisuallyActive && remainToFinish > 0.001D && remainToFinish <= 0.45D) {
+				// 服务器刚完成本轮（如仅放 1 颗矿石或网络稍有延迟），平滑走完最后一点回位行程再停稳
+				float finishRate = Math.max(0.025F, this.lastActiveRate * 1.25F);
+				double nextTotal = Math.min(serverTotal, clientTotal + (double) finishRate);
+				if(nextTotal >= serverTotal - 0.001D) {
+					this.clientCycleSeq = this.cycleSeq;
+					this.clientProgress = serverP;
+					this.clientVisuallyActive = false;
+					this.slider = 0.0F;
 					this.bucket = 0.0F;
-					this.slider = (p < 0.98F) ? (1.0F - smoothstep((p - 0.82F) / 0.16F)) : 0.0F;
+					this.animation = WasherAnimation.LOWERING;
+					this.lastVisualOre = null;
+				} else {
+					int newSeq = (int) Math.floor(nextTotal);
+					float p = Math.max(0.0F, Math.min(1.0F, (float) (nextTotal - (double) newSeq)));
+					this.clientCycleSeq = newSeq;
+					this.clientProgress = p;
+					stepRotors(finishRate);
+					applyPoseFromProgress(p, true);
+					spawnActiveClientParticles(dir, p);
 				}
-
-				// 倾倒粉碎阶段（p ∈ [0.64, 0.80)）按当前矿岩方块喷出对应材质碎屑粒子
-				if(p >= 0.64F && p < 0.80F
-						&& MainRegistry.proxy.me() != null
-						&& MainRegistry.proxy.me().getDistance(xCoord + 0.5, yCoord + 4, zCoord + 0.5) <= 50) {
-					Block dustBlock = Blocks.stone;
-					int dustMeta = 0;
-					if(this.syncInputStack != null && this.syncInputStack.getItem() != null) {
-						Block b = Block.getBlockFromItem(this.syncInputStack.getItem());
-						if(b != null && b != Blocks.air) {
-							dustBlock = b;
-							dustMeta = this.syncInputStack.getItemDamage();
-						}
-					}
-					NBTTagCompound data = new NBTTagCompound();
-					data.setString("type", "vanillaExt");
-					data.setString("mode", "blockdust");
-					data.setInteger("block", Block.getIdFromBlock(dustBlock));
-					data.setInteger("meta", dustMeta);
-					data.setDouble("posX", xCoord + 0.5 + dir.offsetX + worldObj.rand.nextGaussian() * 0.25);
-					data.setDouble("posY", yCoord + 4.05);
-					data.setDouble("posZ", zCoord + 0.5 + dir.offsetZ + worldObj.rand.nextGaussian() * 0.25);
-					data.setDouble("mY", -0.22D);
-					MainRegistry.proxy.effectNT(data);
-				}
-
-				// 酸洗浸泡阶段（p ∈ [0.06, 0.34)）在酸洗釜上方偶发冒出气泡/酸雾粒子
-				if(p >= 0.06F && p < 0.34F
-						&& worldObj.rand.nextInt(4) == 0
-						&& MainRegistry.proxy.me() != null
-						&& MainRegistry.proxy.me().getDistance(xCoord + 0.5, yCoord + 3, zCoord + 0.5) <= 40) {
-					double px = xCoord + 0.5 - dir.offsetX * 2.0 + (worldObj.rand.nextDouble() - 0.5) * 1.1;
-					double py = yCoord + 2.75;
-					double pz = zCoord + 0.5 - dir.offsetZ * 2.0 + (worldObj.rand.nextDouble() - 0.5) * 1.1;
-					worldObj.spawnParticle("smoke", px, py, pz, 0.0D, 0.04D, 0.0D);
-				}
+			} else if(serverP > 0.001F) {
+				// 红石暂停：保留服务端进度，机械臂原地定格
+				this.clientVisuallyActive = false;
+				this.clientCycleSeq = this.cycleSeq;
+				this.clientProgress = serverP;
+				applyPoseFromProgress(serverP, true);
 			} else {
-				// 停机时平稳回位，避免抓斗或门架悬停在半空中
-				this.prevClientProgress = 0.0F;
-				if(this.bucket > 0.0F) this.bucket = Math.max(0.0F, this.bucket - 0.06F);
-				if(this.slider > 0.0F) this.slider = Math.max(0.0F, this.slider - 0.05F);
+				// 正常停机或中途抽走原料：平滑收回至原点待机
+				this.clientVisuallyActive = false;
+				this.clientCycleSeq = this.cycleSeq;
+				this.clientProgress = 0.0F;
+				this.lastVisualOre = null;
+				if(this.bucket > 0.0F) this.bucket = Math.max(0.0F, this.bucket - 0.08F);
+				if(this.slider > 0.0F) this.slider = Math.max(0.0F, this.slider - 0.08F);
 				this.animation = WasherAnimation.LOWERING;
 			}
 		}
 	}
 
-	private static float smoothstep(float t) {
+	private void stepRotors(float rate) {
+		float speedMult = Math.max(1.0F, Math.min(3.5F, rate * 120.0F));
+		// 13°/t（避开 12 齿 30° 的频闪锁相），保证 20 TPS 与录屏下刀辊均清晰可见连续旋转
+		this.blades += 13.0F * speedMult;
+		this.fan += 35.0F * speedMult;
+
+		if(blades >= 360F) {
+			blades -= 360F;
+			prevBlades -= 360F;
+		}
+		if(fan >= 360F) {
+			fan -= 360F;
+			prevFan -= 360F;
+		}
+	}
+
+	/**
+	 * 紧凑流畅的五段式动作映射（消除多余死区与 0 速停滞，首尾均为 slider=0, bucket=0，无缝衔接）：
+	 * - [0.00, 0.17) 下探进入酸洗釜
+	 * - [0.17, 0.21) 底部短暂酸洗浸泡
+	 * - [0.21, 0.38) 抓起矿岩提升出液面
+	 * - [0.38, 0.58) 门架沿导轨平滑移至双刀粉碎槽上方（无缝衔接无空等）
+	 * - [0.58, 0.78) 抵达即开始倾倒粉碎并喷出矿岩碎屑粒子
+	 * - [0.78, 1.00] 门架空载平滑回位，恰好在 p=1.00 归零停稳
+	 */
+	private void applyPoseFromProgress(float p, boolean active) {
+		if(!active) {
+			this.animation = WasherAnimation.LOWERING;
+			this.slider = 0.0F;
+			this.bucket = 0.0F;
+			return;
+		}
+		if(p < 0.21F) {
+			this.animation = WasherAnimation.LOWERING;
+			this.slider = 0.0F;
+			this.bucket = (p < 0.17F) ? softEase(p / 0.17F) : 1.0F;
+		} else if(p < 0.38F) {
+			this.animation = WasherAnimation.LIFTING;
+			this.slider = 0.0F;
+			this.bucket = 1.0F - softEase((p - 0.21F) / 0.17F);
+		} else if(p < 0.58F) {
+			this.animation = WasherAnimation.MOVE_SHREDDER;
+			this.bucket = 0.0F;
+			this.slider = softEase((p - 0.38F) / 0.20F);
+		} else if(p < 0.78F) {
+			this.animation = WasherAnimation.DUMPING;
+			this.bucket = 0.0F;
+			this.slider = 1.0F;
+		} else {
+			this.animation = WasherAnimation.MOVE_BUCKET;
+			this.bucket = 0.0F;
+			this.slider = 1.0F - softEase((p - 0.78F) / 0.22F);
+		}
+	}
+
+	private void spawnActiveClientParticles(ForgeDirection dir, float p) {
+		ItemStack ore = getDisplayOreStack();
+		// 倾倒粉碎阶段（p ∈ [0.59, 0.77)）按当前矿岩方块喷出对应材质碎屑粒子
+		if(p >= 0.59F && p < 0.77F
+				&& MainRegistry.proxy.me() != null
+				&& MainRegistry.proxy.me().getDistance(xCoord + 0.5, yCoord + 4, zCoord + 0.5) <= 50) {
+			Block dustBlock = Blocks.stone;
+			int dustMeta = 0;
+			if(ore != null && ore.getItem() != null) {
+				Block b = Block.getBlockFromItem(ore.getItem());
+				if(b != null && b != Blocks.air) {
+					dustBlock = b;
+					dustMeta = ore.getItemDamage();
+				}
+			}
+			NBTTagCompound data = new NBTTagCompound();
+			data.setString("type", "vanillaExt");
+			data.setString("mode", "blockdust");
+			data.setInteger("block", Block.getIdFromBlock(dustBlock));
+			data.setInteger("meta", dustMeta);
+			data.setDouble("posX", xCoord + 0.5 + dir.offsetX + worldObj.rand.nextGaussian() * 0.25);
+			data.setDouble("posY", yCoord + 4.05);
+			data.setDouble("posZ", zCoord + 0.5 + dir.offsetZ + worldObj.rand.nextGaussian() * 0.25);
+			data.setDouble("mY", -0.22D);
+			MainRegistry.proxy.effectNT(data);
+		}
+
+		// 酸洗浸泡阶段（p ∈ [0.06, 0.32)）在酸洗釜上方偶发冒出气泡/酸雾粒子
+		if(p >= 0.06F && p < 0.32F
+				&& worldObj.rand.nextInt(4) == 0
+				&& MainRegistry.proxy.me() != null
+				&& MainRegistry.proxy.me().getDistance(xCoord + 0.5, yCoord + 3, zCoord + 0.5) <= 40) {
+			double px = xCoord + 0.5 - dir.offsetX * 2.0 + (worldObj.rand.nextDouble() - 0.5) * 1.1;
+			double py = yCoord + 2.75;
+			double pz = zCoord + 0.5 - dir.offsetZ * 2.0 + (worldObj.rand.nextDouble() - 0.5) * 1.1;
+			worldObj.spawnParticle("smoke", px, py, pz, 0.0D, 0.04D, 0.0D);
+		}
+	}
+
+	/** 供渲染器与 GUI 读取的统一平滑进度（客户端走平滑推演值，保证 3D 动作与 GUI 进度条 100% 同步）。 */
+	public float getDisplayProgress() {
+		if(worldObj != null && worldObj.isRemote && this.clientAnimInitialized) {
+			return this.clientProgress;
+		}
+		return this.progress;
+	}
+
+	public boolean isVisuallyActive() {
+		if(worldObj != null && worldObj.isRemote && this.clientAnimInitialized) {
+			return this.clientVisuallyActive || this.processing;
+		}
+		return this.processing;
+	}
+
+	public ItemStack getDisplayOreStack() {
+		return this.syncInputStack != null ? this.syncInputStack : this.lastVisualOre;
+	}
+
+	/** 柔和缓动（50% 线性 + 50% smoothstep）：保留启停柔顺感且端点速度不为 0，彻底消除阶段间卡顿停顿。 */
+	private static float softEase(float t) {
 		if(t <= 0.0F) return 0.0F;
 		if(t >= 1.0F) return 1.0F;
-		return t * t * (3.0F - 2.0F * t);
+		float s = t * t * (3.0F - 2.0F * t);
+		return 0.5F * t + 0.5F * s;
 	}
 
 	public boolean canProcess(WasherRecipe recipe) {
@@ -442,6 +601,8 @@ public class TileEntityAcidOreWasher extends TileEntityMachineBase
 		} else {
 			buf.writeInt(-1);
 		}
+		buf.writeFloat(stepRate);
+		buf.writeInt(cycleSeq);
 	}
 
 	@Override
@@ -461,6 +622,12 @@ public class TileEntityAcidOreWasher extends TileEntityMachineBase
 			this.syncInputStack = (it != null) ? new ItemStack(it, 1, meta) : null;
 		} else {
 			this.syncInputStack = null;
+		}
+		if(buf.readableBytes() >= 8) {
+			this.stepRate = buf.readFloat();
+			this.cycleSeq = buf.readInt();
+		} else {
+			this.stepRate = this.processing ? (1.0F / 120.0F) : 0.0F;
 		}
 	}
 

@@ -51,7 +51,7 @@ public class GUIAcidOreWasher extends GuiInfoContainer {
 		Minecraft.getMinecraft().getTextureManager().bindTexture(TEXTURE);
 		drawTexturedModalRect(guiLeft, guiTop, 0, 0, xSize, ySize);
 
-		int prog = (int) (Math.min(1.0F, washer.progress) * 35);
+		int prog = (int) (Math.min(1.0F, washer.getDisplayProgress()) * 35);
 		drawTexturedModalRect(guiLeft + 62, guiTop + 52 - prog, 176, 34 - prog, 34, prog);
 
 		int pwr = (int) (washer.power * 52L / TileEntityAcidOreWasher.maxPower);

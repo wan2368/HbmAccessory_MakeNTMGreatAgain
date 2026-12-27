@@ -6,6 +6,7 @@ import com.hbm.blocks.generic.BlockTallPlant.EnumTallFlower;
 import com.hbm.handler.threading.PacketThreading;
 import com.hbm.packet.toclient.AuxParticlePacketNT;
 import com.makentmgreatagain.ModCreativeTabs;
+import com.makentmgreatagain.compat.SpaceFloraCompat;
 import com.makentmgreatagain.europa.BlockPitcherSpore;
 
 import cpw.mods.fml.common.eventhandler.Event.Result;
@@ -78,9 +79,23 @@ public class ItemJinkela extends ItemWithDesc {
 
 		boolean giant = false;
 		boolean success = false;
+		int burstColor = 0xF5D042;
 		int meta = world.getBlockMetadata(x, y, z);
 
-		if(block instanceof BlockSapling) {
+		if(SpaceFloraCompat.isTektoSapling(block)) {
+			success = JinkelaGiantGrowth.growGiantTektoTree(world, x, y, z, block, meta);
+			giant = success;
+			burstColor = ((meta & 1) == 1) ? 0x4DD6C0 : 0x9E5BF0;
+		} else if(SpaceFloraCompat.isMintCrop(block)) {
+			success = JinkelaGiantGrowth.growGiantMint(world, x, y, z);
+			giant = success;
+			burstColor = 0x66F2E8;
+		} else if(block == com.makentmgreatagain.init.ModBlocks.crop_nuclear_chili
+				|| block == com.makentmgreatagain.init.ModBlocks.wild_nuclear_chili) {
+			success = JinkelaGiantGrowth.growGiantChili(world, x, y, z);
+			giant = success;
+			burstColor = 0xFF4518;
+		} else if(block instanceof BlockSapling) {
 			success = JinkelaGiantGrowth.growGiantTree(world, x, y, z, block, meta);
 			giant = success;
 		} else if(block == ModBlocks.plant_flower || block == ModBlocks.plant_tall) {
@@ -94,8 +109,14 @@ public class ItemJinkela extends ItemWithDesc {
 				rootBlock = world.getBlock(rx, ry, rz);
 				rootMeta = world.getBlockMetadata(rx, ry, rz);
 			}
-			success = JinkelaGiantGrowth.growGiantHbmPlant(world, rx, ry, rz, rootBlock, rootMeta);
-			giant = success;
+			if(rootBlock == ModBlocks.plant_flower && SpaceFloraCompat.isMintFlowerMeta(rootMeta)) {
+				success = JinkelaGiantGrowth.growGiantMint(world, rx, ry, rz);
+				giant = success;
+				burstColor = 0x66F2E8;
+			} else {
+				success = JinkelaGiantGrowth.growGiantHbmPlant(world, rx, ry, rz, rootBlock, rootMeta);
+				giant = success;
+			}
 		} else if(block instanceof BlockMushroom) {
 			success = JinkelaGiantGrowth.growSuperMushroom(world, x, y, z, block, block == Blocks.red_mushroom);
 			giant = success;
@@ -143,7 +164,7 @@ public class ItemJinkela extends ItemWithDesc {
 		}
 
 		if(success) {
-			consumeAndBurst(stack, player, world, x, y, z, giant);
+			consumeAndBurst(stack, player, world, x, y, z, giant, burstColor);
 			if(giant) {
 				com.makentmgreatagain.init.ModAchievements.unlock(
 						player, com.makentmgreatagain.init.ModAchievements.jinkela_giant);
@@ -154,6 +175,11 @@ public class ItemJinkela extends ItemWithDesc {
 	}
 
 	private static boolean canTargetRespondClient(World world, int x, int y, int z, Block block) {
+		if(SpaceFloraCompat.isTektoSapling(block) || SpaceFloraCompat.isMintCrop(block)
+				|| block == com.makentmgreatagain.init.ModBlocks.crop_nuclear_chili
+				|| block == com.makentmgreatagain.init.ModBlocks.wild_nuclear_chili) {
+			return true;
+		}
 		if(block instanceof BlockSapling || block instanceof BlockMushroom) {
 			return true;
 		}
@@ -202,6 +228,11 @@ public class ItemJinkela extends ItemWithDesc {
 
 	private static void consumeAndBurst(ItemStack stack, EntityPlayer player, World world,
 			int x, int y, int z, boolean giant) {
+		consumeAndBurst(stack, player, world, x, y, z, giant, 0xF5D042);
+	}
+
+	private static void consumeAndBurst(ItemStack stack, EntityPlayer player, World world,
+			int x, int y, int z, boolean giant, int color) {
 		if(world.isRemote) return;
 		if(!player.capabilities.isCreativeMode) {
 			stack.stackSize--;
@@ -216,14 +247,14 @@ public class ItemJinkela extends ItemWithDesc {
 				giant ? 0.85F : 0.65F,
 				giant ? 0.72F : 1.25F);
 
-		// 金坷垃标志性金光催熟脉冲粒子
+		// 金坷垃标志性光柱催熟脉冲粒子
 		NBTTagCompound fx = new NBTTagCompound();
 		fx.setString("type", "tower");
 		fx.setFloat("lift", giant ? 0.35F : 0.16F);
 		fx.setFloat("base", giant ? 1.2F : 0.55F);
 		fx.setFloat("max", giant ? 3.2F : 1.35F);
 		fx.setInteger("life", giant ? 38 : 22);
-		fx.setInteger("color", 0xF5D042);
+		fx.setInteger("color", color);
 		PacketThreading.createAllAroundThreadedPacket(
 				new AuxParticlePacketNT(fx, x + 0.5D, y + 0.5D, z + 0.5D),
 				new TargetPoint(world.provider.dimensionId, x + 0.5D, y + 0.5D, z + 0.5D, 64));

@@ -5,6 +5,7 @@ import java.util.List;
 
 import com.makentmgreatagain.MakeNTMGreatAgain;
 import com.makentmgreatagain.ModCreativeTabs;
+import com.makentmgreatagain.compat.SpaceFloraCompat;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -12,9 +13,14 @@ import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
 import net.minecraft.client.renderer.texture.IIconRegister;
 import net.minecraft.creativetab.CreativeTabs;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
+import net.minecraft.potion.Potion;
+import net.minecraft.potion.PotionEffect;
+import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.IIcon;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
@@ -33,27 +39,31 @@ public final class BlockGiantHbmFlora {
 
 	private BlockGiantHbmFlora() {}
 
-	// ==================== 茎干元数据 (0..4) ====================
+	// ==================== 茎干元数据 (0..6) ====================
 	public static final int STEM_HEMP       = 0;
 	public static final int STEM_WILLOW     = 1;
 	public static final int STEM_FOXGLOVE   = 2;
 	public static final int STEM_TOBACCO    = 3;
 	public static final int STEM_NIGHTSHADE = 4;
+	public static final int STEM_MINT       = 5;
+	public static final int STEM_CHILI      = 6;
 
 	public static final String[] STEM_KEYS = new String[] {
-		"hemp", "willow", "foxglove", "tobacco", "nightshade"
+		"hemp", "willow", "foxglove", "tobacco", "nightshade", "mint", "chili"
 	};
 
-	// ==================== 叶簇 / 花冠元数据 (0..5) ====================
+	// ==================== 叶簇 / 花冠元数据 (0..7) ====================
 	public static final int CANOPY_HEMP            = 0;
 	public static final int CANOPY_WILLOW          = 1;
 	public static final int CANOPY_FOXGLOVE_PETAL  = 2;
 	public static final int CANOPY_FOXGLOVE_STAMEN = 3;
 	public static final int CANOPY_TOBACCO         = 4;
 	public static final int CANOPY_NIGHTSHADE      = 5;
+	public static final int CANOPY_MINT            = 6;
+	public static final int CANOPY_CHILI           = 7;
 
 	public static final String[] CANOPY_KEYS = new String[] {
-		"hemp_leaf", "willow_leaf", "foxglove_petal", "foxglove_stamen", "tobacco_leaf", "nightshade_blossom"
+		"hemp_leaf", "willow_leaf", "foxglove_petal", "foxglove_stamen", "tobacco_leaf", "nightshade_blossom", "mint_leaf", "chili_pod"
 	};
 
 	// ==================== 巨型植物茎干方块 ====================
@@ -121,7 +131,9 @@ public final class BlockGiantHbmFlora {
 		@SideOnly(Side.CLIENT)
 		@SuppressWarnings({ "rawtypes", "unchecked" })
 		public void getSubBlocks(Item item, CreativeTabs tab, List list) {
+			boolean hasMint = SpaceFloraCompat.hasMint();
 			for(int i = 0; i < STEM_KEYS.length; i++) {
+				if(i == STEM_MINT && !hasMint) continue;
 				list.add(new ItemStack(item, 1, i));
 			}
 		}
@@ -225,8 +237,53 @@ public final class BlockGiantHbmFlora {
 			if(world == null) return 0;
 			int meta = world.getBlockMetadata(x, y, z);
 			if(meta == CANOPY_FOXGLOVE_STAMEN) return 9;
+			if(meta == CANOPY_CHILI) return 8;
+			if(meta == CANOPY_MINT) return 5;
 			if(meta == CANOPY_WILLOW) return 4;
 			return 0;
+		}
+
+		@Override
+		public AxisAlignedBB getCollisionBoundingBoxFromPool(World world, int x, int y, int z) {
+			if(world != null) {
+				int meta = world.getBlockMetadata(x, y, z);
+				if(meta == CANOPY_MINT || meta == CANOPY_CHILI) {
+					// 略微内缩 0.01 格以触发擦碰冰火镜像彩蛋（薄荷灭火提速 / 魔鬼椒点燃），零定时 Tick 开销
+					return AxisAlignedBB.getBoundingBox(x + 0.01D, y, z + 0.01D, x + 0.99D, y + 0.99D, z + 0.99D);
+				}
+			}
+			return super.getCollisionBoundingBoxFromPool(world, x, y, z);
+		}
+
+		@Override
+		public void onEntityCollidedWithBlock(World world, int x, int y, int z, Entity entity) {
+			applyFloraContactEffect(world, x, y, z, entity);
+		}
+
+		@Override
+		public void onEntityWalking(World world, int x, int y, int z, Entity entity) {
+			applyFloraContactEffect(world, x, y, z, entity);
+		}
+
+		private static void applyFloraContactEffect(World world, int x, int y, int z, Entity entity) {
+			if(world == null || world.isRemote || entity == null) return;
+			int meta = world.getBlockMetadata(x, y, z);
+			if(meta == CANOPY_MINT) {
+				if(entity.isBurning()) {
+					entity.extinguish();
+				}
+				if(entity instanceof EntityLivingBase) {
+					EntityLivingBase living = (EntityLivingBase) entity;
+					PotionEffect cur = living.getActivePotionEffect(Potion.moveSpeed);
+					if(cur == null || cur.getDuration() < 30) {
+						living.addPotionEffect(new PotionEffect(Potion.moveSpeed.id, 55, 0, true));
+					}
+				}
+			} else if(meta == CANOPY_CHILI) {
+				if(!entity.isImmuneToFire()) {
+					entity.setFire(3);
+				}
+			}
 		}
 
 		@Override
@@ -250,7 +307,9 @@ public final class BlockGiantHbmFlora {
 		@SideOnly(Side.CLIENT)
 		@SuppressWarnings({ "rawtypes", "unchecked" })
 		public void getSubBlocks(Item item, CreativeTabs tab, List list) {
+			boolean hasMint = SpaceFloraCompat.hasMint();
 			for(int i = 0; i < CANOPY_KEYS.length; i++) {
+				if(i == CANOPY_MINT && !hasMint) continue;
 				list.add(new ItemStack(item, 1, i));
 			}
 		}

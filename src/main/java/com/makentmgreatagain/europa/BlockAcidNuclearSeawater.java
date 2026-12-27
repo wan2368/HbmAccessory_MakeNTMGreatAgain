@@ -184,9 +184,10 @@ public class BlockAcidNuclearSeawater extends BlockFluidClassic {
 	public void onEntityCollidedWithBlock(World world, int x, int y, int z, Entity entity) {
 		if(world == null || world.isRemote || entity == null || entity.isDead) return;
 
-		// 0. 欧罗巴耐酸气垫船、其乘员以及欧罗巴原生海洋鱼类/飞行生物/渊底酸蜈免疫酸腐核海水腐蚀
+		// 0. 欧罗巴耐酸气垫船、耐酸钓竿浮标、其乘员以及欧罗巴原生海洋鱼类/飞行生物/渊底酸蜈免疫酸腐核海水腐蚀
 		if(entity instanceof EntityAcidHoverboat
 				|| entity.ridingEntity instanceof EntityAcidHoverboat
+				|| entity instanceof EntityAcidFishHook
 				|| entity instanceof com.makentmgreatagain.europa.entity.EntityEuropaFish
 				|| entity instanceof com.makentmgreatagain.europa.entity.EntityEuropaFlier
 				|| entity instanceof com.makentmgreatagain.europa.entity.EntitySeabedCentipede
@@ -197,6 +198,13 @@ public class BlockAcidNuclearSeawater extends BlockFluidClassic {
 				|| entity instanceof com.makentmgreatagain.europa.entity.EntityAcidPitcher
 				|| entity instanceof com.makentmgreatagain.europa.entity.EntityEuropaSpike
 				|| entity instanceof com.makentmgreatagain.europa.entity.EntityCentipedeAcidSpit) {
+			return;
+		}
+
+		// 0.5 非耐酸钓竿鱼漂一旦接触酸腐核海水（跨任意维度），立刻蚀毁收回并扣 1 点耐久
+		if(entity instanceof net.minecraft.entity.projectile.EntityFishHook) {
+			ItemAcidFishingRod.handleVanillaHookAcidCorrode(world,
+					(net.minecraft.entity.projectile.EntityFishHook) entity);
 			return;
 		}
 
@@ -290,6 +298,27 @@ public class BlockAcidNuclearSeawater extends BlockFluidClassic {
 		if(hazRes < 0.25F) {
 			living.addPotionEffect(new PotionEffect(Potion.poison.id, 20 * 4, 1));
 		}
+	}
+
+	/**
+	 * 供外部强酸场景（如长流程排液管无视风险模式强排强酸）复用的玩家护甲腐蚀入口：
+	 * 与欧罗巴酸腐核海水规则完全一致——内置 20 tick (1 Hz) 玩家级节流防多排液管叠伤；
+	 * 全套护甲且胸甲装有「耐酸防腐覆层」时先扣覆层时长，耗尽或未穿戴再蚀耗护甲耐久/累积强酸腐蚀度。
+	 */
+	public static void applyAcidCorrosionToPlayer(World world, EntityPlayer player) {
+		if(world == null || world.isRemote || player == null || player.isDead) return;
+		if(player.capabilities.isCreativeMode) return;
+		long now = world.getTotalWorldTime();
+		NBTTagCompound ed = player.getEntityData();
+		if(now - ed.getLong(TAG_LAST_CORR_TICK) < 20L) return;
+		ed.setLong(TAG_LAST_CORR_TICK, now);
+
+		if(ItemAcidProofMod.hasFullArmorSet(player) && ItemAcidProofMod.getInstalledMod(player) != null) {
+			if(ItemAcidProofMod.consumeImmersionSecond(player)) {
+				return;
+			}
+		}
+		corrodePlayerArmor(world, player);
 	}
 
 	/**

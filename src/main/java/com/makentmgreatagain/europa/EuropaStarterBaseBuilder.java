@@ -1539,7 +1539,7 @@ public final class EuropaStarterBaseBuilder {
 			com.makentmgreatagain.init.ModBlocks.machine_adjustable_vent != null
 					? new ItemStack(com.makentmgreatagain.init.ModBlocks.machine_adjustable_vent, 1)
 					: null,
-			ModBlocks.machine_drain != null ? new ItemStack(ModBlocks.machine_drain, 1) : null,
+			ModBlocks.machine_drain != null ? new ItemStack(ModBlocks.machine_drain, 4) : null,
 			ModBlocks.fluid_duct_neo != null ? new ItemStack(ModBlocks.fluid_duct_neo, 16) : null
 		});
 
@@ -1560,7 +1560,11 @@ public final class EuropaStarterBaseBuilder {
 			new ItemStack(Blocks.sapling, 4, 0),
 			new ItemStack(Blocks.sapling, 4, 3), // 丛林树苗 ×4（生橡胶起步）
 			new ItemStack(Items.dye, 8, 15), // 骨粉
-			new ItemStack(Items.stone_hoe, 1)
+			new ItemStack(Items.stone_hoe, 1),
+			ModBlocks.plant_flower != null
+					? new ItemStack(ModBlocks.plant_flower, 16,
+							com.hbm.blocks.generic.BlockNTMFlower.EnumFlowerType.TOBACCO.ordinal())
+					: null
 		});
 
 		// ---- F. 南侧气闸装备柜：4 套满电 M1TTY 环境套装（每套预装满氧 PLSS）+ 1 备用 PLSS + 5 枚耐酸防腐覆层插件 + 2 空陶罐 + 1 气象探测预警仪 ----

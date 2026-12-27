@@ -124,10 +124,12 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 
 	private GuiTextField nameField;
 	private GuiTextField maxSendField;
+	private GuiTextField defaultLimitField;
 	private GuiTextField searchField;
 
 	private String lastSyncedName = "";
 	private int lastSyncedMaxSend = -1;
+	private int lastSyncedLimitVal = -1;
 	private boolean lastSyncedReceiver = false;
 
 	private int activeTab = TAB_LINKS;
@@ -169,6 +171,11 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 		this.maxSendField.setEnableBackgroundDrawing(true);
 		this.maxSendField.setTextColor(0xFFE8F4F8);
 
+		this.defaultLimitField = new GuiTextField(this.fontRendererObj, guiLeft + 122, guiTop + 39, 46, 11);
+		this.defaultLimitField.setMaxStringLength(5);
+		this.defaultLimitField.setEnableBackgroundDrawing(true);
+		this.defaultLimitField.setTextColor(0xFFE8F4F8);
+
 		this.searchField = new GuiTextField(this.fontRendererObj, guiLeft + 30, guiTop + 17, 111, 12);
 		this.searchField.setMaxStringLength(48);
 		this.searchField.setEnableBackgroundDrawing(true);
@@ -189,6 +196,12 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 		this.maxSendField.yPosition = guiTop + 62;
 		this.maxSendField.width = 46;
 		this.maxSendField.setText(String.valueOf(this.lastSyncedMaxSend));
+
+		this.lastSyncedLimitVal = probe.getGlobalLimitValue();
+		if(this.defaultLimitField != null) {
+			this.defaultLimitField.setMaxStringLength(probe.isReceiver ? 5 : 3);
+			this.defaultLimitField.setText(String.valueOf(this.lastSyncedLimitVal));
+		}
 	}
 
 	/** 刷新范围内对端列表：已连接置顶并严格按当前探头优先级顺序（谁在上优先发/收谁），未连接按距离排在下方。 */
@@ -261,6 +274,16 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 				syncFieldsFromProbe();
 			}
 		}
+		if(defaultLimitField != null) {
+			defaultLimitField.updateCursorCounter();
+			if(searchMode || activeTab != TAB_FILTER || !probe.batchMode) {
+				defaultLimitField.setFocused(false);
+			}
+			if(!defaultLimitField.isFocused()
+					&& (probe.getGlobalLimitValue() != lastSyncedLimitVal || probe.isReceiver != lastSyncedReceiver)) {
+				syncFieldsFromProbe();
+			}
+		}
 		if(searchField != null) {
 			searchField.updateCursorCounter();
 		}
@@ -305,6 +328,57 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 	private void commitAllFields() {
 		commitNameInput();
 		commitMaxSendInput();
+		commitDefaultLimitInput();
+	}
+
+	private void commitDefaultLimitInput() {
+		if(defaultLimitField == null) return;
+		String raw = defaultLimitField.getText().trim();
+		int max = probe.getMaxLimitForCurrentMode();
+		int cur = probe.getGlobalLimitValue();
+		int val = 0;
+		if(!raw.isEmpty()) {
+			try {
+				val = Math.max(0, Math.min(max, Integer.parseInt(raw)));
+			} catch(NumberFormatException ignored) {
+				val = cur;
+			}
+		}
+		defaultLimitField.setText(String.valueOf(val));
+		if(val != cur) {
+			NBTTagCompound data = new NBTTagCompound();
+			data.setInteger("setLimitValue", val);
+			sendControl(data);
+		}
+		lastSyncedLimitVal = val;
+	}
+
+	private void sendSetNbtFilterCount(ItemStack stack, int count) {
+		if(stack == null) return;
+		NBTTagCompound data = new NBTTagCompound();
+		NBTTagCompound itemTag = new NBTTagCompound();
+		stack.writeToNBT(itemTag);
+		data.setTag("setNbtFilterCountItem", itemTag);
+		data.setInteger("setNbtFilterCount", Math.max(0, Math.min(probe.getMaxLimitForCurrentMode(), count)));
+		sendControl(data);
+	}
+
+	private static boolean isShiftDown() {
+		return Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT);
+	}
+
+	private static boolean isCtrlDown() {
+		return Keyboard.isKeyDown(Keyboard.KEY_LCONTROL) || Keyboard.isKeyDown(Keyboard.KEY_RCONTROL);
+	}
+
+	private static String formatCompactCount(int n) {
+		if(n < 1000) return String.valueOf(n);
+		if(n < 10000) {
+			int k10 = n / 100;
+			if(k10 % 10 == 0) return (k10 / 10) + "k";
+			return (k10 / 10) + "." + (k10 % 10) + "k";
+		}
+		return (n / 1000) + "k";
 	}
 
 	private void commitNameInput() {
@@ -635,10 +709,55 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 		super.handleMouseInput();
 		int wheel = Mouse.getEventDWheel();
 		if(wheel == 0) return;
+		int mx = Mouse.getEventX() * this.width / this.mc.displayWidth;
+		int my = this.height - Mouse.getEventY() * this.height / this.mc.displayHeight - 1;
+		boolean shift = isShiftDown();
+		boolean ctrl = isCtrlDown();
+
 		if(searchMode) {
+			if(probe.batchMode && (shift || ctrl)) {
+				int start = searchPage * SEARCH_PER_PAGE;
+				for(int i = 0; i < SEARCH_PER_PAGE && start + i < searchResults.size(); i++) {
+					int col = i % SEARCH_COLS;
+					int row = i / SEARCH_COLS;
+					int gx = SEARCH_GRID_X + col * 18;
+					int gy = SEARCH_GRID_Y + row * 18;
+					if(inRect(mx, my, gx, gy, 16, 16)) {
+						ItemStack st = searchResults.get(start + i).stack;
+						int custom = probe.getNbtFilterCountBySample(st);
+						if(custom >= 0) {
+							int step = ctrl ? 64 : 16;
+							int defVal = probe.getGlobalLimitValue();
+							int maxLim = probe.getMaxLimitForCurrentMode();
+							int base = custom > 0 ? custom : (defVal > 0 ? defVal : 0);
+							int next = wheel > 0
+									? Math.min(maxLim, (base <= 0 ? step : base + step))
+									: Math.max(1, base - step);
+							sendSetNbtFilterCount(st, next);
+							return;
+						}
+					}
+				}
+			}
 			int maxPage = Math.max(0, (searchResults.size() - 1) / SEARCH_PER_PAGE);
 			if(wheel < 0 && searchPage < maxPage) searchPage++;
 			else if(wheel > 0 && searchPage > 0) searchPage--;
+		} else if(activeTab == TAB_FILTER && probe.batchMode) {
+			for(int i = 0; i < TileEntityAtomicProbe.FILTER_SLOTS; i++) {
+				int fx = FILTER_X + i * 18;
+				if(inRect(mx, my, fx, FILTER_Y, 16, 16) && probe.filters[i] != null) {
+					int step = ctrl ? 64 : (shift ? 16 : 1);
+					int maxLim = probe.getMaxLimitForCurrentMode();
+					int base = probe.getEffectiveSlotDisplayCount(i);
+					if(base <= 0) base = 1;
+					int next = wheel > 0 ? Math.min(maxLim, base + step) : Math.max(1, base - step);
+					NBTTagCompound data = new NBTTagCompound();
+					data.setInteger("setFilterSlot", i);
+					data.setInteger("filterCount", next);
+					sendControl(data);
+					return;
+				}
+			}
 		} else if(activeTab == TAB_LINKS) {
 			int maxPage = Math.max(0, (nearbyPeers.size() - 1) / LINKS_PER_PAGE);
 			if(wheel < 0 && linkPage < maxPage) linkPage++;
@@ -687,15 +806,19 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 			return;
 		}
 		if(activeTab == TAB_TRANSFER && !probe.isReceiver) {
-			if(handleNumericFieldKey(maxSendField, typedChar, keyCode)) return;
+			if(handleNumericFieldKey(maxSendField, typedChar, keyCode, false)) return;
+		}
+		if(activeTab == TAB_FILTER && probe.batchMode) {
+			if(handleNumericFieldKey(defaultLimitField, typedChar, keyCode, true)) return;
 		}
 		super.keyTyped(typedChar, keyCode);
 	}
 
-	private boolean handleNumericFieldKey(GuiTextField field, char typedChar, int keyCode) {
+	private boolean handleNumericFieldKey(GuiTextField field, char typedChar, int keyCode, boolean isDefaultLimit) {
 		if(field == null || !field.isFocused()) return false;
 		if(keyCode == Keyboard.KEY_RETURN || keyCode == Keyboard.KEY_NUMPADENTER || keyCode == Keyboard.KEY_ESCAPE) {
-			commitMaxSendInput();
+			if(isDefaultLimit) commitDefaultLimitInput();
+			else commitMaxSendInput();
 			field.setFocused(false);
 			return true;
 		}
@@ -749,7 +872,9 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 				exitSearchMode();
 				return;
 			}
-			// 9×6 物品网格点击：单击即勾选/取消写入探头内部 NBT
+			// 9×6 物品网格点击：常规搜索单击勾选/取消；「仅看已选」+定量/上限开启时支持独立调数量
+			boolean shift = isShiftDown();
+			boolean ctrl = isCtrlDown();
 			int start = searchPage * SEARCH_PER_PAGE;
 			for(int i = 0; i < SEARCH_PER_PAGE && start + i < searchResults.size(); i++) {
 				int col = i % SEARCH_COLS;
@@ -758,6 +883,41 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 				int gy = SEARCH_GRID_Y + row * 18;
 				if(inRect(mx, my, gx, gy, 16, 16)) {
 					SearchEntry e = searchResults.get(start + i);
+					if(probe.batchMode && selectedOnly) {
+						int custom = probe.getNbtFilterCountBySample(e.stack);
+						int defVal = probe.getGlobalLimitValue();
+						int maxLim = probe.getMaxLimitForCurrentMode();
+						int base = custom > 0 ? custom : (defVal > 0 ? defVal : 0);
+						if(btn == 2) {
+							if(custom > 0) sendSetNbtFilterCount(e.stack, 0);
+							return;
+						}
+						if(btn == 1) {
+							if(shift) {
+								NBTTagCompound data = new NBTTagCompound();
+								NBTTagCompound itemTag = new NBTTagCompound();
+								e.stack.writeToNBT(itemTag);
+								data.setTag("toggleNbtFilter", itemTag);
+								sendControl(data);
+							} else {
+								int step = ctrl ? 64 : 1;
+								int next = base > 1 ? Math.max(1, base - step) : 0;
+								sendSetNbtFilterCount(e.stack, next);
+							}
+							return;
+						}
+						if(btn == 0) {
+							int step = ctrl ? 64 : (shift ? 16 : 1);
+							int next = base <= 0 ? step : Math.min(maxLim, base + step);
+							sendSetNbtFilterCount(e.stack, next);
+							return;
+						}
+						return;
+					}
+					if(btn == 2 && probe.batchMode && probe.containsNbtFilter(e.stack)) {
+						sendSetNbtFilterCount(e.stack, 0);
+						return;
+					}
 					NBTTagCompound data = new NBTTagCompound();
 					NBTTagCompound itemTag = new NBTTagCompound();
 					e.stack.writeToNBT(itemTag);
@@ -806,6 +966,7 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 		// ===== 标签页输入框焦点处理 =====
 		boolean nameWas = nameField != null && nameField.isFocused();
 		boolean maxWas = maxSendField != null && maxSendField.isFocused();
+		boolean limWas = defaultLimitField != null && defaultLimitField.isFocused();
 
 		if(activeTab == TAB_LINKS && nameField != null) nameField.mouseClicked(mx, my, btn);
 		else if(nameField != null) nameField.setFocused(false);
@@ -813,11 +974,16 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 		if(activeTab == TAB_TRANSFER && !probe.isReceiver && maxSendField != null) maxSendField.mouseClicked(mx, my, btn);
 		else if(maxSendField != null) maxSendField.setFocused(false);
 
+		if(activeTab == TAB_FILTER && probe.batchMode && defaultLimitField != null) defaultLimitField.mouseClicked(mx, my, btn);
+		else if(defaultLimitField != null) defaultLimitField.setFocused(false);
+
 		if(nameWas && !nameField.isFocused()) commitNameInput();
 		if(maxWas && !maxSendField.isFocused()) commitMaxSendInput();
+		if(limWas && !defaultLimitField.isFocused()) commitDefaultLimitInput();
 
 		if((activeTab == TAB_LINKS && nameField != null && nameField.isFocused())
-				|| (activeTab == TAB_TRANSFER && !probe.isReceiver && maxSendField != null && maxSendField.isFocused())) {
+				|| (activeTab == TAB_TRANSFER && !probe.isReceiver && maxSendField != null && maxSendField.isFocused())
+				|| (activeTab == TAB_FILTER && probe.batchMode && defaultLimitField != null && defaultLimitField.isFocused())) {
 			return;
 		}
 
@@ -923,7 +1089,8 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 		if(inRect(mx, my, 133, 20, 36, 12)){ sendBoolToggle("toggleBatchMode"); return; }
 
 		// Row B: 9 格快捷幽灵槽
-		boolean shift = Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT);
+		boolean shift = isShiftDown();
+		boolean ctrl = isCtrlDown();
 		for(int i = 0; i < TileEntityAtomicProbe.FILTER_SLOTS; i++) {
 			int fx = FILTER_X + i * 18;
 			if(inRect(mx, my, fx, FILTER_Y, 16, 16)) {
@@ -932,26 +1099,48 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 				ItemStack held = mc.thePlayer.inventory.getItemStack();
 				ItemStack cur = probe.filters[i];
 				boolean quantActive = probe.batchMode;
+				int maxLim = probe.getMaxLimitForCurrentMode();
+				int defVal = probe.getGlobalLimitValue();
+				int curCustom = probe.filterCounts[i];
+				int curEff = probe.getEffectiveSlotDisplayCount(i);
 
-				if(btn == 1) {
-					if(quantActive && !shift && cur != null && cur.stackSize > 1) {
-						data.setInteger("filterCount", cur.stackSize - 1);
+				if(btn == 2) {
+					if(quantActive && cur != null && curCustom > 0) {
+						data.setInteger("filterCount", 0);
+						sendControl(data);
+					}
+					return;
+				} else if(btn == 1) {
+					if(quantActive && !shift && cur != null) {
+						int step = ctrl ? 16 : 1;
+						if(curEff > 1) {
+							data.setInteger("filterCount", Math.max(1, curEff - step));
+						} else if(curCustom > 0 && defVal > 0) {
+							data.setInteger("filterCount", 0);
+						}
 					}
 				} else if(btn == 0) {
 					if(held != null) {
 						if(quantActive && cur != null && cur.isItemEqual(held) && ItemStack.areItemStackTagsEqual(cur, held)) {
-							int step = shift ? 16 : 1;
-							data.setInteger("filterCount", Math.min(TileEntityAtomicProbe.HARD_MAX_SEND, cur.stackSize + step));
+							int step = ctrl ? 64 : (shift ? 16 : 1);
+							int base = curEff > 0 ? curEff : 1;
+							data.setInteger("filterCount", Math.min(maxLim, base + step));
 						} else {
 							ItemStack ghost = held.copy();
-							if(!quantActive) ghost.stackSize = 1;
+							int custom = 0;
+							if(quantActive && (held.stackSize > 1 || defVal == 0)) {
+								custom = Math.min(maxLim, Math.max(1, held.stackSize));
+							}
+							ghost.stackSize = 1;
 							NBTTagCompound itemTag = new NBTTagCompound();
 							ghost.writeToNBT(itemTag);
 							data.setTag("filterItem", itemTag);
+							data.setInteger("filterCustomCount", custom);
 						}
 					} else if(quantActive && cur != null) {
-						int step = shift ? 16 : 1;
-						data.setInteger("filterCount", Math.min(TileEntityAtomicProbe.HARD_MAX_SEND, cur.stackSize + step));
+						int step = ctrl ? 64 : (shift ? 16 : 1);
+						int base = curEff > 0 ? curEff : 1;
+						data.setInteger("filterCount", Math.min(maxLim, base + step));
 					} else if(cur == null) {
 						return;
 					}
@@ -1122,6 +1311,9 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 			XenGuiHelper.drawToggleButton(x + 71, y + 20, 28, 12, probe.matchNbt, inRect(mx, my, 71, 20, 28, 12), false);
 			XenGuiHelper.drawToggleButton(x + 101, y + 20, 30, 12, probe.matchOreDict, inRect(mx, my, 101, 20, 30, 12), false);
 			XenGuiHelper.drawToggleButton(x + 133, y + 20, 36, 12, probe.batchMode, inRect(mx, my, 133, 20, 36, 12), false);
+			if(probe.batchMode && defaultLimitField != null) {
+				defaultLimitField.drawTextBox();
+			}
 
 			// 高级过滤库暗色卡片 + 紧凑三按钮：无规则时「查看」「清空」置灰占位
 			drawRect(x + 7, y + 77, x + 169, y + 109, 0xFF1A2026);
@@ -1232,6 +1424,19 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 				int gy = SEARCH_GRID_Y + row * 18;
 				ItemStack st = searchResults.get(start + i).stack;
 				itemRender.renderItemAndEffectIntoGUI(fontRendererObj, mc.getTextureManager(), st, gx, gy);
+				if(probe.batchMode) {
+					int custom = probe.getNbtFilterCountBySample(st);
+					if(custom >= 0) {
+						int defVal = probe.getGlobalLimitValue();
+						if(custom > 0) {
+							itemRender.renderItemOverlayIntoGUI(fontRendererObj, mc.getTextureManager(),
+									st, gx, gy, formatCompactCount(custom));
+						} else if(defVal > 0) {
+							itemRender.renderItemOverlayIntoGUI(fontRendererObj, mc.getTextureManager(),
+									st, gx, gy, "§b" + formatCompactCount(defVal));
+						}
+					}
+				}
 			}
 			RenderHelper.disableStandardItemLighting();
 			GL11.glDisable(GL11.GL_LIGHTING);
@@ -1248,7 +1453,8 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 			XenGuiHelper.drawCenteredFit(fontRendererObj, XenGuiHelper.tr("mnga.probe.search.select_all"), 7, 160, 52, 13, emptyRes ? 0xFF707880 : 0xFFE8EEF2);
 			XenGuiHelper.drawCenteredFit(fontRendererObj, XenGuiHelper.tr("mnga.probe.search.invert"), 62, 160, 52, 13, emptyRes ? 0xFF707880 : 0xFFE8EEF2);
 			XenGuiHelper.drawCenteredFit(fontRendererObj, XenGuiHelper.tr("mnga.probe.search.selected_only"), 117, 160, 52, 13, 0xFFFFFFFF);
-			XenGuiHelper.drawCenteredFit(fontRendererObj, XenGuiHelper.tr("mnga.probe.search.hint"), 6, 177, 164, 11, 0xFF282828);
+			String hintKey = (probe.batchMode && selectedOnly) ? "mnga.probe.search.hint_quant" : "mnga.probe.search.hint";
+			XenGuiHelper.drawCenteredFit(fontRendererObj, XenGuiHelper.tr(hintKey), 6, 177, 164, 11, 0xFF282828);
 
 			restoreGlForItems();
 			return;
@@ -1322,7 +1528,11 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 			String filterTitleKey = probe.batchMode
 					? (probe.isReceiver ? "mnga.probe.label.cap_samples" : "mnga.probe.label.batch_samples")
 					: "mnga.probe.label.filter_samples";
-			fontRendererObj.drawString(XenGuiHelper.tr(filterTitleKey), 7, 43, 0x222222);
+			fontRendererObj.drawString(XenGuiHelper.tr(filterTitleKey), 7, 41, 0x222222);
+			if(probe.batchMode) {
+				String defLbl = XenGuiHelper.tr("mnga.probe.label.default_limit");
+				fontRendererObj.drawString(defLbl, 119 - fontRendererObj.getStringWidth(defLbl), 41, 0x222222);
+			}
 
 			RenderHelper.enableGUIStandardItemLighting();
 			GL11.glEnable(GL12.GL_RESCALE_NORMAL);
@@ -1332,9 +1542,17 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 				if(sample != null) {
 					int fx = FILTER_X + i * 18;
 					itemRender.renderItemAndEffectIntoGUI(fontRendererObj, mc.getTextureManager(), sample, fx, FILTER_Y);
-					if(quantActive && sample.stackSize > 1) {
-						itemRender.renderItemOverlayIntoGUI(fontRendererObj, mc.getTextureManager(),
-								sample, fx, FILTER_Y, String.valueOf(sample.stackSize));
+					if(quantActive) {
+						int custom = probe.filterCounts[i];
+						int eff = probe.getEffectiveSlotDisplayCount(i);
+						if(custom > 0) {
+							itemRender.renderItemOverlayIntoGUI(fontRendererObj, mc.getTextureManager(),
+									sample, fx, FILTER_Y, formatCompactCount(custom));
+						} else if(eff > 0) {
+							String tag = (probe.getGlobalLimitValue() > 0 ? "§b" : "") + formatCompactCount(eff);
+							itemRender.renderItemOverlayIntoGUI(fontRendererObj, mc.getTextureManager(),
+									sample, fx, FILTER_Y, tag);
+						}
 					}
 				}
 			}
@@ -1343,7 +1561,19 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 			for(int i = 0; i < previewCount; i++) {
 				ItemStack nf = probe.nbtFilters.get(i);
 				if(nf != null) {
-					itemRender.renderItemAndEffectIntoGUI(fontRendererObj, mc.getTextureManager(), nf, 11 + i * 18, 91);
+					int px = 11 + i * 18;
+					itemRender.renderItemAndEffectIntoGUI(fontRendererObj, mc.getTextureManager(), nf, px, 91);
+					if(quantActive) {
+						int custom = probe.getNbtFilterCount(i);
+						int eff = probe.getEffectiveNbtDisplayCount(i);
+						if(custom > 0) {
+							itemRender.renderItemOverlayIntoGUI(fontRendererObj, mc.getTextureManager(),
+									nf, px, 91, formatCompactCount(custom));
+						} else if(eff > 0) {
+							itemRender.renderItemOverlayIntoGUI(fontRendererObj, mc.getTextureManager(),
+									nf, px, 91, "§b" + formatCompactCount(eff));
+						}
+					}
 				}
 			}
 			RenderHelper.disableStandardItemLighting();
@@ -1401,7 +1631,10 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 				int row = i / SEARCH_COLS;
 				if(inRect(mx, my, SEARCH_GRID_X + col * 18, SEARCH_GRID_Y + row * 18, 16, 16)) {
 					SearchEntry e = searchResults.get(start + i);
-					appendItemPropertyTooltip(tip, e.stack, probe.containsNbtFilter(e.stack), true);
+					int custom = probe.getNbtFilterCountBySample(e.stack);
+					boolean sel = custom >= 0;
+					int eff = sel ? (custom > 0 ? custom : probe.getGlobalLimitValue()) : 0;
+					appendItemPropertyTooltip(tip, e.stack, sel, true, eff, custom > 0);
 					break;
 				}
 			}
@@ -1438,7 +1671,7 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 				}
 			}
 		} else {
-			// 【过滤】页悬停：规则开关（含定量/上限简短描述） + 9 格快捷样本 + 预览缩略图标
+			// 【过滤】页悬停：规则开关（含定量/上限简短描述） + 全局默认输入框 + 9 格快捷样本 + 预览缩略图标
 			if(inRect(mx, my, 39, 20, 30, 12)) tip.add(XenGuiHelper.tr("mnga.probe.tip.match_meta"));
 			else if(inRect(mx, my, 71, 20, 28, 12)) tip.add(XenGuiHelper.tr("mnga.probe.tip.match_nbt"));
 			else if(inRect(mx, my, 101, 20, 30, 12)) tip.add(XenGuiHelper.tr("mnga.probe.tip.match_oredict"));
@@ -1450,11 +1683,21 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 					tip.add(XenGuiHelper.tr("mnga.probe.tip.batch.1"));
 					tip.add(XenGuiHelper.tr("mnga.probe.tip.batch.2"));
 				}
+			} else if(probe.batchMode && inRect(mx, my, 92, 38, 77, 13)) {
+				if(probe.isReceiver) {
+					tip.add(XenGuiHelper.tr("mnga.probe.tip.default_cap.1"));
+					tip.add(XenGuiHelper.tr("mnga.probe.tip.default_cap.2"));
+				} else {
+					tip.add(XenGuiHelper.tr("mnga.probe.tip.default_batch.1"));
+					tip.add(XenGuiHelper.tr("mnga.probe.tip.default_batch.2"));
+				}
 			}
 			if(tip.isEmpty()) {
 				for(int i = 0; i < TileEntityAtomicProbe.FILTER_SLOTS; i++) {
 					if(inRect(mx, my, FILTER_X + i * 18, FILTER_Y, 16, 16) && probe.filters[i] != null) {
-						appendItemPropertyTooltip(tip, probe.filters[i], true, false);
+						int eff = probe.getEffectiveSlotDisplayCount(i);
+						boolean isCustom = probe.filterCounts[i] > 0;
+						appendItemPropertyTooltip(tip, probe.filters[i], true, false, eff, isCustom);
 						tip.add(XenGuiHelper.tr(probe.batchMode
 								? "mnga.probe.tip.filter_batch" : "mnga.probe.tip.filter_normal"));
 						break;
@@ -1465,7 +1708,9 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 				int previewCount = Math.min(4, probe.nbtFilters.size());
 				for(int i = 0; i < previewCount; i++) {
 					if(inRect(mx, my, 11 + i * 18, 91, 16, 16)) {
-						appendItemPropertyTooltip(tip, probe.nbtFilters.get(i), true, false);
+						int eff = probe.getEffectiveNbtDisplayCount(i);
+						boolean isCustom = probe.getNbtFilterCount(i) > 0;
+						appendItemPropertyTooltip(tip, probe.nbtFilters.get(i), true, false, eff, isCustom);
 						break;
 					}
 				}
@@ -1483,9 +1728,13 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 	 * - 按住 Shift：显示详细技术属性（ID:Meta、注册名、矿辞列表、NBT 与当前匹配开关）。
 	 */
 	@SuppressWarnings("unchecked")
-	private void appendItemPropertyTooltip(List<String> tip, ItemStack stack, boolean selected, boolean showSelectHint) {
+	private void appendItemPropertyTooltip(List<String> tip, ItemStack stack, boolean selected, boolean showSelectHint, int effectiveCount, boolean isCustomCount) {
 		if(stack == null || stack.getItem() == null) return;
-		boolean shift = Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT);
+		boolean shift = isShiftDown();
+		String countSuffix = "";
+		if(probe.batchMode && selected && effectiveCount > 0) {
+			countSuffix = isCustomCount ? (" §ex" + effectiveCount) : (" §bx" + effectiveCount);
+		}
 
 		if(!shift) {
 			List<?> vanillaTip = null;
@@ -1498,30 +1747,29 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 			if(vanillaTip != null && !vanillaTip.isEmpty()) {
 				for(int i = 0; i < vanillaTip.size(); i++) {
 					String line = String.valueOf(vanillaTip.get(i));
-					if(i == 0 && probe.batchMode && !showSelectHint && stack.stackSize > 1) {
-						line += " §ex" + stack.stackSize;
+					if(i == 0 && !countSuffix.isEmpty()) {
+						line += countSuffix;
 					}
 					tip.add(line);
 				}
 			} else {
-				String name = stack.getDisplayName();
-				if(probe.batchMode && !showSelectHint && stack.stackSize > 1) {
-					name += " §ex" + stack.stackSize;
-				}
-				tip.add(name);
+				tip.add(stack.getDisplayName() + countSuffix);
+			}
+			if(probe.batchMode && selected) {
+				appendQuantStatusLine(tip, effectiveCount, isCustomCount);
 			}
 			if(showSelectHint) {
-				tip.add(selected ? XenGuiHelper.tr("mnga.probe.search.state_on") : XenGuiHelper.tr("mnga.probe.search.state_off"));
+				if(selected && probe.batchMode && selectedOnly) {
+					tip.add(XenGuiHelper.tr("mnga.probe.search.state_on_quant"));
+				} else {
+					tip.add(selected ? XenGuiHelper.tr("mnga.probe.search.state_on") : XenGuiHelper.tr("mnga.probe.search.state_off"));
+				}
 			}
 			tip.add(XenGuiHelper.tr("mnga.probe.tip.hold_shift"));
 			return;
 		}
 
-		String name = stack.getDisplayName();
-		if(probe.batchMode && !showSelectHint && stack.stackSize > 1) {
-			name += " §ex" + stack.stackSize;
-		}
-		tip.add(name);
+		tip.add(stack.getDisplayName() + countSuffix);
 
 		String reg = GameData.getItemRegistry().getNameForObject(stack.getItem());
 		int numId = Item.getIdFromItem(stack.getItem());
@@ -1545,8 +1793,25 @@ public class GUIAtomicProbe extends GuiInfoContainer {
 				+ "  §7Meta:" + (probe.matchMeta ? "§aON" : "§8OFF")
 				+ " §7Ore:" + (probe.matchOreDict ? "§aON" : "§8OFF"));
 
+		if(probe.batchMode && selected) {
+			appendQuantStatusLine(tip, effectiveCount, isCustomCount);
+		}
 		if(showSelectHint) {
-			tip.add(selected ? XenGuiHelper.tr("mnga.probe.search.state_on") : XenGuiHelper.tr("mnga.probe.search.state_off"));
+			if(selected && probe.batchMode && selectedOnly) {
+				tip.add(XenGuiHelper.tr("mnga.probe.search.state_on_quant"));
+			} else {
+				tip.add(selected ? XenGuiHelper.tr("mnga.probe.search.state_on") : XenGuiHelper.tr("mnga.probe.search.state_off"));
+			}
+		}
+	}
+
+	private void appendQuantStatusLine(List<String> tip, int effectiveCount, boolean isCustomCount) {
+		if(effectiveCount <= 0) {
+			tip.add(XenGuiHelper.tr(probe.isReceiver ? "mnga.probe.tip.cap_none" : "mnga.probe.tip.batch_none"));
+		} else if(isCustomCount) {
+			tip.add(XenGuiHelper.tr(probe.isReceiver ? "mnga.probe.tip.cap_custom" : "mnga.probe.tip.batch_custom", effectiveCount));
+		} else {
+			tip.add(XenGuiHelper.tr(probe.isReceiver ? "mnga.probe.tip.cap_default" : "mnga.probe.tip.batch_default", effectiveCount));
 		}
 	}
 

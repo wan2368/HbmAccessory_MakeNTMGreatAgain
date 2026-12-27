@@ -270,6 +270,11 @@ public class TileEntityHybridCatalyticFractionTower extends TileEntityMachineBas
 
 		if(!canAccommodate(want0, want1)) return;
 
+		if(!com.makentmgreatagain.hook.LongProcessFluidHook.checkAndHandleTankTypeChange(
+				worldObj, xCoord, yCoord, zCoord, null, tanks[0], want0, false)) return;
+		if(!com.makentmgreatagain.hook.LongProcessFluidHook.checkAndHandleTankTypeChange(
+				worldObj, xCoord, yCoord, zCoord, null, tanks[1], want1, false)) return;
+
 		tanks[0].setTankType(want0);
 		tanks[1].setTankType(want1);
 	}

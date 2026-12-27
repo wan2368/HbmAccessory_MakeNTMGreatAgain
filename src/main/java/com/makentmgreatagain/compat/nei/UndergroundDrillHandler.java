@@ -194,6 +194,11 @@ public class UndergroundDrillHandler extends TemplateRecipeHandler {
 	}
 
 	@Override
+	public void loadTransferRects() {
+		transferRects.add(new RecipeTransferRect(new java.awt.Rectangle(147, 1, 18, 18), KEY));
+	}
+
+	@Override
 	public String getGuiTexture() {
 		return RefStrings.MODID + ":textures/gui/nei/gui_nei.png";
 	}

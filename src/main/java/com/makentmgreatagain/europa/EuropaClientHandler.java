@@ -428,7 +428,7 @@ public final class EuropaClientHandler {
 				} else if(smoothedGasVignette > targetVig) {
 					smoothedGasVignette = Math.max(targetVig, smoothedGasVignette - 0.045F);
 				}
-				if(inActiveRoomHere && (smoothedGasFog > 0.025F || serverGasAudioFlags != 0)) {
+				if(inActiveRoomHere && (smoothedGasFog > 0.025F || serverGasAudioFlags != 0 || clientRoomSteam >= 0.005F)) {
 					tickIndoorGasParticlesAndAudio(mc);
 				}
 			}
@@ -530,7 +530,7 @@ public final class EuropaClientHandler {
 		} else if(smoothedGasVignette > targetVig) {
 			smoothedGasVignette = Math.max(targetVig, smoothedGasVignette - 0.045F);
 		}
-		if(smoothedHaze < 0.45F && (smoothedGasFog > 0.025F || serverGasAudioFlags != 0)) {
+		if(smoothedHaze < 0.45F && (smoothedGasFog > 0.025F || serverGasAudioFlags != 0 || clientRoomSteam >= 0.005F)) {
 			tickIndoorGasParticlesAndAudio(mc);
 		}
 	}
@@ -598,6 +598,41 @@ public final class EuropaClientHandler {
 						MathHelper.clamp_float(smoothedGasG * shade, 0.06F, 1.0F),
 						MathHelper.clamp_float(smoothedGasB * shade, 0.06F, 1.0F));
 				mc.effectRenderer.addEffect(fx);
+			}
+		}
+
+		// 1.5 室内高浓度水蒸气：在玩家附近的天花板/高墙面刷轻量原版 dripWater 滴水粒子（零区块重建开销，配合低频真水凝结）
+		if(clientRoomSteam >= 0.005F && mc.gameSettings != null && mc.gameSettings.particleSetting < 2
+				&& (clientTickCounter % 3) == 0) {
+			int dripAttempts = (mc.gameSettings.particleSetting == 1) ? 2 : 4;
+			int px0 = MathHelper.floor_double(player.posX);
+			int py0 = MathHelper.floor_double(player.posY);
+			int pz0 = MathHelper.floor_double(player.posZ);
+			for(int i = 0; i < dripAttempts; i++) {
+				int dx = world.rand.nextInt(13) - 6;
+				int dy = world.rand.nextInt(6);
+				int dz = world.rand.nextInt(13) - 6;
+				int bx = px0 + dx, by = py0 + dy, bz = pz0 + dz;
+				if(by < 2 || by > 252 || !world.blockExists(bx, by, bz)) continue;
+				if(world.getBlock(bx, by, bz).isOpaqueCube()) continue;
+				if(world.canBlockSeeTheSky(bx, by, bz)) continue;
+				// 紧贴天花板底面或贴墙面刷水滴，自然落下
+				if(world.getBlock(bx, by + 1, bz).getMaterial().isSolid()) {
+					world.spawnParticle("dripWater",
+							bx + 0.15D + world.rand.nextDouble() * 0.70D,
+							by + 0.94D,
+							bz + 0.15D + world.rand.nextDouble() * 0.70D,
+							0.0D, 0.0D, 0.0D);
+				} else if(world.getBlock(bx + 1, by, bz).getMaterial().isSolid()
+						|| world.getBlock(bx - 1, by, bz).getMaterial().isSolid()
+						|| world.getBlock(bx, by, bz + 1).getMaterial().isSolid()
+						|| world.getBlock(bx, by, bz - 1).getMaterial().isSolid()) {
+					world.spawnParticle("dripWater",
+							bx + 0.2D + world.rand.nextDouble() * 0.6D,
+							by + 0.2D + world.rand.nextDouble() * 0.6D,
+							bz + 0.2D + world.rand.nextDouble() * 0.6D,
+							0.0D, 0.0D, 0.0D);
+				}
 			}
 		}
 
@@ -731,6 +766,15 @@ public final class EuropaClientHandler {
 				Object o = layer0.get(i);
 				if(o instanceof EntitySplashFX) {
 					EntityFX fx = (EntityFX) o;
+					boolean alreadyDyed = fx.getBlueColorF() <= 0.30F;
+					if(alreadyDyed) {
+						if(fx.onGround) {
+							fx.setParticleTextureIndex(114);
+						}
+						continue;
+					}
+					// 普通淡水花只在出生前 2 tick 判一次是不是酸海，老粒子直接 O(1) 跳过，避免满屋水花每 tick 查世界方块
+					if(fx.ticksExisted > 2) continue;
 					if(isAcidSeawaterSplash(world, fx.posX, fx.posY, fx.posZ)) {
 						boolean fresh = fx.getBlueColorF() > 0.45F;
 						fx.setParticleTextureIndex(fx.onGround ? 114 : 113);
@@ -751,16 +795,19 @@ public final class EuropaClientHandler {
 					}
 				} else if(o instanceof EntityBubbleFX) {
 					EntityFX fx = (EntityFX) o;
+					if(fx.ticksExisted > 2) continue;
 					if(isInsideAcidSeawater(world, fx.posX, fx.posY, fx.posZ)) {
 						fx.setRBGColorF(0.82F, 1.00F, 0.20F);
 					}
 				} else if(o instanceof EntitySuspendFX) {
 					EntityFX fx = (EntityFX) o;
+					if(fx.ticksExisted > 2) continue;
 					if(isInsideAcidSeawater(world, fx.posX, fx.posY, fx.posZ)) {
 						fx.setRBGColorF(0.55F, 0.88F, 0.28F);
 					}
 				} else if(o instanceof EntityDropParticleFX) {
 					EntityFX fx = (EntityFX) o;
+					if(fx.ticksExisted > 2) continue;
 					if(isBelowAcidSeawater(world, fx.posX, fx.posY, fx.posZ)) {
 						fx.setRBGColorF(0.52F, 0.94F, 0.24F);
 					}

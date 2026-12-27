@@ -433,8 +433,9 @@ public class ModRecipes {
 		addNuclearFoodRecipes();
 		// 6 种原版木板藏酒柜工作台合成
 		addWineCabinetRecipes();
-		// 金坷垃催熟炸弹（催熟炸弹 + 金坷垃）+ 巨型 HBM 植物茎干燃料热值
+		// 金坷垃催熟炸弹（催熟炸弹 + 金坷垃）+ 巨型 HBM 植物茎干燃料热值 + 核子魔鬼椒工作台配方
 		addJinkelaCraftingRecipe();
+		com.makentmgreatagain.recipes.GiantFloraRecipes.addWorkbenchRecipes();
 		com.makentmgreatagain.recipes.GiantFloraRecipes.registerFuelHandler();
 
 		// 大型离心机：灰尘、铁粉、铀粉、水、重砂精矿、铂族精矿、氯气、盐酸、四氯化钛、钛粉、锆粉、铍粉、小撮钕粉、小撮镧粉、铈粉、钍粉、铀粉、金粉、铋粉、铋粒、硫粉、粗铂液、镉粉、铜粉、硫酸锌溶液、铂粉、硫酸、氢氧化钴、石膏、盐水、白砷、硫酸钠
@@ -1209,7 +1210,7 @@ public class ModRecipes {
 		ItemStack wireCopper = new ItemStack(com.hbm.items.ModItems.wire_fine, 1, Mats.MAT_MINGRADE.id);
 		ItemStack capacitor = new ItemStack(com.hbm.items.ModItems.circuit, 1, EnumCircuitType.CAPACITOR.ordinal());
 
-		GameRegistry.addShapedRecipe(new ItemStack(ModItems.electric_fork, 1),
+		GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(ModItems.electric_fork, 1),
 				"XAX",
 				"BCB",
 				"DSD",
@@ -1218,7 +1219,7 @@ public class ModRecipes {
 				'B', com.hbm.items.ModItems.coil_gold,                  // 金线圈
 				'C', com.hbm.items.ModItems.elec_sword,                  // 电棍
 				'D', capacitor,                                          // 电容器
-				'S', com.hbm.items.ModItems.ingot_polymer);              // 聚合物锭
+				'S', ANY_PLASTIC.ingot()));                              // 聚合物锭 / 电木锭等价
 	}
 
 	/** 动力装甲电池组 Mk4 */
@@ -1243,28 +1244,24 @@ public class ModRecipes {
 			'A', ModItems.armor_battery_mk4,
 			'B', new ItemStack(com.hbm.items.ModItems.battery_pack, 1, ItemBatteryPack.EnumBatteryPack.CAPACITOR_SPARK.ordinal()));
 	}
-	/** 复合材料储罐（ingotPolymer / ingotBakelite 两条图案） */
+	/** 复合材料储罐（聚合物锭 / 电木锭等价且支持混放） */
 	public static void addCompositeTankRecipe() {
 
 		ItemStack tungstenCrate = new ItemStack(com.hbm.blocks.ModBlocks.crate_tungsten, 1);
 		ItemStack reacher = new ItemStack(com.hbm.items.ModItems.reacher, 1);
 		ItemStack fiberglass = new ItemStack(com.hbm.items.ModItems.ingot_fiberglass, 1);
 
-		String[] plastics = new String[] { "ingotPolymer", "ingotBakelite" };
-
-		for(String plastic : plastics) {
-			GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(ModItems.composite_tank, 1),
-					"%+%",
-					"-@-",
-					"%-%",
-					'%', plastic,
-					'+', reacher,
-					'-', fiberglass,
-					'@', tungstenCrate));
-		}
+		GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(ModItems.composite_tank, 1),
+				"%+%",
+				"-@-",
+				"%-%",
+				'%', ANY_PLASTIC.ingot(),
+				'+', reacher,
+				'-', fiberglass,
+				'@', tungstenCrate));
 	}
 
-	/** 自动灭火器 */
+	/** 自动灭火器（聚合物锭 / 电木锭等价且支持混放） */
 	public static void addAutoExtinguisherRecipe() {
 
 		ItemStack steelTank = new ItemStack(com.hbm.items.ModItems.tank_steel, 1);
@@ -1272,17 +1269,15 @@ public class ModRecipes {
 		ItemStack barrel = new ItemStack(com.hbm.items.ModItems.fluid_barrel_empty, 1);
 		ItemStack thruster = new ItemStack(com.hbm.items.ModItems.thruster_small, 1);
 
-		for(String plastic : new String[] { "ingotPolymer", "ingotBakelite" }) {
-			GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(ModItems.auto_extinguisher, 1),
-					"%+%",
-					"-@-",
-					"%!%",
-					'%', plastic,
-					'+', steelTank,
-					'-', aluPlate,
-					'@', barrel,
-					'!', thruster));
-		}
+		GameRegistry.addRecipe(new ShapedOreRecipe(new ItemStack(ModItems.auto_extinguisher, 1),
+				"%+%",
+				"-@-",
+				"%!%",
+				'%', ANY_PLASTIC.ingot(),
+				'+', steelTank,
+				'-', aluPlate,
+				'@', barrel,
+				'!', thruster));
 	}
 
 	/** 电力悬浮作业背包 */
@@ -2809,6 +2804,14 @@ public class ModRecipes {
 				"IPI", "I I", "IPI",
 				'I', new ItemStack(ModItems.plate_cast_zircaloy_ti),
 				'P', "ingotRubber"));
+		}
+		// 锆钛电极（1000 耐久）：对齐原版电弧电极 1×3 竖排工作台配方（上/下锆钛合金锭 + 中间高级合金锭）
+		if(ModItems.zircaloy_ti_electrode != null && ModItems.ingot_zircaloy_ti != null
+				&& ModItems.ingot_advanced_alloy != null) {
+			GameRegistry.addShapedRecipe(new ItemStack(ModItems.zircaloy_ti_electrode, 1),
+				"Z", "A", "Z",
+				'Z', new ItemStack(ModItems.ingot_zircaloy_ti),
+				'A', new ItemStack(ModItems.ingot_advanced_alloy));
 		}
 		// 熔化锆钛电弧电极回炉熔炼：恢复 1× 锆钛合金锭（对齐 HBM 原版熔化电极回收）
 		if(ModItems.zircaloy_ti_electrode_burnt != null) {
@@ -5554,10 +5557,14 @@ public class ModRecipes {
 		step("giantFloraShredder",         com.makentmgreatagain.recipes.GiantFloraRecipes::addShredderRecipes);
 		step("giantFloraLiquefaction",     com.makentmgreatagain.recipes.GiantFloraRecipes::addLiquefactionRecipes);
 		step("giantFloraCrystallizer",     com.makentmgreatagain.recipes.GiantFloraRecipes::addCrystallizerRecipes);
+		step("giantFloraMixer",            com.makentmgreatagain.recipes.GiantFloraRecipes::addMixerRecipes);
 		step("giantFloraChemical",         com.makentmgreatagain.recipes.GiantFloraRecipes::addChemicalPlantRecipes);
+		step("giantFloraAssembly",         com.makentmgreatagain.recipes.GiantFloraRecipes::addAssemblyRecipes);
 		step("alexandriteChemical",        ModRecipes::addAlexandriteChemicalRecipes);
 		step("xenCrystalBreeder",          ModRecipes::addXenCrystalBreederRecipe);
 		step("xenCrystalOutgasser",        ModRecipes::addXenCrystalOutgasserRecipe);
+		step("longProcessDisposalChem",    com.makentmgreatagain.recipes.LongProcessDisposalRecipes::registerChemicalPlantRecipes);
+		step("longProcessDisposalSolid",   com.makentmgreatagain.recipes.LongProcessDisposalRecipes::registerSolidificationRecipes);
 		step("xenCrystalChemical",         ModRecipes::addXenCrystalChemicalRecipe);
 		step("zircaloyTiRotary",           ModRecipes::addZircaloyTiRotaryRecipes);
 		step("zircaloyTiAssembly",         ModRecipes::addZircaloyTiAssemblyRecipes);
@@ -5571,6 +5578,7 @@ public class ModRecipes {
 		step("basaltShredder",             ModRecipes::addBasaltShredderRecipe);
 		step("basaltBauxiteCrystallizer",  ModRecipes::addBasaltBauxiteCrystallizerRecipes);
 		step("acidOreWasherAssembly",      ModRecipes::addAcidOreWasherAssemblyRecipe);
+		step("ntmCompatMachines",          com.makentmgreatagain.compat.NTMCompat::registerMachineRecipes);
 		step("undergroundDrillAssembly",   ModRecipes::addUndergroundDrillAssemblyRecipe);
 
 		MakeNTMGreatAgain.LOG.info("postInit 兜底注入完成（若 config/hbmRecipes 存在玩家版配置，本次注入即为生效来源）");
@@ -8243,9 +8251,8 @@ public class ModRecipes {
 	}
 
 	/**
-	 * 锆钛耐蚀合金装配机配方（电弧电极 + 高性价比热工/耐高温耗材路线）：
+	 * 锆钛耐蚀合金装配机配方（高性价比热工/耐高温耗材路线；锆钛电极已改回工作台 1×3 竖排配方）：
 	 * <ul>
-	 *   <li>锆钛耐蚀电弧电极（1000 耐久）：2× 锆钛铸板 + 2× 锆钛管 + 4× 石墨粉；</li>
 	 *   <li>压水堆热交换器高产版 ×6：2× 锆钛管 + 2× 铜铸板 + 1× 电动马达；</li>
 	 *   <li>耐火砖批量产线 ×24：1× 锆钛板 + 8× 黏土球 + 4× 石棉粉 + 4× 任意焦炭/煤炭粉。</li>
 	 * </ul>
@@ -8253,18 +8260,11 @@ public class ModRecipes {
 	public static void addZircaloyTiAssemblyRecipes() {
 		if(AssemblyMachineRecipes.INSTANCE == null) return;
 
-		if(ModItems.zircaloy_ti_electrode != null && ModItems.plate_cast_zircaloy_ti != null
-				&& ModItems.pipe_zircaloy_ti != null && ModItems.powder_graphite != null
-				&& !hasGenericRecipe(AssemblyMachineRecipes.INSTANCE, "makentmgreatagain.assembly.zircaloyElectrode")) {
-			RecipeRegistrar.add(AssemblyMachineRecipes.INSTANCE,
-					new GenericRecipe("makentmgreatagain.assembly.zircaloyElectrode")
-							.setup(200, 1_500L)
-							.setIcon(ModItems.zircaloy_ti_electrode)
-							.outputItems(new ItemStack(ModItems.zircaloy_ti_electrode, 1))
-							.inputItems(
-									new ComparableStack(ModItems.plate_cast_zircaloy_ti, 2),
-									new ComparableStack(ModItems.pipe_zircaloy_ti, 2),
-									new ComparableStack(ModItems.powder_graphite, 4)));
+		// 若旧版 config/hbmRecipes/hbmAssemblyMachine.json 残留了已下线的锆钛电极装配机配方，顺手摘除
+		Object staleElectrode = AssemblyMachineRecipes.INSTANCE.recipeNameMap.remove("makentmgreatagain.assembly.zircaloyElectrode");
+		if(staleElectrode != null) {
+			AssemblyMachineRecipes.INSTANCE.recipeOrderedList.remove(staleElectrode);
+			com.makentmgreatagain.compat.HBMVersionCompat.removeGlobalIndex("makentmgreatagain.assembly.zircaloyElectrode");
 		}
 
 		if(ModItems.pipe_zircaloy_ti != null && com.hbm.blocks.ModBlocks.pwr_heatex != null

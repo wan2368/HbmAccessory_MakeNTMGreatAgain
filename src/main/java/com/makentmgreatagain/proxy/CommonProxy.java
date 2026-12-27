@@ -115,6 +115,9 @@ public class CommonProxy {
         cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
                 com.makentmgreatagain.entity.EntityFlammableSnowball.class,
                 "mnga_flammable_snowball", 23, MakeNTMGreatAgain.instance, 64, 10, true);
+        cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
+                com.makentmgreatagain.europa.EntityAcidFishHook.class,
+                "mnga_acid_fish_hook", 24, MakeNTMGreatAgain.instance, 64, 3, true);
     }
 
     /** 主初始化：注册本模组自己的合成配方（原版工作台配方，不依赖 HBM）。 */
@@ -184,6 +187,15 @@ public class CommonProxy {
                 new com.makentmgreatagain.blocks.BlockGasHydrateDeposit.FlameDamageHandler();
         cpw.mods.fml.common.FMLCommonHandler.instance().bus().register(gasHydrateFlameHandler);
         MinecraftForge.EVENT_BUS.register(gasHydrateFlameHandler);
+
+        // 《巫师 3：血与酒 × 石之心》彩蛋与成就事件处理器（双总线注册）
+        com.makentmgreatagain.hook.WitcherEasterEggHandler witcherHandler =
+                new com.makentmgreatagain.hook.WitcherEasterEggHandler();
+        MinecraftForge.EVENT_BUS.register(witcherHandler);
+        cpw.mods.fml.common.FMLCommonHandler.instance().bus().register(witcherHandler);
+
+        // 长流程模式流体闭环防清空与破坏兜底事件（仅 Forge 总线）
+        MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.hook.LongProcessFluidEventHandler());
 
         // 发射器支持直接掷出成品酒瓶
         if(com.makentmgreatagain.init.ModItems.industrial_bottle != null) {

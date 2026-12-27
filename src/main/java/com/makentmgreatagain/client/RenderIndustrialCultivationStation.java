@@ -154,9 +154,14 @@ public class RenderIndustrialCultivationStation extends TileEntitySpecialRendere
 				continue;
 			}
 
-			// B2. HBM 毛地黄 / 烟草 / 颠茄：单格花（保留原始 meta；烟草按 BlockNTMFlower 原生规则做草色染色）
-			if(TileEntityIndustrialCultivationStation.isHbmSpecialFlower(stack)) {
-				IIcon icon = safeGetIcon(ModBlocks.plant_flower, 0, stack.getItemDamage());
+			// B2. HBM 毛地黄 / 烟草 / 颠茄 & 航天版野薄荷 & 野生核子魔鬼椒：单格花/丛
+			if(TileEntityIndustrialCultivationStation.isHbmSpecialFlower(stack)
+					|| TileEntityIndustrialCultivationStation.isSpaceWildMint(stack)
+					|| TileEntityIndustrialCultivationStation.isWildNuclearChili(stack)) {
+				Block flowerBlk = TileEntityIndustrialCultivationStation.isWildNuclearChili(stack)
+						? com.makentmgreatagain.init.ModBlocks.wild_nuclear_chili
+						: ModBlocks.plant_flower;
+				IIcon icon = safeGetIcon(flowerBlk, 0, stack.getItemDamage());
 				if(icon != null) {
 					boolean tinted = TileEntityIndustrialCultivationStation.isHbmTobacco(stack);
 					double h = 0.25D + (tinted ? 0.65D : 0.60D) * ratio;

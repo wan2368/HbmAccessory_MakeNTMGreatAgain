@@ -929,7 +929,9 @@ public class ItemCustomForgeSword extends ItemSword {
 			}
 		}
 
-		out.attackDamage = (out.state == STATE_RAW_BLANK) ? 2.0F : Math.max(4.0F, finalAtk);
+		// 湖女之剑（Aerondight）永久成长攻击力加成直接并入基础面板
+		float aeroBonus = (out.state == STATE_RAW_BLANK) ? 0.0F : WitcherSwordEasterEggs.getAerondightBonus(stack);
+		out.attackDamage = (out.state == STATE_RAW_BLANK) ? 2.0F : Math.max(4.0F, finalAtk + aeroBonus);
 		out.attackSpeedBonus = Math.max(-0.35F, Math.min(0.65F, speed));
 		out.armorPierce = (out.state == STATE_RAW_BLANK) ? 0.0F : pierce;
 		out.toughness = tough;
@@ -1302,6 +1304,7 @@ public class ItemCustomForgeSword extends ItemSword {
 			String spdStr = String.format(Locale.ROOT, "%+.0f%%", Float.valueOf(st.attackSpeedBonus * 100.0F));
 			list.add(EnumChatFormatting.GRAY + StatCollector.translateToLocalFormatted(
 					"mnga.forgesword.tooltip.combat_line", pierceStr, spdStr));
+			WitcherSwordEasterEggs.appendSwordTooltip(stack, list);
 		}
 
 		// ===== 后半段（按住 Shift 展开）：重心/工艺、攻击附带/破坏转化、词条协同与部件特性 =====

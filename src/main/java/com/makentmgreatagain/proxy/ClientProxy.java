@@ -228,6 +228,10 @@ public class ClientProxy extends CommonProxy {
                 com.makentmgreatagain.europa.EntityAcidHoverboat.class,
                 new com.makentmgreatagain.client.RenderAcidHoverboat());
         cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
+                com.makentmgreatagain.europa.EntityAcidFishHook.class,
+                new com.makentmgreatagain.client.RenderAcidFishHook());
+        MinecraftForge.EVENT_BUS.register(new com.makentmgreatagain.client.RenderAcidFishHook.ThirdPersonRodGuard());
+        cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
                 com.makentmgreatagain.europa.entity.EntityFluorofin.class,
                 new com.makentmgreatagain.client.RenderEuropaFish(
                         new com.makentmgreatagain.client.ModelFluorofin(), "fluorofin", 0.25F, 0.90F));

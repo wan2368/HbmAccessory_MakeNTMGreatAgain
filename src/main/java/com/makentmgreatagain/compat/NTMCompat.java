@@ -44,13 +44,18 @@ public final class NTMCompat {
     private NTMCompat() {
     }
 
-    /** 由 CommonProxy.postInit 调用，注册全部与 HBM 相关的配方。 */
+    /** 由 CommonProxy.postInit 调用，注册工作台与全部 HBM 机器配方。 */
     public static void init() {
-        addGraphiteDiamondRecipe();
         addCmbElectrodeRecipe();
-        addMethChainRecipes();
+        registerMachineRecipes();
 
         MakeNTMGreatAgain.LOG.info("NTMCompat: HBM-related recipes registered.");
+    }
+
+    /** 注册全部可被 HBM SerializableRecipe 清空重建的机器配方（幂等，供重载/联机同步兜底调用）。 */
+    public static void registerMachineRecipes() {
+        addGraphiteDiamondRecipe();
+        addMethChainRecipes();
     }
 
     /** 甲胺、苯基丙酮、甲基苯丙胺粗品、甲基苯丙胺晶体、药片 */
@@ -113,12 +118,15 @@ public final class NTMCompat {
                 })
         );
 
-        // 甲基苯丙胺晶体
-        CrystallizerRecipes.registerRecipe(
-                new RecipesCommon.ComparableStack(com.makentmgreatagain.init.ModItems.meth_impure),
-                new CrystallizerRecipe(crystal, 200).setReq(1),
-                new FluidStack(Fluids.SOLVENT, 500)
-        );
+        // 甲基苯丙胺晶体（幂等判重）
+        ItemStack methImpureStack = new ItemStack(com.makentmgreatagain.init.ModItems.meth_impure);
+        if (CrystallizerRecipes.getOutput(methImpureStack, Fluids.SOLVENT) == null) {
+            CrystallizerRecipes.registerRecipe(
+                    new RecipesCommon.ComparableStack(methImpureStack),
+                    new CrystallizerRecipe(crystal, 200).setReq(1),
+                    new FluidStack(Fluids.SOLVENT, 500)
+            );
+        }
 
         // 药片
         RecipeRegistrar.add(AssemblyMachineRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.meth_pill")
@@ -147,11 +155,17 @@ public final class NTMCompat {
         MakeNTMGreatAgain.LOG.info("Added shaped recipe: CMB Electrode");
     }
 
-    /** 钻石 */
-    private static void addGraphiteDiamondRecipe() {
+    /** 冲压机平模：石墨锭 -> 钻石（幂等判重，避免重载/同步丢失）。 */
+    public static void addGraphiteDiamondRecipe() {
+        if (PressRecipes.recipes == null) return;
+        RecipesCommon.ComparableStack key = new RecipesCommon.ComparableStack(ModItems.ingot_graphite);
+        com.hbm.util.Tuple.Pair<RecipesCommon.AStack, ItemStamp.StampType> pairKey =
+                new com.hbm.util.Tuple.Pair<RecipesCommon.AStack, ItemStamp.StampType>(key, ItemStamp.StampType.FLAT);
+        if (PressRecipes.recipes.containsKey(pairKey)) return;
+
         PressRecipes.makeRecipe(
                 ItemStamp.StampType.FLAT,
-                new RecipesCommon.ComparableStack(ModItems.ingot_graphite),
+                key,
                 new ItemStack(Items.diamond)
         );
 

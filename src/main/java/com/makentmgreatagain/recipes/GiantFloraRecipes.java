@@ -2,24 +2,30 @@ package com.makentmgreatagain.recipes;
 
 import com.hbm.blocks.generic.BlockNTMFlower.EnumFlowerType;
 import com.hbm.inventory.FluidStack;
+import com.hbm.inventory.RecipesCommon.AStack;
 import com.hbm.inventory.RecipesCommon.ComparableStack;
 import com.hbm.inventory.fluid.FluidType;
 import com.hbm.inventory.fluid.Fluids;
+import com.hbm.inventory.recipes.AssemblyMachineRecipes;
 import com.hbm.inventory.recipes.ChemicalPlantRecipes;
 import com.hbm.inventory.recipes.CrystallizerRecipes;
 import com.hbm.inventory.recipes.LiquefactionRecipes;
+import com.hbm.inventory.recipes.MixerRecipes;
 import com.hbm.inventory.recipes.ShredderRecipes;
 import com.hbm.inventory.recipes.loader.GenericRecipe;
 import com.hbm.inventory.recipes.loader.GenericRecipes;
 import com.hbm.items.ItemEnums.EnumPlantType;
 import com.makentmgreatagain.MakeNTMGreatAgain;
 import com.makentmgreatagain.blocks.BlockGiantHbmFlora;
+import com.makentmgreatagain.compat.SpaceFloraCompat;
 import com.makentmgreatagain.init.ModBlocks;
 import com.makentmgreatagain.init.ModFluids;
+import com.makentmgreatagain.init.ModItems;
 
 import cpw.mods.fml.common.IFuelHandler;
 import cpw.mods.fml.common.registry.GameRegistry;
 import net.minecraft.block.Block;
+import net.minecraft.init.Items;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 
@@ -120,6 +126,22 @@ public final class GiantFloraRecipes {
 					new ItemStack(com.hbm.items.ModItems.powder_poison, 3));
 		}
 
+		// 航天版巨型薄荷 → 高倍拆回薄荷叶
+		if(SpaceFloraCompat.hasMint() && SpaceFloraCompat.getMintLeaves() != null) {
+			ShredderRecipes.setRecipe(stemKey(BlockGiantHbmFlora.STEM_MINT),
+					new ItemStack(SpaceFloraCompat.getMintLeaves(), 5));
+			ShredderRecipes.setRecipe(canopyKey(BlockGiantHbmFlora.CANOPY_MINT),
+					new ItemStack(SpaceFloraCompat.getMintLeaves(), 3));
+		}
+
+		// 巨型核子魔鬼椒 → 高倍拆回核子魔鬼椒
+		if(ModItems.nuclear_chili != null) {
+			ShredderRecipes.setRecipe(stemKey(BlockGiantHbmFlora.STEM_CHILI),
+					new ItemStack(ModItems.nuclear_chili, 5));
+			ShredderRecipes.setRecipe(canopyKey(BlockGiantHbmFlora.CANOPY_CHILI),
+					new ItemStack(ModItems.nuclear_chili, 3));
+		}
+
 		ShredderRecipes.neiShredderRecipes = null;
 	}
 
@@ -139,6 +161,21 @@ public final class GiantFloraRecipes {
 		putLiquefy(canopyKey(BlockGiantHbmFlora.CANOPY_TOBACCO),     new FluidStack(Fluids.ETHANOL, 350));
 		putLiquefy(stemKey(BlockGiantHbmFlora.STEM_NIGHTSHADE),      new FluidStack(Fluids.BIOGAS, 350));
 		putLiquefy(canopyKey(BlockGiantHbmFlora.CANOPY_NIGHTSHADE),  new FluidStack(Fluids.COLLOID, 300));
+		if(SpaceFloraCompat.hasMint()) {
+			if(Fluids.CRYOGEL != null) {
+				putLiquefy(stemKey(BlockGiantHbmFlora.STEM_MINT),    new FluidStack(Fluids.CRYOGEL, 250));
+			}
+			if(Fluids.COOLANT != null) {
+				putLiquefy(canopyKey(BlockGiantHbmFlora.CANOPY_MINT), new FluidStack(Fluids.COOLANT, 400));
+			}
+		}
+		// 巨型核子魔鬼椒 → 柴油 / 生物燃料
+		if(Fluids.DIESEL != null) {
+			putLiquefy(stemKey(BlockGiantHbmFlora.STEM_CHILI),   new FluidStack(Fluids.DIESEL, 300));
+		}
+		if(Fluids.BIOFUEL != null) {
+			putLiquefy(canopyKey(BlockGiantHbmFlora.CANOPY_CHILI), new FluidStack(Fluids.BIOFUEL, 450));
+		}
 	}
 
 	private static void putLiquefy(ComparableStack key, FluidStack out) {
@@ -180,6 +217,113 @@ public final class GiantFloraRecipes {
 					canopyKey(BlockGiantHbmFlora.CANOPY_FOXGLOVE_STAMEN),
 					new CrystallizerRecipes.CrystallizerRecipe(new ItemStack(com.hbm.items.ModItems.pill_herbal, 2), 120).setReq(1),
 					new FluidStack(Fluids.ETHANOL, 500));
+		}
+
+		// 核子魔鬼椒 & 巨型魔鬼椒 → 结晶器提取辣椒素晶体
+		if(ModItems.capsaicin_crystal != null && Fluids.ETHANOL != null) {
+			if(ModItems.nuclear_chili != null) {
+				CrystallizerRecipes.registerRecipe(
+						new ComparableStack(ModItems.nuclear_chili),
+						new CrystallizerRecipes.CrystallizerRecipe(new ItemStack(ModItems.capsaicin_crystal, 2), 120).setReq(4),
+						new FluidStack(Fluids.ETHANOL, 500));
+			}
+			CrystallizerRecipes.registerRecipe(
+					stemKey(BlockGiantHbmFlora.STEM_CHILI),
+					new CrystallizerRecipes.CrystallizerRecipe(new ItemStack(ModItems.capsaicin_crystal, 5), 140).setReq(2),
+					new FluidStack(Fluids.ETHANOL, 500));
+			CrystallizerRecipes.registerRecipe(
+					canopyKey(BlockGiantHbmFlora.CANOPY_CHILI),
+					new CrystallizerRecipes.CrystallizerRecipe(new ItemStack(ModItems.capsaicin_crystal, 4), 140).setReq(4),
+					new FluidStack(Fluids.ETHANOL, 500));
+		}
+	}
+
+	// ==================== 3B. 工业搅拌机（辣椒素晶体提质柴油） ====================
+
+	private static class ChiliMixerRecipe extends MixerRecipes.MixerRecipe {
+		ChiliMixerRecipe(int output, int processTime) {
+			super(output, processTime);
+		}
+	}
+
+	public static void addMixerRecipes() {
+		if(ModItems.capsaicin_crystal == null) return;
+		if(Fluids.DIESEL == null || Fluids.ETHANOL == null || Fluids.DIESEL_REFORM == null) return;
+
+		// 柴油 1,000 mB + 乙醇 500 mB + 辣椒素晶体 ×2 → 高十六烷值柴油 1,250 mB
+		ChiliMixerRecipe r = new ChiliMixerRecipe(1250, 100);
+		r.input1 = new FluidStack(Fluids.DIESEL, 1000);
+		r.input2 = new FluidStack(Fluids.ETHANOL, 500);
+		r.solidInput = new ComparableStack(ModItems.capsaicin_crystal, 2);
+
+		MixerRecipes.MixerRecipe[] existing = MixerRecipes.getOutput(Fluids.DIESEL_REFORM);
+		if(existing != null) {
+			for(MixerRecipes.MixerRecipe cur : existing) {
+				if(cur != null && cur.output == r.output
+						&& sameFluid(cur.input1, r.input1)
+						&& sameFluid(cur.input2, r.input2)
+						&& sameSolid(cur.solidInput, r.solidInput)) {
+					return;
+				}
+			}
+			MixerRecipes.MixerRecipe[] merged = new MixerRecipes.MixerRecipe[existing.length + 1];
+			System.arraycopy(existing, 0, merged, 0, existing.length);
+			merged[existing.length] = r;
+			MixerRecipes.register(Fluids.DIESEL_REFORM, merged);
+		} else {
+			MixerRecipes.register(Fluids.DIESEL_REFORM, r);
+		}
+	}
+
+	private static boolean sameFluid(FluidStack a, FluidStack b) {
+		if(a == null || b == null) return a == b;
+		return a.type == b.type && a.fill == b.fill;
+	}
+
+	private static boolean sameSolid(AStack a, AStack b) {
+		if(a == null || b == null) return a == b;
+		return a.equals(b);
+	}
+
+	// ==================== 3C. 装配机（军工凝固汽油灌装） ====================
+
+	public static void addAssemblyRecipes() {
+		if(AssemblyMachineRecipes.INSTANCE == null) return;
+		if(ModItems.capsaicin_crystal == null
+				|| com.hbm.items.ModItems.canister_empty == null
+				|| com.hbm.items.ModItems.canister_napalm == null
+				|| Fluids.DIESEL == null) return;
+
+		final String name = "makentmgreatagain.ass.capsaicin_napalm";
+		if(has(AssemblyMachineRecipes.INSTANCE, name)) return;
+
+		RecipeRegistrar.add(AssemblyMachineRecipes.INSTANCE, new GenericRecipe(name)
+				.setup(100, 500L)
+				.setIcon(com.hbm.items.ModItems.canister_napalm)
+				.inputItems(
+						new ComparableStack(ModItems.capsaicin_crystal, 2),
+						new ComparableStack(com.hbm.items.ModItems.canister_empty, 1))
+				.inputFluids(new FluidStack(Fluids.DIESEL, 500))
+				.outputItems(new ItemStack(com.hbm.items.ModItems.canister_napalm, 1)));
+	}
+
+	// ==================== 3D. 工作台（核子红油辣酱 / 军用辣椒喷雾罐） ====================
+
+	public static void addWorkbenchRecipes() {
+		if(ModItems.nuclear_chili_sauce != null && ModItems.nuclear_chili != null && ModItems.capsaicin_crystal != null) {
+			GameRegistry.addShapelessRecipe(new ItemStack(ModItems.nuclear_chili_sauce, 1),
+					ModItems.nuclear_chili, ModItems.nuclear_chili, ModItems.nuclear_chili, ModItems.nuclear_chili,
+					ModItems.capsaicin_crystal, Items.sugar, Items.glass_bottle);
+		}
+		if(ModItems.pepper_spray != null && ModItems.capsaicin_crystal != null
+				&& com.hbm.items.ModItems.plate_steel != null) {
+			GameRegistry.addShapedRecipe(new ItemStack(ModItems.pepper_spray, 1),
+					" I ",
+					"SCS",
+					"CCC",
+					'I', Items.iron_ingot,
+					'S', com.hbm.items.ModItems.plate_steel,
+					'C', ModItems.capsaicin_crystal);
 		}
 	}
 
@@ -390,6 +534,44 @@ public final class GiantFloraRecipes {
 					.outputItems(
 							new ItemStack(com.hbm.items.ModItems.syringe_poison, 4),
 							new ItemStack(com.hbm.items.ModItems.powder_poison, 4)));
+			addedAny = true;
+		}
+
+		// 4.13 航天版巨型薄荷 → 蒸汽蒸馏提纯薄荷醇晶体 + 冷却液
+		Item menthol = SpaceFloraCompat.getIngotMenthol();
+		if(SpaceFloraCompat.hasMint() && menthol != null
+				&& Fluids.STEAM != null && Fluids.COOLANT != null
+				&& !has(ChemicalPlantRecipes.INSTANCE, "makentmgreatagain.chem.giant_mint_menthol")) {
+			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.giant_mint_menthol")
+					.setupNamed(120, 400L)
+					.setIcon(menthol)
+					.inputItems(
+							stemIn(BlockGiantHbmFlora.STEM_MINT, 2),
+							canopyIn(BlockGiantHbmFlora.CANOPY_MINT, 4))
+					.inputFluids(new FluidStack(Fluids.STEAM, 500))
+					.outputItems(new ItemStack(menthol, 6))
+					.outputFluids(new FluidStack(Fluids.COOLANT, 250)));
+			addedAny = true;
+		}
+
+		// 4.14 核子魔鬼椒唯一化工厂配方：辣椒素热化制烈焰粉 + 红磷粉
+		if(ModItems.capsaicin_crystal != null
+				&& com.hbm.items.ModItems.sulfur != null
+				&& com.hbm.items.ModItems.powder_coal != null
+				&& com.hbm.items.ModItems.powder_fire != null
+				&& Fluids.STEAM != null
+				&& !has(ChemicalPlantRecipes.INSTANCE, "makentmgreatagain.chem.capsaicin_blaze")) {
+			RecipeRegistrar.add(ChemicalPlantRecipes.INSTANCE, new GenericRecipe("makentmgreatagain.chem.capsaicin_blaze")
+					.setupNamed(120, 400L)
+					.setIcon(Items.blaze_powder)
+					.inputItems(
+							new ComparableStack(ModItems.capsaicin_crystal, 2),
+							new ComparableStack(com.hbm.items.ModItems.sulfur, 2),
+							new ComparableStack(com.hbm.items.ModItems.powder_coal, 2))
+					.inputFluids(new FluidStack(Fluids.STEAM, 250))
+					.outputItems(
+							new ItemStack(Items.blaze_powder, 4),
+							new ItemStack(com.hbm.items.ModItems.powder_fire, 1)));
 			addedAny = true;
 		}
 

@@ -132,6 +132,7 @@ public class DistillTowerHandler extends TemplateRecipeHandler {
 	@Override
 	public void loadTransferRects() {
 		transferRects.add(new RecipeTransferRect(new Rectangle(40, 15, 32, 32), getHandlerKey()));
+		transferRects.add(new RecipeTransferRect(new Rectangle(147, 1, 18, 18), getHandlerKey()));
 	}
 
 	@Override

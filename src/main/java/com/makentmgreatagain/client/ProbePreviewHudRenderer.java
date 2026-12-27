@@ -103,17 +103,30 @@ public class ProbePreviewHudRenderer {
 					+ StatCollector.translateToLocalFormatted("mnga.linker.preview.targets", probe.targets.size());
 
 		List<ItemStack> configured = new ArrayList<ItemStack>();
-		for(ItemStack s : probe.filters) {
-			if(s != null) configured.add(s);
+		List<Integer> configuredCounts = new ArrayList<Integer>();
+		for(int i = 0; i < probe.filters.length; i++) {
+			ItemStack s = probe.filters[i];
+			if(s != null) {
+				configured.add(s);
+				configuredCounts.add(Integer.valueOf(probe.getEffectiveSlotDisplayCount(i)));
+			}
 		}
-		for(ItemStack s : probe.nbtFilters) {
-			if(s != null) configured.add(s);
+		for(int i = 0; i < probe.nbtFilters.size(); i++) {
+			ItemStack s = probe.nbtFilters.get(i);
+			if(s != null) {
+				configured.add(s);
+				configuredCounts.add(Integer.valueOf(probe.getEffectiveNbtDisplayCount(i)));
+			}
 		}
 
 		List<DisplayRow> rows = new ArrayList<DisplayRow>();
 		if(configured.isEmpty()) {
 			String allKey = probe.isReceiver ? "mnga.linker.preview.any_item_recv" : "mnga.linker.preview.any_item_send";
-			rows.add(new DisplayRow(new EntryCell(EnumChatFormatting.AQUA + StatCollector.translateToLocal(allKey), null, false), null));
+			String extra = "";
+			if(probe.batchMode && probe.getGlobalLimitValue() > 0) {
+				extra = EnumChatFormatting.AQUA + " x" + probe.getGlobalLimitValue();
+			}
+			rows.add(new DisplayRow(new EntryCell(EnumChatFormatting.AQUA + StatCollector.translateToLocal(allKey) + extra, null, false), null));
 		} else {
 			if(!compactShift) {
 				String headerKey;
@@ -126,10 +139,12 @@ public class ProbePreviewHudRenderer {
 			}
 
 			List<EntryCell> cells = new ArrayList<EntryCell>(configured.size());
-			for(ItemStack st : configured) {
+			for(int i = 0; i < configured.size(); i++) {
+				ItemStack st = configured.get(i);
+				int cnt = configuredCounts.get(i).intValue();
 				String name = st.getDisplayName();
 				String display = name;
-				if(st.stackSize > 1) display += EnumChatFormatting.GRAY + " x" + st.stackSize;
+				if(cnt > 0) display += EnumChatFormatting.GRAY + " x" + cnt;
 				cells.add(new EntryCell(EnumChatFormatting.WHITE + display, st, isShortName(display)));
 			}
 			appendPackedRows(rows, cells, compactShift, configured.size());

@@ -930,6 +930,95 @@ public class IndustrialBrewerHandler extends TemplateRecipeHandler {
 						milkList, sweetList,
 						stackList(new ItemStack(Items.melon), new ItemStack(Blocks.leaves, 1, 3))),
 				null);
+		if(com.makentmgreatagain.init.ModItems.nuclear_chili != null) {
+			addCatalogBrewEntry(list, "地狱椒烈酒",
+					fluidList(Fluids.ETHANOL, Fluids.WATER),
+					Arrays.<List<ItemStack>>asList(
+							stackList(new ItemStack(com.makentmgreatagain.init.ModItems.nuclear_chili),
+									safeItem(com.makentmgreatagain.init.ModItems.capsaicin_crystal)),
+							sweetList),
+					null);
+		}
+
+		// 《巫师 3》陶森特「白狼特酿」与 12 种经典猎魔人魔药
+		addCatalogBrewEntry(list, "白鸦葡萄园 · 白狼特酿",
+				fluidList(ModFluids.FRUIT_MUST != null ? ModFluids.FRUIT_MUST.type : Fluids.WATER, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.apple), new ItemStack(Items.golden_apple)),
+						stackList(new ItemStack(Items.bone))),
+				oakAgingList());
+		addCatalogBrewEntry(list, "燕子",
+				fluidList(Fluids.ETHANOL, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.feather)),
+						stackList(flowerStack(EnumFlowerType.FOXGLOVE), new ItemStack(Blocks.red_mushroom))),
+				null);
+		addCatalogBrewEntry(list, "猫",
+				fluidList(Fluids.ETHANOL, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.fish, 1, 0)),
+						stackList(new ItemStack(Items.glowstone_dust))),
+				null);
+		addCatalogBrewEntry(list, "雷霆",
+				fluidList(Fluids.ETHANOL, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.redstone)),
+						stackList(new ItemStack(Items.blaze_powder))),
+				null);
+		addCatalogBrewEntry(list, "白蜂蜜",
+				fluidList(Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						sweetList,
+						stackList(new ItemStack(Items.milk_bucket), safeItem(ModItems.pill_herbal))),
+				null);
+		addCatalogBrewEntry(list, "金莺",
+				fluidList(Fluids.ETHANOL, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.spider_eye), new ItemStack(Items.poisonous_potato)),
+						stackList(new ItemStack(Items.gold_nugget), new ItemStack(Items.gold_ingot))),
+				null);
+		addCatalogBrewEntry(list, "暴风雪",
+				fluidList(Fluids.ETHANOL, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.snowball), safeBlock(Blocks.ice)),
+						stackList(new ItemStack(Items.redstone))),
+				null);
+		addCatalogBrewEntry(list, "白拉法达煎药",
+				fluidList(Fluids.ETHANOL, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.golden_apple)),
+						sweetList),
+				null);
+		addCatalogBrewEntry(list, "黑血",
+				fluidList(Fluids.ETHANOL, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.rotten_flesh)),
+						stackList(new ItemStack(Items.nether_wart))),
+				null);
+		addCatalogBrewEntry(list, "马里波森林",
+				fluidList(Fluids.ETHANOL, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						leavesList,
+						stackList(new ItemStack(Items.blaze_powder))),
+				null);
+		addCatalogBrewEntry(list, "满月",
+				fluidList(Fluids.ETHANOL, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.glowstone_dust)),
+						stackList(new ItemStack(Items.bone))),
+				null);
+		addCatalogBrewEntry(list, "黄褐色猫头鹰",
+				fluidList(Fluids.ETHANOL, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.feather)),
+						cocoaList),
+				null);
+		addCatalogBrewEntry(list, "虎鲸",
+				fluidList(Fluids.ETHANOL, Fluids.WATER),
+				Arrays.<List<ItemStack>>asList(
+						stackList(new ItemStack(Items.fish, 1, 0)),
+						stackList(new ItemStack(Items.dye, 1, 4))),
+				null);
 	}
 
 	private static void addCatalogBrewEntry(List<BrewerEntry> list, String autoName,
@@ -1294,6 +1383,11 @@ public class IndustrialBrewerHandler extends TemplateRecipeHandler {
 	@Override
 	public String getRecipeName() {
 		return ModBlocks.machine_industrial_brewer.getLocalizedName();
+	}
+
+	@Override
+	public void loadTransferRects() {
+		transferRects.add(new RecipeTransferRect(new java.awt.Rectangle(147, 1, 18, 18), KEY));
 	}
 
 	@Override

@@ -35,26 +35,43 @@ public final class EuropaFluidReleaseHook {
 		if(world == null || world.isRemote || type == null || type == Fluids.NONE || mB <= 0) return false;
 		if(!EuropaCleanRoomManager.isMultiGasSystemEnabled(world)) return false;
 
-		// 排液管（TileEntityMachineDrain）穿墙安装时，尾部实心核心在墙体内、实际喷口在前伸 2 格处（-dir * 2）
+		// 排液管（TileEntityMachineDrain）尾部实心核心在 0、管体占 -dir*1/-dir*2，实际喷口面向 -dir*3 格空气（粒子在 -dir*2.5）
+		// 若 -dir*3 本身被实心方块紧贴堵住，才退回末节管口 -dir*2；全程使用严格单格查询，绝不跨 y+1/y+2 穿天花板排进楼上房间
 		int checkX = x, checkY = y, checkZ = z;
+		boolean isVanillaDrain = false;
 		if(world.blockExists(x, y, z)) {
 			TileEntity te = world.getTileEntity(x, y, z);
 			if(te instanceof TileEntityMachineDrain) {
+				isVanillaDrain = true;
 				ForgeDirection dir = ForgeDirection.getOrientation(te.getBlockMetadata() - BlockDummyable.offset);
 				if(dir != ForgeDirection.UNKNOWN) {
-					checkX = x - dir.offsetX * 2;
-					checkZ = z - dir.offsetZ * 2;
+					int mouthX = x - dir.offsetX * 3;
+					int mouthZ = z - dir.offsetZ * 3;
+					if(world.blockExists(mouthX, y, mouthZ)
+							&& !EuropaCleanRoomManager.isAirtightBarrier(world, mouthX, y, mouthZ)) {
+						checkX = mouthX;
+						checkZ = mouthZ;
+					} else {
+						checkX = x - dir.offsetX * 2;
+						checkZ = z - dir.offsetZ * 2;
+					}
 				}
 			}
 		}
 
-		EuropaRoomAtmosphere room = EuropaCleanRoomManager.getRoomAtmosphereAt(world, checkX, checkY, checkZ);
-		if(room == null) {
-			room = EuropaCleanRoomManager.getRoomAtmosphereAt(world, checkX, checkY + 1, checkZ);
+		EuropaRoomAtmosphere room = EuropaCleanRoomManager.getRoomAtmosphereExactCell(world, checkX, checkY, checkZ);
+		// 仅对非排液管的实心封闭机器/储罐方块允许上探 y+1 一格空气；排液管或已位于开放空气格的排放口绝不跨楼板向上借房
+		if(room == null && !isVanillaDrain
+				&& checkY < 254 && world.blockExists(checkX, checkY, checkZ)
+				&& EuropaCleanRoomManager.isAirtightBarrier(world, checkX, checkY, checkZ)
+				&& !EuropaCleanRoomManager.isAirtightBarrier(world, checkX, checkY + 1, checkZ)) {
+			checkY = checkY + 1;
+			room = EuropaCleanRoomManager.getRoomAtmosphereExactCell(world, checkX, checkY, checkZ);
 		}
 		// 非欧罗巴星球（含地球）按需锚定：仅当排放物本身为气态/烟雾时才尝试扫描密闭空间（内置露天直拒与 5 秒负缓存）
 		if(room == null && (EuropaRoomAtmosphere.isGaseousFluid(type)
 				|| type == Fluids.OXYGEN || type == Fluids.CARBONDIOXIDE
+				|| EuropaRoomAtmosphere.isRawEelooAirFluid(type)
 				|| EuropaRoomAtmosphere.isSteamFluid(type)
 				|| type == Fluids.SMOKE || type == Fluids.SMOKE_LEADED || type == Fluids.SMOKE_POISON
 				|| EuropaRoomAtmosphere.isBreathableAirMixFluid(type))) {

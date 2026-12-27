@@ -6,11 +6,13 @@ import com.hbm.blocks.generic.BlockNTMFlower.EnumFlowerType;
 import com.hbm.blocks.generic.BlockTallPlant;
 import com.hbm.blocks.generic.BlockTallPlant.EnumTallFlower;
 import com.makentmgreatagain.blocks.BlockGiantHbmFlora;
+import com.makentmgreatagain.compat.SpaceFloraCompat;
 import com.makentmgreatagain.entity.EntityFertilizerMist;
 import com.makentmgreatagain.init.ModBlocks;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockCactus;
+import net.minecraft.block.BlockLeaves;
 import net.minecraft.block.BlockLeavesBase;
 import net.minecraft.block.BlockMushroom;
 import net.minecraft.block.BlockSapling;
@@ -50,6 +52,17 @@ public final class JinkelaGiantGrowth {
 		int logMeta = (woodType >= 4) ? (woodType - 4) : woodType;
 		Block leafBlock = (woodType >= 4) ? Blocks.leaves2 : Blocks.leaves;
 		int leafMeta = (woodType >= 4) ? (woodType - 4) : woodType;
+
+		// 丛林树苗专属超巨型档：主干 5×5 粗度、高度翻倍（60~76 格）
+		if(woodType == 3) {
+			int clear5 = measureTrunkClearance(world, x, y, z, -2, 2, -2, 2, 80);
+			if(clear5 >= 58 && hasOpenCanopyRoom(world, x, y + Math.min(clear5 - 8, 56), z, 6)) {
+				int height = Math.min(clear5 - 2, 60 + rand.nextInt(17)); // 60~76 格（原版史诗档 2 倍高度）
+				world.setBlockToAir(x, y, z);
+				buildEpicColossalJungleTree(world, rand, x, y, z, height, logBlock, logMeta, leafBlock, leafMeta);
+				return true;
+			}
+		}
 
 		int clear3 = measureTrunkClearance(world, x, y, z, -1, 1, -1, 1, 40);
 		if(clear3 >= 30 && hasOpenCanopyRoom(world, x, y + clear3 - 6, z, 5)) {
@@ -329,6 +342,169 @@ public final class JinkelaGiantGrowth {
 					if(!world.isAirBlock(vx, vy - d, vz)) break;
 					world.setBlock(vx, vy - d, vz, Blocks.vine, 0, 2);
 				}
+			}
+		}
+	}
+
+	/** 丛林木超巨型雨林世界树：5×5 粗壮主茎、60~76 格通天高度、三层巨型伞冠与合法附着藤蔓 */
+	private static void buildEpicColossalJungleTree(World world, Random rand, int cx, int baseY, int cz,
+			int height, Block logBlock, int logMeta, Block leafBlock, int leafMeta) {
+		int full5x5Top = (int) (height * 0.78F);
+		int trunkTop = baseY + height - 5;
+
+		// 1. 5×5 核心粗主干（下段全实心 5×5，上段略切四角平滑过渡到树冠）
+		for(int dy = 0; dy < full5x5Top; dy++) {
+			for(int dx = -2; dx <= 2; dx++) {
+				for(int dz = -2; dz <= 2; dz++) {
+					setLogSafe(world, cx + dx, baseY + dy, cz + dz, logBlock, logMeta);
+				}
+			}
+		}
+		for(int y = baseY + full5x5Top; y <= trunkTop; y++) {
+			for(int dx = -2; dx <= 2; dx++) {
+				for(int dz = -2; dz <= 2; dz++) {
+					if(Math.abs(dx) == 2 && Math.abs(dz) == 2) continue;
+					setLogSafe(world, cx + dx, y, cz + dz, logBlock, logMeta);
+				}
+			}
+		}
+
+		// 2. 5×5 底座向斜坡向下填实 2~3 格根基 + 宏伟雨林板根（高 5~9 格，向外舒展至 ±4）
+		for(int dx = -2; dx <= 2; dx++) {
+			for(int dz = -2; dz <= 2; dz++) {
+				for(int dy = -1; dy >= -3; dy--) {
+					if(world.isAirBlock(cx + dx, baseY + dy, cz + dz) || isSoftPlantOrSnow(world, cx + dx, baseY + dy, cz + dz)) {
+						setLogSafe(world, cx + dx, baseY + dy, cz + dz, logBlock, logMeta);
+					} else {
+						break;
+					}
+				}
+			}
+		}
+		int[][] card = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+		for(int i = 0; i < 4; i++) {
+			int dx = card[i][0];
+			int dz = card[i][1];
+			int bh = 5 + rand.nextInt(5); // 5~9 格高板根
+			for(int w = -1; w <= 1; w++) {
+				int rx = cx + dx * 3 + (dx == 0 ? w : 0);
+				int rz = cz + dz * 3 + (dz == 0 ? w : 0);
+				int colH = (w == 0) ? bh : Math.max(2, bh - 2 - rand.nextInt(2));
+				for(int dy = -2; dy < colH; dy++) {
+					int ry = baseY + dy;
+					if(dy < 0 && !world.isAirBlock(rx, ry, rz) && !isSoftPlantOrSnow(world, rx, ry, rz)) continue;
+					setLogSafe(world, rx, ry, rz, logBlock, logMeta);
+				}
+			}
+			// 最外沿 4 格处延伸低矮地表根
+			int ox = cx + dx * 4;
+			int oz = cz + dz * 4;
+			int oh = 2 + rand.nextInt(3);
+			for(int dy = -2; dy < oh; dy++) {
+				int ry = baseY + dy;
+				if(dy < 0 && !world.isAirBlock(ox, ry, oz) && !isSoftPlantOrSnow(world, ox, ry, oz)) continue;
+				setLogSafe(world, ox, ry, oz, logBlock, logMeta);
+			}
+		}
+		int[][] diag = { { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } };
+		for(int i = 0; i < 4; i++) {
+			int rx = cx + diag[i][0] * 3;
+			int rz = cz + diag[i][1] * 3;
+			int bh = 3 + rand.nextInt(3);
+			for(int dy = -2; dy < bh; dy++) {
+				int ry = baseY + dy;
+				if(dy < 0 && !world.isAirBlock(rx, ry, rz) && !isSoftPlantOrSnow(world, rx, ry, rz)) continue;
+				setLogSafe(world, rx, ry, rz, logBlock, logMeta);
+			}
+		}
+
+		// 3. 下中层雨林大侧枝（高度 36%~52%，5 根粗枝 + 阔叶副冠）
+		for(int i = 0; i < 5; i++) {
+			double angle = (Math.PI * 2.0D * i / 5.0D) + rand.nextDouble() * 0.35D;
+			int sy = baseY + (int) (height * (0.36D + (i % 3) * 0.06D)) + rand.nextInt(3);
+			double reach = 9.0D + rand.nextDouble() * 3.0D;
+			int ex = cx + MathHelper.floor_double(Math.cos(angle) * reach);
+			int ey = sy + 3 + rand.nextInt(3);
+			int ez = cz + MathHelper.floor_double(Math.sin(angle) * reach);
+			drawThickBranch(world, cx, sy, cz, ex, ey, ez, true, logBlock, logMeta);
+			placeFlatCanopyDisc(world, rand, ex, ey + 1, ez, 5.2D + rand.nextDouble() * 0.8D, 2, leafBlock, leafMeta);
+		}
+
+		// 4. 上中层雨林大侧枝（高度 60%~76%，6 根粗枝 + 阔叶副冠）
+		for(int i = 0; i < 6; i++) {
+			double angle = (Math.PI * 2.0D * i / 6.0D) + 0.35D + rand.nextDouble() * 0.3D;
+			int sy = baseY + (int) (height * (0.60D + (i % 3) * 0.06D)) + rand.nextInt(3);
+			double reach = 10.5D + rand.nextDouble() * 3.0D;
+			int ex = cx + MathHelper.floor_double(Math.cos(angle) * reach);
+			int ey = sy + 4 + rand.nextInt(3);
+			int ez = cz + MathHelper.floor_double(Math.sin(angle) * reach);
+			drawThickBranch(world, cx, sy, cz, ex, ey, ez, true, logBlock, logMeta);
+			placeFlatCanopyDisc(world, rand, ex, ey + 1, ez, 5.6D + rand.nextDouble() * 0.9D, 3, leafBlock, leafMeta);
+		}
+
+		// 5. 顶层 10 根宏伟伞骨大枝 + 巨型雨林穹顶主伞
+		for(int i = 0; i < 10; i++) {
+			double angle = (Math.PI * 2.0D * i / 10.0D) + rand.nextDouble() * 0.22D;
+			int sy = trunkTop - 5 + (i % 3) * 2;
+			double reach = 11.5D + rand.nextDouble() * 4.0D;
+			int ex = cx + MathHelper.floor_double(Math.cos(angle) * reach);
+			int ey = Math.min(baseY + height + 1, sy + 4 + rand.nextInt(4));
+			int ez = cz + MathHelper.floor_double(Math.sin(angle) * reach);
+			drawThickBranch(world, cx, sy, cz, ex, ey, ez, true, logBlock, logMeta);
+			placeFlatCanopyDisc(world, rand, ex, ey + 1, ez, 5.8D + rand.nextDouble() * 1.0D, 3, leafBlock, leafMeta);
+		}
+		placeFlatCanopyDisc(world, rand, cx, baseY + height - 2, cz, 10.8D, 3, leafBlock, leafMeta);
+		placeFlatCanopyDisc(world, rand, cx, baseY + height + 1, cz, 7.2D, 3, leafBlock, leafMeta);
+
+		// 6. 沿 5×5 主干四壁攀附长藤（合法 MC 1.7.10 面位掩码，绝不自行脱落）
+		int[][] trunkVineFaces = {
+			{ -3,  0, 8 }, // 藤在西侧，附着东(+X)侧主干
+			{  3,  0, 2 }, // 藤在东侧，附着西(-X)侧主干
+			{  0, -3, 1 }, // 藤在北侧，附着南(+Z)侧主干
+			{  0,  3, 4 }  // 藤在南侧，附着北(-Z)侧主干
+		};
+		for(int f = 0; f < trunkVineFaces.length; f++) {
+			int fx = trunkVineFaces[f][0];
+			int fz = trunkVineFaces[f][1];
+			int mask = trunkVineFaces[f][2];
+			for(int w = -2; w <= 2; w++) {
+				if(rand.nextFloat() > 0.45F) continue;
+				int vx = cx + (fx != 0 ? fx : w);
+				int vz = cz + (fz != 0 ? fz : w);
+				int startY = baseY + 12 + rand.nextInt(Math.max(1, full5x5Top - 16));
+				int len = 10 + rand.nextInt(22);
+				for(int d = 0; d < len; d++) {
+					int vy = startY - d;
+					if(vy <= baseY + 2) break;
+					if(!world.isAirBlock(vx, vy, vz)) break;
+					world.setBlock(vx, vy, vz, Blocks.vine, mask, 2);
+				}
+			}
+		}
+
+		// 7. 顶冠外缘垂挂雨林藤帘（附着在邻侧叶块上，保证合法稳固）
+		final int[][] sideOffsets = {
+			{  0,  1, 1 }, { -1,  0, 2 }, {  0, -1, 4 }, {  1,  0, 8 }
+		};
+		int canopyY = baseY + height - 2;
+		for(int i = 0; i < 42; i++) {
+			double angle = rand.nextDouble() * Math.PI * 2.0D;
+			double dist = 8.0D + rand.nextDouble() * 9.0D;
+			int vx = cx + MathHelper.floor_double(Math.cos(angle) * dist);
+			int vz = cz + MathHelper.floor_double(Math.sin(angle) * dist);
+			if(!world.isAirBlock(vx, canopyY, vz)) continue;
+			int mask = 0;
+			for(int s = 0; s < sideOffsets.length; s++) {
+				if(world.getBlock(vx + sideOffsets[s][0], canopyY, vz + sideOffsets[s][1]) == leafBlock) {
+					mask |= sideOffsets[s][2];
+				}
+			}
+			if(mask == 0) continue;
+			int len = 6 + rand.nextInt(14);
+			for(int d = 0; d < len; d++) {
+				int vy = canopyY - d;
+				if(vy <= baseY + 6 || !world.isAirBlock(vx, vy, vz)) break;
+				world.setBlock(vx, vy, vz, Blocks.vine, mask, 2);
 			}
 		}
 	}
@@ -1388,13 +1564,20 @@ public final class JinkelaGiantGrowth {
 
 	private static boolean isSoftPlantOrSnow(World world, int x, int y, int z) {
 		Block b = world.getBlock(x, y, z);
-		return b == Blocks.vine
+		if(b == Blocks.vine
 				|| b == Blocks.snow_layer
 				|| b == Blocks.tallgrass
 				|| b == Blocks.double_plant
 				|| b == Blocks.sapling
 				|| b == Blocks.red_mushroom
-				|| b == Blocks.brown_mushroom;
+				|| b == Blocks.brown_mushroom) {
+			return true;
+		}
+		return (SpaceFloraCompat.getVinylVines() != null && b == SpaceFloraCompat.getVinylVines())
+				|| (SpaceFloraCompat.getSaplingPvc() != null && b == SpaceFloraCompat.getSaplingPvc())
+				|| (SpaceFloraCompat.getCropMint() != null && b == SpaceFloraCompat.getCropMint())
+				|| (ModBlocks.crop_nuclear_chili != null && b == ModBlocks.crop_nuclear_chili)
+				|| (ModBlocks.wild_nuclear_chili != null && b == ModBlocks.wild_nuclear_chili);
 	}
 
 	private static void setLogSafe(World world, int x, int y, int z, Block block, int meta) {
@@ -1407,7 +1590,576 @@ public final class JinkelaGiantGrowth {
 	private static void setLeafSafe(World world, int x, int y, int z, Block block, int meta) {
 		if(y <= 0 || y >= 255 || !world.blockExists(x, y, z)) return;
 		if(world.isAirBlock(x, y, z) || isSoftPlantOrSnow(world, x, y, z)) {
-			world.setBlock(x, y, z, block, meta, 2);
+			// 给所有原版与航天版 BlockLeaves 打上 bit 4（NO_DECAY），防止巨型树外围树冠因距原木超 4 格而自动凋落
+			int finalMeta = (block instanceof BlockLeaves) ? ((meta & 3) | 4) : meta;
+			world.setBlock(x, y, z, block, finalMeta, 2);
 		}
+	}
+
+	// =========================================================================
+	// 六、航天版 Tekto 巨树（乙烯基螺旋垂帘巨树 / 中空 PVC 管塔气泡树）
+	// =========================================================================
+
+	public static boolean growGiantTektoTree(World world, int x, int y, int z, Block saplingBlock, int saplingMeta) {
+		if(world == null || world.isRemote) return false;
+		boolean isPvc = (saplingMeta & 1) == 1;
+		if(isPvc) {
+			return growGiantPvcTree(world, x, y, z, saplingBlock);
+		}
+		return growGiantVinylTree(world, x, y, z, saplingBlock);
+	}
+
+	/** 乙烯基树种树苗 → 螺旋聚合物垂帘巨树（双股螺旋主干 + 拱形气生板根 + 3~4 层扁平伞盘 + 6~14 格乙烯基藤蔓垂帘）。 */
+	private static boolean growGiantVinylTree(World world, int x, int y, int z, Block saplingBlock) {
+		Block log = SpaceFloraCompat.getVinylLog();
+		Block leaf = SpaceFloraCompat.getPetLeaves();
+		Block vine = SpaceFloraCompat.getVinylVines();
+		Random rand = world.rand;
+		if(log == null || leaf == null) {
+			return fallbackTektoSapling(world, x, y, z, saplingBlock, rand);
+		}
+
+		int clear3 = measureTrunkClearance(world, x, y, z, -1, 1, -1, 1, 36);
+		if(clear3 >= 26 && hasOpenCanopyRoom(world, x, y + Math.min(clear3 - 4, 24), z, 5)) {
+			int height = Math.min(clear3 - 2, 28 + rand.nextInt(7)); // 28~34 格
+			world.setBlockToAir(x, y, z);
+			buildEpicVinylTree(world, rand, x, y, z, height, log, leaf, vine);
+			return true;
+		}
+
+		int clear2 = measureTrunkClearance(world, x, y, z, 0, 1, 0, 1, 22);
+		if(clear2 >= 15 && hasOpenCanopyRoom(world, x, y + Math.min(clear2 - 3, 14), z, 3)) {
+			int height = Math.min(clear2 - 2, 15 + rand.nextInt(6)); // 15~20 格降级
+			world.setBlockToAir(x, y, z);
+			buildMediumVinylTree(world, rand, x, y, z, height, log, leaf, vine);
+			return true;
+		}
+
+		int clear1 = measureTrunkClearance(world, x, y, z, 0, 0, 0, 0, 14);
+		if(clear1 >= 9 && hasOpenCanopyRoom(world, x, y + Math.min(clear1 - 2, 8), z, 2)) {
+			int height = Math.min(clear1 - 2, 9 + rand.nextInt(5)); // 9~13 格单干降级
+			world.setBlockToAir(x, y, z);
+			buildSingleVinylTree(world, rand, x, y, z, height, log, leaf, vine);
+			return true;
+		}
+
+		return fallbackTektoSapling(world, x, y, z, saplingBlock, rand);
+	}
+
+	private static void buildEpicVinylTree(World world, Random rand, int cx, int baseY, int cz,
+			int height, Block log, Block leaf, Block vine) {
+		double phase = rand.nextDouble() * Math.PI * 2.0D;
+		int trunkTop = height - 2;
+
+		// 1. 双股螺旋扭曲主干 + 下半段实体中心轴
+		for(int dy = 0; dy <= trunkTop; dy++) {
+			double t = (double) dy / (double) Math.max(1, trunkTop);
+			double r = 1.45D - 0.55D * t;
+			double angle = phase + dy * 0.25D;
+
+			int x1 = cx + (int) Math.round(Math.cos(angle) * r);
+			int z1 = cz + (int) Math.round(Math.sin(angle) * r);
+			int x2 = cx + (int) Math.round(Math.cos(angle + Math.PI) * r);
+			int z2 = cz + (int) Math.round(Math.sin(angle + Math.PI) * r);
+
+			setLogSafe(world, x1, baseY + dy, z1, log, 0);
+			setLogSafe(world, x2, baseY + dy, z2, log, 0);
+			// 每隔 1 格加厚内侧纤维柱，使双螺旋连贯不断裂
+			int mx1 = cx + (int) Math.round(Math.cos(angle) * (r * 0.5D));
+			int mz1 = cz + (int) Math.round(Math.sin(angle) * (r * 0.5D));
+			setLogSafe(world, mx1, baseY + dy, mz1, log, 0);
+			if(dy < (int) (height * 0.62F)) {
+				setLogSafe(world, cx, baseY + dy, cz, log, 0);
+			}
+		}
+
+		// 2. 四条拱形气生板根（外拱下探锚固地面）
+		for(int i = 0; i < 4; i++) {
+			double a = phase + i * (Math.PI * 0.5D) + (rand.nextDouble() - 0.5D) * 0.25D;
+			int startY = baseY + 4 + rand.nextInt(3);
+			int reach = 3 + rand.nextInt(2);
+			for(int s = 0; s <= reach; s++) {
+				double u = (double) s / (double) reach;
+				int rx = cx + (int) Math.round(Math.cos(a) * (1.0D + u * reach));
+				int rz = cz + (int) Math.round(Math.sin(a) * (1.0D + u * reach));
+				int ry = startY - (int) Math.round(u * u * (startY - baseY));
+				setLogSafe(world, rx, ry, rz, log, 0);
+				if(s == reach) {
+					for(int down = 1; down <= 2; down++) {
+						if(isReplaceableForGiant(world, rx, ry - down, rz)) {
+							setLogSafe(world, rx, ry - down, rz, log, 0);
+						} else {
+							break;
+						}
+					}
+				}
+			}
+		}
+
+		// 3. 2~3 层错落悬挑伞盘 + 顶部主巨伞盘
+		int subDisks = 2 + rand.nextInt(2);
+		for(int i = 0; i < subDisks; i++) {
+			double a = phase + i * (Math.PI * 2.0D / subDisks) + 0.6D;
+			int startY = baseY + (int) (height * (0.50D + 0.14D * i));
+			int dist = 4 + rand.nextInt(3);
+			int endX = cx + (int) Math.round(Math.cos(a) * dist);
+			int endZ = cz + (int) Math.round(Math.sin(a) * dist);
+			int endY = startY + 2 + rand.nextInt(2);
+			buildBranchLine(world, cx, startY, cz, endX, endY, endZ, log, 0);
+			placeVinylUmbrellaDisk(world, rand, endX, endY + 1, endZ, 4.4D + rand.nextDouble() * 1.1D, leaf, vine, 6, 12);
+		}
+
+		// 顶冠主伞盘（广域多层扁平伞盖 + 长垂帘）
+		placeVinylUmbrellaDisk(world, rand, cx, baseY + height - 1, cz, 6.8D + rand.nextDouble() * 1.0D, leaf, vine, 8, 14);
+		placeVinylUmbrellaDisk(world, rand, cx, baseY + height + 1, cz, 3.8D, leaf, null, 0, 0);
+	}
+
+	private static void buildMediumVinylTree(World world, Random rand, int cx, int baseY, int cz,
+			int height, Block log, Block leaf, Block vine) {
+		double phase = rand.nextDouble() * Math.PI * 2.0D;
+		for(int dy = 0; dy < height; dy++) {
+			double a = phase + dy * 0.28D;
+			int ox = (int) Math.round(Math.cos(a) * 0.85D);
+			int oz = (int) Math.round(Math.sin(a) * 0.85D);
+			setLogSafe(world, cx, baseY + dy, cz, log, 0);
+			setLogSafe(world, cx + ox, baseY + dy, cz + oz, log, 0);
+		}
+		int midY = baseY + (int) (height * 0.62F);
+		int bx = cx + (rand.nextBoolean() ? 3 : -3);
+		int bz = cz + (rand.nextBoolean() ? 2 : -2);
+		buildBranchLine(world, cx, midY - 1, cz, bx, midY + 1, bz, log, 0);
+		placeVinylUmbrellaDisk(world, rand, bx, midY + 2, bz, 3.5D, leaf, vine, 4, 8);
+		placeVinylUmbrellaDisk(world, rand, cx, baseY + height, cz, 4.8D, leaf, vine, 5, 9);
+	}
+
+	private static void buildSingleVinylTree(World world, Random rand, int cx, int baseY, int cz,
+			int height, Block log, Block leaf, Block vine) {
+		for(int dy = 0; dy < height; dy++) {
+			setLogSafe(world, cx, baseY + dy, cz, log, 0);
+		}
+		placeVinylUmbrellaDisk(world, rand, cx, baseY + height, cz, 3.6D, leaf, vine, 3, 6);
+	}
+
+	/**
+	 * 放置扁平塑料树叶伞盘，并在外沿叶块侧壁挂出合法 1.7.10 面位掩码的乙烯基藤蔓垂帘（绝不会因邻块更新掉落）。
+	 */
+	private static void placeVinylUmbrellaDisk(World world, Random rand, int cx, int cy, int cz,
+			double radius, Block leaf, Block vine, int minDrop, int maxDrop) {
+		int rCeil = MathHelper.ceiling_double_int(radius) + 1;
+		for(int dx = -rCeil; dx <= rCeil; dx++) {
+			for(int dz = -rCeil; dz <= rCeil; dz++) {
+				double dist = Math.sqrt(dx * dx + dz * dz);
+				if(dist <= radius + (rand.nextDouble() * 0.45D - 0.15D)) {
+					setLeafSafe(world, cx + dx, cy, cz + dz, leaf, 0);
+					// 中心隆起 1 层形成伞盖弧度
+					if(dist <= radius * 0.62D) {
+						setLeafSafe(world, cx + dx, cy + 1, cz + dz, leaf, 0);
+					}
+					// 外缘局部向下垂 1 格叶穗
+					if(dist >= radius - 1.2D && rand.nextInt(4) == 0) {
+						setLeafSafe(world, cx + dx, cy - 1, cz + dz, leaf, 0);
+					}
+				}
+			}
+		}
+
+		if(vine == null || maxDrop <= 0) return;
+
+		// MC 1.7.10 BlockVine 位掩码：1=附着南(+Z), 2=附着西(-X), 4=附着北(-Z), 8=附着东(+X)
+		final int[][] sideOffsets = {
+			{  0,  1, 1 }, // 叶在 +Z，藤在 (x, z) 附着南侧
+			{ -1,  0, 2 }, // 叶在 -X，藤附着西侧
+			{  0, -1, 4 }, // 叶在 -Z，藤附着北侧
+			{  1,  0, 8 }  // 叶在 +X，藤附着东侧
+		};
+		int span = Math.max(1, maxDrop - minDrop + 1);
+		int rimScan = rCeil + 1;
+		for(int dx = -rimScan; dx <= rimScan; dx++) {
+			for(int dz = -rimScan; dz <= rimScan; dz++) {
+				int vx = cx + dx;
+				int vz = cz + dz;
+				if(!world.isAirBlock(vx, cy, vz)) continue;
+
+				int attachMask = 0;
+				for(int s = 0; s < sideOffsets.length; s++) {
+					if(world.getBlock(vx + sideOffsets[s][0], cy, vz + sideOffsets[s][1]) == leaf) {
+						attachMask |= sideOffsets[s][2];
+					}
+				}
+				if(attachMask == 0) continue;
+				// 稀疏优雅垂帘（约 42% 沿边位置垂落），保持画面通透不杂乱
+				if(rand.nextFloat() > 0.42F) continue;
+
+				int dropLen = minDrop + rand.nextInt(span);
+				for(int d = 0; d < dropLen; d++) {
+					int vy = cy - d;
+					if(vy <= 1 || !world.blockExists(vx, vy, vz)) break;
+					if(!world.isAirBlock(vx, vy, vz)) break;
+					world.setBlock(vx, vy, vz, vine, attachMask, 2);
+				}
+			}
+		}
+	}
+
+	/** 聚合物树种树苗 → 中空 PVC 管塔气泡树（3×3 中空管塔 + 水平法兰圈 + 4 向斜撑 + 直角/45° 工业折臂 + 球形橡胶叶气泡冠）。 */
+	private static boolean growGiantPvcTree(World world, int x, int y, int z, Block saplingBlock) {
+		Block log = SpaceFloraCompat.getPvcLog();
+		Block leaf = SpaceFloraCompat.getRubberLeaves();
+		Random rand = world.rand;
+		if(log == null || leaf == null) {
+			return fallbackTektoSapling(world, x, y, z, saplingBlock, rand);
+		}
+
+		int clear3 = measureTrunkClearance(world, x, y, z, -1, 1, -1, 1, 38);
+		if(clear3 >= 28 && hasOpenCanopyRoom(world, x, y + Math.min(clear3 - 5, 26), z, 5)) {
+			int height = Math.min(clear3 - 2, 30 + rand.nextInt(7)); // 30~36 格
+			world.setBlockToAir(x, y, z);
+			buildEpicPvcTree(world, rand, x, y, z, height, log, leaf);
+			return true;
+		}
+
+		int clear2 = measureTrunkClearance(world, x, y, z, 0, 1, 0, 1, 24);
+		if(clear2 >= 16 && hasOpenCanopyRoom(world, x, y + Math.min(clear2 - 3, 15), z, 3)) {
+			int height = Math.min(clear2 - 2, 16 + rand.nextInt(7)); // 16~22 格降级
+			world.setBlockToAir(x, y, z);
+			buildMediumPvcTree(world, rand, x, y, z, height, log, leaf);
+			return true;
+		}
+
+		int clear1 = measureTrunkClearance(world, x, y, z, 0, 0, 0, 0, 15);
+		if(clear1 >= 10 && hasOpenCanopyRoom(world, x, y + Math.min(clear1 - 2, 9), z, 2)) {
+			int height = Math.min(clear1 - 2, 10 + rand.nextInt(5)); // 10~14 格单管降级
+			world.setBlockToAir(x, y, z);
+			buildSinglePvcTree(world, rand, x, y, z, height, log, leaf);
+			return true;
+		}
+
+		return fallbackTektoSapling(world, x, y, z, saplingBlock, rand);
+	}
+
+	private static void buildEpicPvcTree(World world, Random rand, int cx, int baseY, int cz,
+			int height, Block log, Block leaf) {
+		int trunkTop = height - 3;
+		// 随机选一面留出 2 格高门洞，方便直接走进 1×1 中空管井
+		int doorDir = rand.nextInt(4);
+		int[][] card = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+		int doorDx = card[doorDir][0];
+		int doorDz = card[doorDir][1];
+
+		// 1. 3×3 中空 PVC 管塔主干 + 周期性工业法兰圈
+		for(int dy = 0; dy <= trunkTop; dy++) {
+			for(int dx = -1; dx <= 1; dx++) {
+				for(int dz = -1; dz <= 1; dz++) {
+					if(dx == 0 && dz == 0) continue; // 保持 1×1 中空管井
+					if(dy <= 1 && dx == doorDx && dz == doorDz) continue; // 底部检修门洞
+					setLogSafe(world, cx + dx, baseY + dy, cz + dz, log, 0);
+				}
+			}
+			// 每 6 格一圈工业管箍法兰
+			if(dy >= 5 && dy <= trunkTop - 3 && dy % 6 == 5) {
+				for(int i = 0; i < 4; i++) {
+					setLogSafe(world, cx + card[i][0] * 2, baseY + dy, cz + card[i][1] * 2, log, 0);
+				}
+			}
+		}
+
+		// 2. 四角对称工业斜撑脚架
+		int[][] diag = { { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } };
+		for(int i = 0; i < 4; i++) {
+			int sx = diag[i][0];
+			int sz = diag[i][1];
+			buildBranchLine(world, cx + sx, baseY + 5, cz + sz, cx + sx * 3, baseY, cz + sz * 3, log, 0);
+			for(int down = 1; down <= 2; down++) {
+				if(isReplaceableForGiant(world, cx + sx * 3, baseY - down, cz + sz * 3)) {
+					setLogSafe(world, cx + sx * 3, baseY - down, cz + sz * 3, log, 0);
+				} else {
+					break;
+				}
+			}
+		}
+
+		// 3. 5~6 根利落 90°/45° 工业管道折臂 + 球形橡胶叶气泡冠
+		int armCount = 5 + rand.nextInt(2);
+		int[][] dirs8 = {
+			{ 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 },
+			{ 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 }
+		};
+		int startIdx = rand.nextInt(4);
+		for(int i = 0; i < armCount; i++) {
+			int[] d = dirs8[(startIdx + i) % dirs8.length];
+			int startY = baseY + (int) (height * (0.46D + 0.08D * i));
+			int horizLen = (Math.abs(d[0]) + Math.abs(d[1]) == 2) ? (3 + rand.nextInt(2)) : (4 + rand.nextInt(3));
+			int upLen = 3 + rand.nextInt(3);
+
+			int elbowX = cx + d[0] * horizLen;
+			int elbowZ = cz + d[1] * horizLen;
+			// 水平外伸段
+			buildBranchLine(world, cx + d[0], startY, cz + d[1], elbowX, startY, elbowZ, log, 0);
+			// 直角向上或 45° 斜升段
+			boolean angled45 = (i % 2 == 1);
+			int tipX = angled45 ? (elbowX + d[0] * 2) : elbowX;
+			int tipZ = angled45 ? (elbowZ + d[1] * 2) : elbowZ;
+			int tipY = startY + upLen;
+			buildBranchLine(world, elbowX, startY, elbowZ, tipX, tipY, tipZ, log, 0);
+
+			placePvcBubbleCanopy(world, rand, tipX, tipY + 1, tipZ, 3.3D + rand.nextDouble() * 0.8D, log, leaf);
+		}
+
+		// 4. 塔顶中心巨型主气泡冠
+		for(int dx = -1; dx <= 1; dx++) {
+			for(int dz = -1; dz <= 1; dz++) {
+				setLogSafe(world, cx + dx, baseY + trunkTop + 1, cz + dz, log, 0);
+			}
+		}
+		placePvcBubbleCanopy(world, rand, cx, baseY + height, cz, 5.2D + rand.nextDouble() * 0.6D, log, leaf);
+	}
+
+	private static void buildMediumPvcTree(World world, Random rand, int cx, int baseY, int cz,
+			int height, Block log, Block leaf) {
+		int trunkTop = height - 2;
+		for(int dy = 0; dy <= trunkTop; dy++) {
+			setLogSafe(world, cx, baseY + dy, cz, log, 0);
+			setLogSafe(world, cx + 1, baseY + dy, cz, log, 0);
+			setLogSafe(world, cx, baseY + dy, cz + 1, log, 0);
+			setLogSafe(world, cx + 1, baseY + dy, cz + 1, log, 0);
+		}
+		int[][] card = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+		for(int i = 0; i < 3; i++) {
+			int[] d = card[i];
+			int sy = baseY + (int) (height * (0.50D + 0.14D * i));
+			int ex = cx + d[0] * 3;
+			int ez = cz + d[1] * 3;
+			buildBranchLine(world, cx, sy, cz, ex, sy, ez, log, 0);
+			buildBranchLine(world, ex, sy, ez, ex, sy + 3, ez, log, 0);
+			placePvcBubbleCanopy(world, rand, ex, sy + 4, ez, 2.8D, log, leaf);
+		}
+		placePvcBubbleCanopy(world, rand, cx, baseY + height, cz, 3.8D, log, leaf);
+	}
+
+	private static void buildSinglePvcTree(World world, Random rand, int cx, int baseY, int cz,
+			int height, Block log, Block leaf) {
+		for(int dy = 0; dy < height; dy++) {
+			setLogSafe(world, cx, baseY + dy, cz, log, 0);
+		}
+		int midY = baseY + height - 4;
+		buildBranchLine(world, cx, midY, cz, cx + 2, midY, cz, log, 0);
+		buildBranchLine(world, cx + 2, midY, cz, cx + 2, midY + 2, cz, log, 0);
+		placePvcBubbleCanopy(world, rand, cx + 2, midY + 3, cz, 2.3D, log, leaf);
+		placePvcBubbleCanopy(world, rand, cx, baseY + height, cz, 3.1D, log, leaf);
+	}
+
+	/** 球形饱满橡胶叶气泡树冠（内部包一小团 PVC 管芯） */
+	private static void placePvcBubbleCanopy(World world, Random rand, int cx, int cy, int cz,
+			double radius, Block log, Block leaf) {
+		// 内部十字管芯
+		setLogSafe(world, cx, cy, cz, log, 0);
+		if(radius >= 3.2D) {
+			setLogSafe(world, cx + 1, cy, cz, log, 0);
+			setLogSafe(world, cx - 1, cy, cz, log, 0);
+			setLogSafe(world, cx, cy, cz + 1, log, 0);
+			setLogSafe(world, cx, cy, cz - 1, log, 0);
+			setLogSafe(world, cx, cy + 1, cz, log, 0);
+		}
+
+		int r = MathHelper.ceiling_double_int(radius);
+		for(int dy = -r; dy <= r; dy++) {
+			for(int dx = -r; dx <= r; dx++) {
+				for(int dz = -r; dz <= r; dz++) {
+					double d2 = (dx * dx + dy * dy + dz * dz) / (radius * radius);
+					if(d2 <= 1.02D + (rand.nextDouble() * 0.14D - 0.06D)) {
+						setLeafSafe(world, cx + dx, cy + dy, cz + dz, leaf, 0);
+					}
+				}
+			}
+		}
+	}
+
+	private static boolean fallbackTektoSapling(World world, int x, int y, int z, Block saplingBlock, Random rand) {
+		if(saplingBlock instanceof BlockSapling) {
+			((BlockSapling) saplingBlock).func_149878_d(world, x, y, z, rand);
+			return world.getBlock(x, y, z) != saplingBlock;
+		}
+		return false;
+	}
+
+	// =========================================================================
+	// 七、航天版巨型薄荷（野薄荷 / 农田薄荷 → 12~16 格交互对生方茎冰晶薄荷塔）
+	// =========================================================================
+
+	public static boolean growGiantMint(World world, int x, int y, int z) {
+		if(world == null || world.isRemote) return false;
+		if(!SpaceFloraCompat.hasMint()) return false;
+		if(ModBlocks.giant_plant_stem == null || ModBlocks.giant_plant_canopy == null) return false;
+
+		Random rand = world.rand;
+		Block stem = ModBlocks.giant_plant_stem;
+		Block leaf = ModBlocks.giant_plant_canopy;
+		int clear = measureHbmPlantClearance(world, x, y, z, 18);
+
+		if(clear >= 12 && hasOpenCanopyRoom(world, x, y + Math.min(clear - 2, 9), z, 3)) {
+			int height = Math.min(clear, 12 + rand.nextInt(5)); // 12~16 格
+			world.setBlockToAir(x, y, z);
+
+			// 1. 棱柱方茎基座 + 通直冰晶方茎
+			int[][] card = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+			for(int i = 0; i < 4; i++) {
+				int bh = 1 + rand.nextInt(2);
+				for(int dy = 0; dy < bh; dy++) {
+					setLogSafe(world, x + card[i][0], y + dy, z + card[i][1], stem, BlockGiantHbmFlora.STEM_MINT);
+				}
+			}
+			for(int dy = 0; dy < height - 1; dy++) {
+				setLogSafe(world, x, y + dy, z, stem, BlockGiantHbmFlora.STEM_MINT);
+			}
+
+			// 2. 唇形科标志性「交互对生」大阔叶层（南北 / 东西逐层旋转 90°，自下而上收窄）
+			int tier = 0;
+			for(int dy = 3; dy <= height - 3; dy += (tier % 2 == 0 ? 2 : 3)) {
+				double progress = (double) (dy - 3) / (double) Math.max(1, height - 6);
+				int bladeLen = Math.max(2, (int) Math.round(4.2D - 2.0D * progress));
+				boolean alongX = (tier % 2 == 0);
+				placeMintLeafPair(world, x, y + dy, z, alongX, bladeLen, stem, leaf);
+				tier++;
+			}
+
+			// 3. 顶端微光霜叶花苞冠
+			int topY = y + height - 2;
+			for(int i = 0; i < 4; i++) {
+				setLeafSafe(world, x + card[i][0], topY, z + card[i][1], leaf, BlockGiantHbmFlora.CANOPY_MINT);
+				setLeafSafe(world, x + card[i][0], topY + 1, z + card[i][1], leaf, BlockGiantHbmFlora.CANOPY_MINT);
+			}
+			setLeafSafe(world, x, topY + 1, z, leaf, BlockGiantHbmFlora.CANOPY_MINT);
+			setLeafSafe(world, x, topY + 2, z, leaf, BlockGiantHbmFlora.CANOPY_MINT);
+			return true;
+		}
+
+		// 中型降级（7~9 格）
+		if(clear >= 7 && hasOpenCanopyRoom(world, x, y + Math.min(clear - 2, 5), z, 2)) {
+			int height = Math.min(clear, 7 + rand.nextInt(3));
+			world.setBlockToAir(x, y, z);
+			for(int dy = 0; dy < height - 1; dy++) {
+				setLogSafe(world, x, y + dy, z, stem, BlockGiantHbmFlora.STEM_MINT);
+			}
+			int tier = 0;
+			for(int dy = 2; dy <= height - 2; dy += 2) {
+				placeMintLeafPair(world, x, y + dy, z, (tier % 2 == 0), Math.max(2, 3 - tier / 2), stem, leaf);
+				tier++;
+			}
+			setLeafSafe(world, x, y + height - 1, z, leaf, BlockGiantHbmFlora.CANOPY_MINT);
+			setLeafSafe(world, x, y + height, z, leaf, BlockGiantHbmFlora.CANOPY_MINT);
+			return true;
+		}
+
+		// 极窄空间兜底：直接爆出 4 片薄荷叶
+		if(SpaceFloraCompat.getMintLeaves() != null) {
+			world.setBlockToAir(x, y, z);
+			spawnFallbackDrop(world, x, y, z, new ItemStack(SpaceFloraCompat.getMintLeaves(), 4));
+			return true;
+		}
+		return false;
+	}
+
+	/** 沿 X 轴或 Z 轴对称伸出一对弧形阔薄荷叶（中段 3 格宽、叶尖微翘收窄）。 */
+	private static void placeMintLeafPair(World world, int cx, int cy, int cz,
+			boolean alongX, int len, Block stem, Block leaf) {
+		for(int dir = -1; dir <= 1; dir += 2) {
+			// 叶柄基部一小节茎脉支撑
+			if(alongX) {
+				setLogSafe(world, cx + dir, cy, cz, stem, BlockGiantHbmFlora.STEM_MINT);
+			} else {
+				setLogSafe(world, cx, cy, cz + dir, stem, BlockGiantHbmFlora.STEM_MINT);
+			}
+			for(int d = 1; d <= len; d++) {
+				int archY = (d >= 2 && d < len) ? 1 : 0;
+				int halfW = (d >= 2 && d < len && len >= 3) ? 1 : 0;
+				for(int w = -halfW; w <= halfW; w++) {
+					int px = alongX ? (cx + dir * d) : (cx + w);
+					int pz = alongX ? (cz + w) : (cz + dir * d);
+					int py = cy + archY - (Math.abs(w) == 1 && d == len - 1 ? 1 : 0);
+					setLeafSafe(world, px, py, pz, leaf, BlockGiantHbmFlora.CANOPY_MINT);
+				}
+			}
+		}
+	}
+
+	// =========================================================================
+	// 八、核子魔鬼椒巨型火果塔（农田/野生魔鬼椒 → 12~16 格灼茎分支熔岩椒冠塔）
+	// =========================================================================
+
+	public static boolean growGiantChili(World world, int x, int y, int z) {
+		if(world == null || world.isRemote) return false;
+		if(ModBlocks.giant_plant_stem == null || ModBlocks.giant_plant_canopy == null) return false;
+
+		Random rand = world.rand;
+		Block stem = ModBlocks.giant_plant_stem;
+		Block pod = ModBlocks.giant_plant_canopy;
+		int clear = measureHbmPlantClearance(world, x, y, z, 18);
+
+		if(clear >= 12 && hasOpenCanopyRoom(world, x, y + Math.min(clear - 2, 9), z, 3)) {
+			int height = Math.min(clear, 12 + rand.nextInt(5)); // 12~16 格
+			world.setBlockToAir(x, y, z);
+
+			// 1. 粗壮炭黑灼茎基座 + 通直带微弯火茎
+			int[][] card = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+			for(int i = 0; i < 4; i++) {
+				int bh = 1 + rand.nextInt(2);
+				for(int dy = 0; dy < bh; dy++) {
+					setLogSafe(world, x + card[i][0], y + dy, z + card[i][1], stem, BlockGiantHbmFlora.STEM_CHILI);
+				}
+			}
+			for(int dy = 0; dy < height - 2; dy++) {
+				setLogSafe(world, x, y + dy, z, stem, BlockGiantHbmFlora.STEM_CHILI);
+			}
+
+			// 2. 分层斜伸 6~7 根炽焰果枝，末端垂挂发光火果簇（灯笼椒吊坠感）
+			int boughs = 6 + rand.nextInt(2);
+			double phase = rand.nextDouble() * Math.PI * 2.0D;
+			for(int i = 0; i < boughs; i++) {
+				double a = phase + (Math.PI * 2.0D * i / boughs) + (rand.nextDouble() - 0.5D) * 0.25D;
+				int sy = y + 4 + (int) ((height - 7) * ((double) i / (double) Math.max(1, boughs - 1)));
+				int reach = 3 + rand.nextInt(2);
+				int ex = x + (int) Math.round(Math.cos(a) * reach);
+				int ez = z + (int) Math.round(Math.sin(a) * reach);
+				int ey = Math.min(y + height - 2, sy + 2);
+				buildBranchLine(world, x, sy, z, ex, ey, ez, stem, BlockGiantHbmFlora.STEM_CHILI);
+				// 挂果椒簇（上层冠叶 + 向下垂吊 2 格炽红椒坠）
+				placeFloraBlob(world, ex, ey, ez, 1.8D, 1.3D, pod, BlockGiantHbmFlora.CANOPY_CHILI, rand);
+				setLeafSafe(world, ex, ey - 1, ez, pod, BlockGiantHbmFlora.CANOPY_CHILI);
+				setLeafSafe(world, ex, ey - 2, ez, pod, BlockGiantHbmFlora.CANOPY_CHILI);
+			}
+
+			// 3. 顶端熔岩椒花穹冠
+			placeFloraBlob(world, x, y + height - 1, z, 2.8D, 2.0D, pod, BlockGiantHbmFlora.CANOPY_CHILI, rand);
+			setLeafSafe(world, x, y + height + 1, z, pod, BlockGiantHbmFlora.CANOPY_CHILI);
+			return true;
+		}
+
+		// 中型降级（7~9 格）
+		if(clear >= 7 && hasOpenCanopyRoom(world, x, y + Math.min(clear - 2, 5), z, 2)) {
+			int height = Math.min(clear, 7 + rand.nextInt(3));
+			world.setBlockToAir(x, y, z);
+			for(int dy = 0; dy < height - 1; dy++) {
+				setLogSafe(world, x, y + dy, z, stem, BlockGiantHbmFlora.STEM_CHILI);
+			}
+			int[][] card = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+			for(int i = 0; i < 4; i++) {
+				int sy = y + 3 + (i % 2) * 2;
+				int ex = x + card[i][0] * 2;
+				int ez = z + card[i][1] * 2;
+				buildBranchLine(world, x, sy, z, ex, sy + 1, ez, stem, BlockGiantHbmFlora.STEM_CHILI);
+				setLeafSafe(world, ex, sy + 1, ez, pod, BlockGiantHbmFlora.CANOPY_CHILI);
+				setLeafSafe(world, ex, sy, ez, pod, BlockGiantHbmFlora.CANOPY_CHILI);
+			}
+			placeFloraBlob(world, x, y + height - 1, z, 2.0D, 1.5D, pod, BlockGiantHbmFlora.CANOPY_CHILI, rand);
+			return true;
+		}
+
+		// 极窄空间兜底：直接爆出 4 颗核子魔鬼椒
+		if(com.makentmgreatagain.init.ModItems.nuclear_chili != null) {
+			world.setBlockToAir(x, y, z);
+			spawnFallbackDrop(world, x, y, z, new ItemStack(com.makentmgreatagain.init.ModItems.nuclear_chili, 4));
+			return true;
+		}
+		return false;
 	}
 }

@@ -598,7 +598,37 @@ public final class BrewRegistry {
 					6, 18, 34, 16, 0F, 0F, 10, false, false, Potion.invisibility.id, 3600, 0, "深渊毒韵"));
 			regItem(gCanopyItem, BlockGiantHbmFlora.CANOPY_NIGHTSHADE, new IngredientProfile("暗影毒花", CAT_HERB, 0x8A5EB0, 12.0F, 19.0F,
 					10, 18, 30, 14, 0F, 0F, 14, false, false, Potion.invisibility.id, 4200, 0, "暗影黑果"));
+
+			// 巨型核子魔鬼椒灼茎/火果簇：灼喉烈焰辛香
+			regItem(gStemItem, BlockGiantHbmFlora.STEM_CHILI, new IngredientProfile("熔岩椒茎", CAT_HERB, 0x8C2B18, 14.0F, 17.0F,
+					4, 6, 20, 42, 0F, 0F, 6, true, true, Potion.fireResistance.id, 3600, 0, "熔岩椒茎"));
+			regItem(gCanopyItem, BlockGiantHbmFlora.CANOPY_CHILI, new IngredientProfile("火果椒香", CAT_FRUIT, 0xFF4518, 16.0F, 20.0F,
+					6, 8, 14, 52, 0F, 0F, 10, true, true, Potion.damageBoost.id, 3600, 1, "火果椒香"));
 		}
+
+		// 核子魔鬼椒 & 辣椒素晶体：专属「灼喉辛辣」烈酒料
+		if(com.makentmgreatagain.init.ModItems.nuclear_chili != null) {
+			regItem(com.makentmgreatagain.init.ModItems.nuclear_chili, -1, new IngredientProfile("魔鬼椒", CAT_FRUIT, 0xE63314, 15.0F, 15.0F,
+					6, 8, 12, 48, 0F, 0F, 6, true, true, Potion.fireResistance.id, 3000, 0, "灼喉辛辣"));
+		}
+		if(com.makentmgreatagain.init.ModItems.capsaicin_crystal != null) {
+			regItem(com.makentmgreatagain.init.ModItems.capsaicin_crystal, -1, new IngredientProfile("辣椒素", CAT_NUCLEAR, 0xFF6B1A, 22.0F, 19.0F,
+					2, 6, 16, 68, 0F, 0F, 12, true, true, Potion.damageBoost.id, 3600, 1, "纯辣结晶"));
+		}
+
+		// 《巫师 3》猎魔人炼金基底料（羽毛 / 生鱼 / 骨头 / 金粒 / 金锭 / 青金石）
+		regItem(Items.feather, -1, new IngredientProfile("燕羽", CAT_HERB, 0xF0EFE8, 2.0F, 9.0F,
+				4, 6, 8, 4, 0F, 0F, 0, false, false, Potion.moveSpeed.id, 1800, 0, "轻羽炼金"));
+		regItem(Items.fish, 0, new IngredientProfile("鱼脂", CAT_HERB, 0x5E9BB5, 3.0F, 7.0F,
+				2, 10, 12, 4, 0F, 0F, 0, false, false, Potion.waterBreathing.id, 2400, 0, "深海鱼油"));
+		regItem(Items.bone, -1, new IngredientProfile("白骨", CAT_HERB, 0xE8E4D8, 2.0F, 10.0F,
+				2, 4, 14, 6, 0F, 0F, 0, false, false, Potion.field_76434_w.id, 2400, 0, "白狼骨髓"));
+		regItem(Items.gold_nugget, -1, new IngredientProfile("金屑", CAT_HERB, 0xF5D248, 3.0F, 12.0F,
+				8, 6, 6, 4, 0F, 20.0F, 4, false, false, Potion.resistance.id, 1800, 0, "金箔解毒"));
+		regItem(Items.gold_ingot, -1, new IngredientProfile("纯金", CAT_HERB, 0xFFCC33, 4.0F, 14.0F,
+				10, 6, 6, 6, 0F, 35.0F, 8, false, false, Potion.resistance.id, 2400, 0, "纯金抗毒"));
+		regItem(Items.dye, 4, new IngredientProfile("青金", CAT_HERB, 0x2B57B8, 4.0F, 11.0F,
+				4, 8, 12, 6, 0F, 0F, 6, false, false, Potion.waterBreathing.id, 3000, 0, "海蓝矿韵"));
 
 		// 发光真菌（核爆菌菇：切伦科夫幽光 + 夜视） & 草药膏
 		regItem(mushItem, -1, new IngredientProfile("核菌", CAT_NUCLEAR, 0x5CFF7A, 9.0F, 13.0F,

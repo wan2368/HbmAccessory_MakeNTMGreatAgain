@@ -366,6 +366,13 @@ public class ModItems {
 	public static Item cladding_zircaloy_ti;
 	/** 耐酸脚蹼插件（靴子槽改装件：抵消酸海 50% 粘稠减速恢复原版水速，水中按 Shift 顺畅下潜） */
 	public static Item acid_flippers;
+	/** 耐酸钓竿（欧罗巴酸腐核海水与普通水体双栖垂钓工具） */
+	public static Item acid_fishing_rod;
+	/** 核子魔鬼椒系列：核子魔鬼椒、辣椒素晶体、核子红油辣酱、军用辣椒喷雾罐 */
+	public static Item nuclear_chili;
+	public static Item capsaicin_crystal;
+	public static Item nuclear_chili_sauce;
+	public static Item pepper_spray;
 	/** 工业矿灯插件（头盔附加槽改装件：纯客户端动态局部光，不与防毒面具冲突、零服务端开销） */
 	public static Item miner_headlamp;
 	/** 耐酸钛铅气垫船（免疫酸腐核海水，可在海面高速跨海巡航并低速登岸滑行） */
@@ -1822,6 +1829,19 @@ public class ModItems {
         // 欧罗巴失联：耐酸脚蹼（靴子槽）与工业矿灯（头盔附加槽）
         acid_flippers = new com.makentmgreatagain.europa.ItemAcidFlippersMod();
         GameRegistry.registerItem(acid_flippers, "acid_flippers");
+
+        acid_fishing_rod = new com.makentmgreatagain.europa.ItemAcidFishingRod();
+        GameRegistry.registerItem(acid_fishing_rod, "acid_fishing_rod");
+
+        // 核子魔鬼椒系列
+        nuclear_chili = new com.makentmgreatagain.items.ItemNuclearChili();
+        GameRegistry.registerItem(nuclear_chili, "nuclear_chili");
+        capsaicin_crystal = new com.makentmgreatagain.items.ItemCapsaicinCrystal();
+        GameRegistry.registerItem(capsaicin_crystal, "capsaicin_crystal");
+        nuclear_chili_sauce = new com.makentmgreatagain.items.ItemNuclearChiliSauce();
+        GameRegistry.registerItem(nuclear_chili_sauce, "nuclear_chili_sauce");
+        pepper_spray = new com.makentmgreatagain.items.ItemPepperSpray();
+        GameRegistry.registerItem(pepper_spray, "pepper_spray");
 
         miner_headlamp = new com.makentmgreatagain.europa.ItemMinerHeadlampMod();
         GameRegistry.registerItem(miner_headlamp, "miner_headlamp");

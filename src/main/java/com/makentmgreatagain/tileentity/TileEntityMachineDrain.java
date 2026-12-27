@@ -62,6 +62,11 @@ public class TileEntityMachineDrain extends TileEntityLoadedBase implements IFlu
 	public boolean overflowMode = false;
 	public int overflowThreshold = 90;
 
+	/** 长流程「无视风险模式」：管道扳手潜行右键切换；允许强排红线高危流体（吃 5 倍事故惩罚/室内 1:1 排入），强排蒸汽触发冷凝积水。 */
+	public boolean ignoreRiskMode = false;
+	/** 运行期满水回压停排态（室内无可放水空间时自动憋停并同步客户端停粒子与显 HUD，每 4 秒低频复检）。 */
+	public boolean steamWaterlogged = false;
+
 	/** 溢流模式当 tick 可吸收的余液预算（由管网水位计算并缓存，零世界扫描） */
 	private long cachedOverflowBudget = 0L;
 
@@ -128,9 +133,22 @@ public class TileEntityMachineDrain extends TileEntityLoadedBase implements IFlu
 			}
 			this.updatePortFIFO();
 
+			// 运行期检测室内是否已积满冷凝水（满水后低频复检；离开蒸汽/关无视风险立即解除）
+			if(this.ignoreRiskMode
+					&& com.makentmgreatagain.hook.LongProcessFluidHook.isLongProcessActive()
+					&& com.makentmgreatagain.hook.LongProcessFluidHook.isSteamFluid(tank.getTankType())) {
+				if(this.steamWaterlogged) {
+					this.steamWaterlogged = com.makentmgreatagain.hook.LongProcessFluidHook
+							.checkOrRecheckSteamWaterlogged(worldObj, xCoord, yCoord, zCoord, xCoord, yCoord, zCoord);
+				}
+			} else if(this.steamWaterlogged) {
+				this.steamWaterlogged = false;
+			}
+
 			networkPackNT(50);
 
-			if(tank.getFill() > 0) {
+			if(tank.getFill() > 0 && !this.steamWaterlogged
+					&& !com.makentmgreatagain.hook.LongProcessFluidHook.isDrainFluidBlocked(tank.getTankType(), this.ignoreRiskMode)) {
 
 				if(tank.getTankType().hasTrait(FT_Amat.class)) {
 					worldObj.newExplosion(null, xCoord + 0.5, yCoord + 0.5, zCoord + 0.5, 10F, true, true);
@@ -141,7 +159,19 @@ public class TileEntityMachineDrain extends TileEntityLoadedBase implements IFlu
 						? Math.min(tank.getFill(), Math.max(this.minFlow, Math.min(this.maxFlow, this.flowLimit)))
 						: Math.max(tank.getFill() / 2, 1);
 				tank.setFill(tank.getFill() - toSpill);
-				FluidTrait.onRelease(worldObj, xCoord, yCoord, zCoord, tank.getTankType(), tank, FluidReleaseType.SPILL, toSpill);
+				if(this.ignoreRiskMode
+						&& com.makentmgreatagain.hook.LongProcessFluidHook.isLongProcessActive()
+						&& com.makentmgreatagain.hook.LongProcessFluidHook.isControlledFluid(tank.getTankType())) {
+					if(com.makentmgreatagain.hook.LongProcessFluidHook.isSteamFluid(tank.getTankType())) {
+						this.steamWaterlogged = com.makentmgreatagain.hook.LongProcessFluidHook.executeIgnoreRiskSteamDrain(
+								worldObj, xCoord, yCoord, zCoord, xCoord, yCoord, zCoord, tank.getTankType(), toSpill);
+					} else {
+						com.makentmgreatagain.hook.LongProcessFluidHook.executeIgnoreRiskDrainRelease(
+								worldObj, xCoord, yCoord, zCoord, tank.getTankType(), tank, toSpill);
+					}
+				} else {
+					FluidTrait.onRelease(worldObj, xCoord, yCoord, zCoord, tank.getTankType(), tank, FluidReleaseType.SPILL, toSpill);
+				}
 				this.markChanged();
 
 				if(toSpill >= 100 && worldObj.rand.nextInt(20) == 0
@@ -165,7 +195,7 @@ public class TileEntityMachineDrain extends TileEntityLoadedBase implements IFlu
 				}
 			}
 
-		} else if(tank.getFill() > 0 && MainRegistry.proxy.me().getDistance(xCoord, yCoord, zCoord) < 100) {
+		} else if(tank.getFill() > 0 && !this.steamWaterlogged && !com.makentmgreatagain.hook.LongProcessFluidHook.isDrainFluidBlocked(tank.getTankType(), this.ignoreRiskMode) && MainRegistry.proxy.me().getDistance(xCoord, yCoord, zCoord) < 100) {
 
 			// 管口正下方被实心方块顶住时液体流不下去，只在管口滴少量粒子
 			Block below = worldObj.getBlock(xCoord, yCoord - 1, zCoord);
@@ -178,11 +208,14 @@ public class TileEntityMachineDrain extends TileEntityLoadedBase implements IFlu
 
 			NBTTagCompound data = new NBTTagCompound();
 			if(hasTraitNamed(tank.getTankType(), "gaseous")) {
+				// 室内有顶盖时将巨型 tower 烟团降频至 1/4 并缩小尺寸与寿命，防止封闭空间内半透明烟团层层堆叠过绘制掉帧
+				boolean indoor = (yCoord + 1 < 255 && !worldObj.canBlockSeeTheSky(xCoord, yCoord + 1, zCoord));
+				if(indoor && (((worldObj.getTotalWorldTime() + xCoord + zCoord) & 3L) != 0L)) return;
 				data.setString("type", "tower");
-				data.setFloat("lift", 0.5F);
-				data.setFloat("base", 0.375F);
-				data.setFloat("max", 3F);
-				data.setInteger("life", 100 + worldObj.rand.nextInt(50));
+				data.setFloat("lift", indoor ? 0.28F : 0.5F);
+				data.setFloat("base", indoor ? 0.28F : 0.375F);
+				data.setFloat("max", indoor ? 1.6F : 3F);
+				data.setInteger("life", indoor ? (45 + worldObj.rand.nextInt(25)) : (100 + worldObj.rand.nextInt(50)));
 			} else {
 				data.setString("type", "splash");
 			}
@@ -246,6 +279,7 @@ public class TileEntityMachineDrain extends TileEntityLoadedBase implements IFlu
 		this.flowLimit = nbt.getInteger("flowLimit");
 		this.overflowMode = nbt.getBoolean("overflowMode");
 		this.overflowThreshold = clampThreshold(nbt.hasKey("overflowThreshold") ? nbt.getInteger("overflowThreshold") : 90);
+		this.ignoreRiskMode = nbt.getBoolean("ignoreRiskMode");
 		if(this.maxFlow > 0) {
 			this.flowLimit = Math.max(this.minFlow, Math.min(this.maxFlow, this.flowLimit));
 		}
@@ -260,6 +294,7 @@ public class TileEntityMachineDrain extends TileEntityLoadedBase implements IFlu
 		nbt.setInteger("flowLimit", this.flowLimit);
 		nbt.setBoolean("overflowMode", this.overflowMode);
 		nbt.setInteger("overflowThreshold", this.overflowThreshold);
+		nbt.setBoolean("ignoreRiskMode", this.ignoreRiskMode);
 	}
 
 	@Override
@@ -270,6 +305,8 @@ public class TileEntityMachineDrain extends TileEntityLoadedBase implements IFlu
 		buf.writeInt(this.flowLimit);
 		buf.writeBoolean(this.overflowMode);
 		buf.writeInt(this.overflowThreshold);
+		buf.writeBoolean(this.ignoreRiskMode);
+		buf.writeBoolean(this.steamWaterlogged);
 	}
 
 	@Override
@@ -280,6 +317,8 @@ public class TileEntityMachineDrain extends TileEntityLoadedBase implements IFlu
 		this.flowLimit = buf.readInt();
 		this.overflowMode = buf.readBoolean();
 		this.overflowThreshold = clampThreshold(buf.readInt());
+		this.ignoreRiskMode = buf.readBoolean();
+		this.steamWaterlogged = buf.readBoolean();
 	}
 
 	public static int clampThreshold(int pct) {
@@ -354,7 +393,12 @@ public class TileEntityMachineDrain extends TileEntityLoadedBase implements IFlu
 	}
 
 	@Override public FluidTank[] getAllTanks() { return new FluidTank[] {tank}; }
-	@Override public FluidTank[] getReceivingTanks() { return new FluidTank[] {tank}; }
+	@Override public FluidTank[] getReceivingTanks() {
+		if(this.steamWaterlogged || com.makentmgreatagain.hook.LongProcessFluidHook.isDrainFluidBlocked(tank.getTankType(), this.ignoreRiskMode)) {
+			return FluidTank.EMPTY_ARRAY;
+		}
+		return new FluidTank[] {tank};
+	}
 	@Override
 	public ConnectionPriority getFluidPriority() {
 		if(this.isAdjustable() && this.overflowMode) {
@@ -367,6 +411,7 @@ public class TileEntityMachineDrain extends TileEntityLoadedBase implements IFlu
 
 	@Override
 	public long getDemand(FluidType type, int pressure) {
+		if(this.steamWaterlogged || com.makentmgreatagain.hook.LongProcessFluidHook.isDrainFluidBlocked(type, this.ignoreRiskMode)) return 0L;
 		if(this.isAdjustable() && this.overflowMode) {
 			if(this.tank.getTankType() != type || this.tank.getPressure() != pressure) return 0L;
 			long space = this.tank.getMaxFill() - this.tank.getFill();
@@ -396,8 +441,14 @@ public class TileEntityMachineDrain extends TileEntityLoadedBase implements IFlu
 		}
 		if(data.hasKey("pressure")) {
 			int pu = Math.max(0, Math.min(5, data.getInteger("pressure")));
-			this.tank.withPressure(pu);
-			this.markChanged();
+			if(pu != this.tank.getPressure()) {
+				if(!com.makentmgreatagain.hook.LongProcessFluidHook.checkAndHandleTanksReset(
+						worldObj, xCoord, yCoord, zCoord, player, this.tank)) {
+					return;
+				}
+				this.tank.withPressure(pu);
+				this.markChanged();
+			}
 		}
 		if(data.hasKey("overflowMode")) {
 			this.overflowMode = data.getBoolean("overflowMode");

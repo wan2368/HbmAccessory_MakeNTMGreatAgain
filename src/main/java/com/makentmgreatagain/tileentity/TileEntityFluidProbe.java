@@ -98,6 +98,7 @@ public class TileEntityFluidProbe extends TileEntity implements IControlReceiver
 	private transient int rrBurstTargetIdx = -1;
 	private transient int rrBurstTicksLeft = 0;
 	private transient boolean checkingPriority = false;
+	private transient long lastTransferTick = -1L;
 
 	// 当前锁定目标与中继路径（同步至客户端用于云台对准与激光渲染）
 	public boolean hasActiveTarget = false;
@@ -474,8 +475,8 @@ public class TileEntityFluidProbe extends TileEntity implements IControlReceiver
 			}
 
 			hasReachableTarget = true;
-			if(receiver.isSenderBlockedByHigherPriority(this)) continue;
-			FluidTransferPlan plan = planTransferTo(receiver);
+			List<FluidTransferPlan> higherRes = receiver.collectHigherPriorityReservations(this);
+			FluidTransferPlan plan = planTransferTo(receiver, higherRes);
 			if(plan == null) continue;
 
 			boolean sameTargetLocked = (lockHoldTicks > 0 && hasActiveTarget
@@ -793,13 +794,33 @@ public class TileEntityFluidProbe extends TileEntity implements IControlReceiver
 	 * - 同时受接收端全局单次上限 (maxTransferPerPulse) 与目标空余空间约束。
 	 */
 	public long computeAcceptRoom(FluidType type, int pressure, long requested) {
+		return computeAcceptRoom(type, pressure, requested, null);
+	}
+
+	/**
+	 * 计算接收端宿主当前最多能接收多少 mB：
+	 * - 若接收端该流体槽设置了独立单槽数量 (>0)，则作为【库存上限】：宿主中同类流体达到该数量时直接拒收；
+	 * - 若传入了高优先级发送端本 tick 的预留计划（{@code reservations}），仅对同流体+同压强的预留量扣减余量，
+	 *   不同流体互不阻塞，且高优先级扣减后仍有剩余空间时允许低优先级继续并发补足。
+	 */
+	public long computeAcceptRoom(FluidType type, int pressure, long requested, List<FluidTransferPlan> reservations) {
 		if(isForbiddenFluid(type) || requested <= 0) return 0L;
 		if(!acceptsFilter(type, pressure)) return 0L;
+
+		long reservedSame = 0L;
+		if(reservations != null && !reservations.isEmpty()) {
+			for(int i = 0; i < reservations.size(); i++) {
+				FluidTransferPlan r = reservations.get(i);
+				if(r != null && r.type == type && r.pressure == pressure && r.amount > 0) {
+					reservedSame += r.amount;
+				}
+			}
+		}
 
 		long cap = Math.min(requested, Math.max(1, Math.min(HARD_MAX_TRANSFER, maxTransferPerPulse)));
 		int stockCap = getSlotCustomCap(type);
 		if(stockCap > 0) {
-			long existing = countFluidInHost(type, pressure);
+			long existing = countFluidInHost(type, pressure) + reservedSame;
 			long remain = Math.max(0L, stockCap - existing);
 			cap = Math.min(cap, remain);
 			if(cap <= 0) return 0L;
@@ -807,6 +828,8 @@ public class TileEntityFluidProbe extends TileEntity implements IControlReceiver
 
 		TileEntity raw = getRawHostTile();
 		if(raw == null) return 0L;
+
+		long needWithReserved = cap + reservedSame;
 
 		// 1. 贴在 HBM 管道上：汇总 FluidNetMK2 内全部接收端需求
 		if(raw instanceof IFluidPipeSingle) {
@@ -819,17 +842,19 @@ public class TileEntityFluidProbe extends TileEntity implements IControlReceiver
 				long d = Math.min(recv.getDemand(type, pressure), recv.getReceiverSpeed(type, pressure));
 				if(d > 0) {
 					totalDemand += d;
-					if(totalDemand >= cap) return cap;
+					if(totalDemand >= needWithReserved) break;
 				}
 			}
-			return Math.min(cap, totalDemand);
+			long availAfterRes = Math.max(0L, totalDemand - reservedSame);
+			return Math.min(cap, availAfterRes);
 		}
 
 		// 2. 贴在储罐/机器/多方块接口上
 		IFluidReceiverMK2 recv = resolveReceiver(raw);
 		if(recv != null) {
 			long d = Math.min(recv.getDemand(type, pressure), recv.getReceiverSpeed(type, pressure));
-			return Math.min(cap, Math.max(0L, d));
+			long availAfterRes = Math.max(0L, d - reservedSame);
+			return Math.min(cap, availAfterRes);
 		}
 		return 0L;
 	}
@@ -969,6 +994,10 @@ public class TileEntityFluidProbe extends TileEntity implements IControlReceiver
 	}
 
 	private FluidTransferPlan planTransferTo(TileEntityFluidProbe receiver) {
+		return planTransferTo(receiver, null);
+	}
+
+	private FluidTransferPlan planTransferTo(TileEntityFluidProbe receiver, List<FluidTransferPlan> reservations) {
 		List<FluidCandidate> candidates = collectHostCandidates();
 		int defaultCap = Math.max(1, Math.min(HARD_MAX_TRANSFER, maxTransferPerPulse));
 		for(int i = 0; i < candidates.size(); i++) {
@@ -981,12 +1010,12 @@ public class TileEntityFluidProbe extends TileEntity implements IControlReceiver
 			int batchReq = getSlotCustomCap(c.type);
 			if(batchReq > 0) {
 				if(avail < batchReq) continue;
-				long room = receiver.computeAcceptRoom(c.type, c.pressure, batchReq);
+				long room = receiver.computeAcceptRoom(c.type, c.pressure, batchReq, reservations);
 				if(room < batchReq) continue;
 				return new FluidTransferPlan(c.type, c.pressure, batchReq, true);
 			} else {
 				long want = Math.min(avail, defaultCap);
-				long room = receiver.computeAcceptRoom(c.type, c.pressure, want);
+				long room = receiver.computeAcceptRoom(c.type, c.pressure, want, reservations);
 				if(room <= 0) continue;
 				return new FluidTransferPlan(c.type, c.pressure, (int) Math.min(Integer.MAX_VALUE, room), false);
 			}
@@ -995,13 +1024,17 @@ public class TileEntityFluidProbe extends TileEntity implements IControlReceiver
 	}
 
 	private void executeDirectTransfer(TileEntityFluidProbe receiver) {
+		if(worldObj != null) {
+			lastTransferTick = worldObj.getTotalWorldTime();
+		}
 		boolean movedAny = false;
 		if(pendingFluid != null && pendingFluid != Fluids.NONE && pendingAmount > 0) {
 			long avail = queryAvailableFromHost(pendingFluid, pendingPressure);
 			long want = pendingExact
 					? pendingAmount
 					: Math.min(pendingAmount, Math.min(avail, Math.max(1, Math.min(HARD_MAX_TRANSFER, maxTransferPerPulse))));
-			long room = receiver.computeAcceptRoom(pendingFluid, pendingPressure, want);
+			List<FluidTransferPlan> higherRes = receiver.collectHigherPriorityReservations(this);
+			long room = receiver.computeAcceptRoom(pendingFluid, pendingPressure, want, higherRes);
 			boolean ok = pendingExact ? (avail >= pendingAmount && room >= pendingAmount) : (room > 0 && avail > 0);
 			if(ok) {
 				long toMove = pendingExact ? pendingAmount : Math.min(avail, room);
@@ -1339,14 +1372,22 @@ public class TileEntityFluidProbe extends TileEntity implements IControlReceiver
 		return true;
 	}
 
-	public boolean isSenderBlockedByHigherPriority(TileEntityFluidProbe sender) {
-		if(!isReceiver || sender == null || worldObj == null || checkingPriority) return false;
+	/**
+	 * 接收端优先级预留收集：仅收集排在 {@code sender} 之前、且本 tick 确实会发往本接收端（或正在转向瞄准本接收端）的高优先级发送计划。
+	 * - 高优先级正在轮询冷却或本 tick 已发完时，不再预留、不阻挡低优先级；
+	 * - 仅在同类流体争抢剩余空间/库存上限时按优先级先留给上位，不同流体或有充足余量时允许所有发送端并发传输。
+	 */
+	public List<FluidTransferPlan> collectHigherPriorityReservations(TileEntityFluidProbe sender) {
+		if(!isReceiver || sender == null || worldObj == null || checkingPriority) return null;
 		int myIdx = getPreferredSenderIndex(sender.xCoord, sender.yCoord, sender.zCoord);
 		if(myIdx < 0) {
 			ensurePreferredSender(sender.xCoord, sender.yCoord, sender.zCoord);
 			myIdx = getPreferredSenderIndex(sender.xCoord, sender.yCoord, sender.zCoord);
 		}
-		if(myIdx <= 0) return false;
+		if(myIdx <= 0) return null;
+
+		List<FluidTransferPlan> res = null;
+		long now = worldObj.getTotalWorldTime();
 		checkingPriority = true;
 		try {
 			for(int i = 0; i < myIdx; i++) {
@@ -1357,13 +1398,54 @@ public class TileEntityFluidProbe extends TileEntity implements IControlReceiver
 				TileEntityFluidProbe higher = (TileEntityFluidProbe) te;
 				if(higher == sender || higher.isReceiver) continue;
 				if(!higher.isBoundTo(xCoord, yCoord, zCoord)) continue;
-				if(higher.getCachedRoute(this) == null) continue;
-				if(higher.planTransferTo(this) != null) return true;
+				FluidTransferPlan hp = higher.planReservationFor(this, now, res);
+				if(hp != null) {
+					if(res == null) res = new ArrayList<FluidTransferPlan>(2);
+					res.add(hp);
+				}
 			}
 		} finally {
 			checkingPriority = false;
 		}
-		return false;
+		return res;
+	}
+
+	/** 预测本发送端在本 tick 是否会发往指定接收端；若会，返回其预计占用的流体计划，否则返回 null。 */
+	private FluidTransferPlan planReservationFor(TileEntityFluidProbe targetReceiver, long now, List<FluidTransferPlan> priorRes) {
+		// 正在 5t 转向瞄准阶段：仅当瞄准的就是 targetReceiver 时才预留其已锁定的计划
+		if(alignTicks > 0) {
+			if(state == STATE_ALIGNING && hasActiveTarget
+					&& activeTargetX == targetReceiver.xCoord
+					&& activeTargetY == targetReceiver.yCoord
+					&& activeTargetZ == targetReceiver.zCoord
+					&& pendingFluid != null && pendingFluid != Fluids.NONE && pendingAmount > 0) {
+				return new FluidTransferPlan(pendingFluid, pendingPressure, pendingAmount, pendingExact);
+			}
+			return null;
+		}
+		// 处于轮询冷却中，或本 tick 已经发过一次：不抢占本 tick 空间
+		if((pollInterval > 1 && pollTimer > 0) || lastTransferTick == now) return null;
+		if(!hostHasAnyFluid()) return null;
+
+		int count = targets.size();
+		if(count <= 0) return null;
+		int startIdx = roundRobin ? (rrIndex < count ? rrIndex : 0) : 0;
+		for(int step = 0; step < count; step++) {
+			int idx = (startIdx + step) % count;
+			int[] pos = targets.get(idx);
+			if(pos[0] == targetReceiver.xCoord && pos[1] == targetReceiver.yCoord && pos[2] == targetReceiver.zCoord) {
+				if(getCachedRoute(targetReceiver) == null) return null;
+				return planTransferTo(targetReceiver, priorRes);
+			}
+			TileEntityFluidProbe other = getLoadedReceiver(pos[0], pos[1], pos[2]);
+			if(other == null) continue;
+			if(getCachedRoute(other) == null) continue;
+			if(planTransferTo(other, null) != null) {
+				// 本 tick 会优先发往排在更前面的其他接收端，不会占用 targetReceiver
+				return null;
+			}
+		}
+		return null;
 	}
 
 	public boolean isBoundTo(int tx, int ty, int tz) {

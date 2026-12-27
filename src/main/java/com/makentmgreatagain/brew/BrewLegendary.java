@@ -190,6 +190,21 @@ public final class BrewLegendary {
 			return;
 		}
 
+		// 传奇 3B：地狱椒烈酒（谷物酒心/麦芽汁/乙醇/水 + 核子魔鬼椒/辣椒素晶体 + 糖或烈焰粉）
+		boolean hasNuclearChili = hasAnyItem(ingredients,
+				com.makentmgreatagain.init.ModItems.nuclear_chili,
+				com.makentmgreatagain.init.ModItems.capsaicin_crystal);
+		if((isMaltAny || isBasicLiquid) && hasNuclearChili
+				&& (hasSweet || hasAnyItem(ingredients, Items.blaze_powder, com.makentmgreatagain.init.ModItems.capsaicin_crystal))) {
+			applyLegend(out, "地狱椒烈酒", 0xD93014, 0xFF8C1A, 18.0F, tierFloor, true, false, "灼喉辛辣", "魔鬼椒魂");
+			out.abv = Math.max(out.abv, 62.0F);
+			out.spicy = 100;
+			addScaledEffect(out, Potion.fireResistance.id, 20 * 240, 0, tierDurMult, tierAmpPenalty);
+			addScaledEffect(out, Potion.damageBoost.id, 20 * 180, 1, tierDurMult, tierAmpPenalty);
+			addScaledEffect(out, Potion.moveSpeed.id, 20 * 180, 0, tierDurMult, tierAmpPenalty);
+			return;
+		}
+
 		// 传奇 4：曼巴特调 · 24号（任意基底 + 耐摔合金锭/粒 + 咖啡或核子可乐）
 		if(hasAnyItem(ingredients, com.makentmgreatagain.init.ModItems.ingot_helicopter, com.makentmgreatagain.init.ModItems.nugget_helicopter)
 				&& (hasCoffee || hasAnyItem(ingredients, ModItems.bottle_nuka, ModItems.bottle_quantum))) {
@@ -198,6 +213,29 @@ public final class BrewLegendary {
 			addScaledEffect(out, Potion.jump.id, 20 * 240, 2, tierDurMult, tierAmpPenalty);
 			addScaledEffect(out, Potion.moveSpeed.id, 20 * 240, 1, tierDurMult, tierAmpPenalty);
 			addScaledEffect(out, Potion.resistance.id, 20 * 180, 1, tierDurMult, tierAmpPenalty);
+			return;
+		}
+
+		// 传奇 5A：白鸦葡萄园 · 白狼特酿（果香原液/果酒原醪/水/乙醇 + 苹果/金苹果 + 骨头 + 橡木自然陈酿 + 低温精酿；须先于波尔多传世红酒判定）
+		if((isFruitAny || isBasicLiquid)
+				&& hasAnyItem(ingredients, Items.apple, Items.golden_apple)
+				&& hasAnyItem(ingredients, Items.bone)
+				&& hasOakOrCharcoal && out.agingMode == BrewData.AGING_NATURAL
+				&& out.routeId == BrewData.ROUTE_CRAFT) {
+			applyLegend(out, "白鸦葡萄园 · 白狼特酿", 0x6E0E24, 0xE6C255, 20.0F, tierFloor, false, false, "白鸦庄园", "陶森特夕阳");
+			out.abv = 14.0F;
+			out.antiDizzy = true;
+			out.restoreFood = Math.max(out.restoreFood, 6);
+			out.residualRad = 0.0F;
+			addScaledEffect(out, Potion.regeneration.id, 20 * 150, 1, tierDurMult, tierAmpPenalty);
+			addScaledEffect(out, Potion.field_76444_x.id, 20 * 240, 1, tierDurMult, tierAmpPenalty);
+			addScaledEffect(out, Potion.resistance.id, 20 * 240, 0, tierDurMult, tierAmpPenalty);
+			return;
+		}
+
+		// 传奇 5B：猎魔人 12 种经典魔药（药理萃取路线优先匹配，与常规酒零冲突）
+		if(applyWitcherPotions(baseFluid, isBasicLiquid, ingredients, out, tierDurMult, tierAmpPenalty, tierFloor,
+				hasSugarSweet, hasMilk, hasCocoa, hasIce, hasCoffee, hasOakOrCharcoal, hasFoxglove)) {
 			return;
 		}
 
@@ -918,6 +956,168 @@ public final class BrewLegendary {
 			out.effects.clear();
 			addScaledEffect(out, Potion.regeneration.id, 20 * 80, 0, tierDurMult, tierAmpPenalty);
 			addScaledEffect(out, Potion.resistance.id, 20 * 180, 0, tierDurMult, tierAmpPenalty);
+			return true;
+		}
+
+		return false;
+	}
+
+	/**
+	 * 《巫师 3》12 种经典猎魔人魔药配方匹配（全部与既有名酒/饮品零冲突）：
+	 * 燕子 / 猫 / 雷霆 / 白蜂蜜 / 金莺 / 暴风雪 / 白拉法达煎药 / 黑血 / 马里波森林 / 满月 / 黄褐色猫头鹰 / 虎鲸。
+	 */
+	private static boolean applyWitcherPotions(FluidType baseFluid, boolean isBasicLiquid,
+			ItemStack[] ingredients, BrewData out,
+			float tierDurMult, int tierAmpPenalty, float tierFloor,
+			boolean hasSugarSweet, boolean hasMilk, boolean hasCocoa, boolean hasIce,
+			boolean hasCoffee, boolean hasOakOrCharcoal, boolean hasFoxglove) {
+		if(!isBasicLiquid) return false;
+		if(out.routeId != BrewData.ROUTE_PHARMA && out.routeId != BrewData.ROUTE_CRAFT) return false;
+
+		boolean hasFeather = hasAnyItem(ingredients, Items.feather);
+		boolean hasRawFish = hasItemMeta(ingredients, Items.fish, 0);
+		boolean hasGlowstone = hasAnyItem(ingredients, Items.glowstone_dust);
+		boolean hasRedstone = hasAnyItem(ingredients, Items.redstone);
+		boolean hasBlaze = hasAnyItem(ingredients, Items.blaze_powder);
+		boolean hasBone = hasAnyItem(ingredients, Items.bone);
+		boolean hasLapis = hasItemMeta(ingredients, Items.dye, 4);
+		boolean hasSaplingOrLeaf = hasAnyItem(ingredients,
+				Item.getItemFromBlock(Blocks.sapling),
+				Item.getItemFromBlock(Blocks.leaves),
+				Item.getItemFromBlock(Blocks.leaves2));
+
+		// 1. 白蜂蜜（严格限定药理萃取路线，避免与低温精酿的旺仔牛奶冲突）
+		if(baseFluid == Fluids.WATER && out.routeId == BrewData.ROUTE_PHARMA
+				&& hasSugarSweet && (hasMilk || hasAnyItem(ingredients, ModItems.pill_herbal))) {
+			out.autoName = "白蜂蜜";
+			out.abv = 0.0F;
+			out.color = 0xF5F0DC;
+			out.sealColor = 0xFFFFFF;
+			out.antiDizzy = true;
+			out.cureDebuffs = true;
+			out.cleanseRad = Math.max(out.cleanseRad, 45.0F);
+			out.score = Math.max(Math.min(86.0F, tierFloor), Math.min(95.0F, out.score + 14.0F));
+			out.sweet = 64; out.sour = 6; out.bitter = 4; out.spicy = 0;
+			setShortTags(out, "猎魔人魔药", "全清洗毒");
+			out.effects.clear();
+			return true;
+		}
+
+		// 2. 燕子（水/乙醇 + 羽毛 + 毛地黄/红蘑菇）
+		if(hasFeather && (hasFoxglove || hasAnyItem(ingredients, Item.getItemFromBlock(Blocks.red_mushroom)))) {
+			applyLegend(out, "燕子", 0xC91C22, 0xF54C52, 16.0F, tierFloor, true, false, "猎魔人魔药", "迅捷愈合");
+			out.abv = 32.0F;
+			out.effects.clear();
+			addScaledEffect(out, Potion.regeneration.id, 20 * 180, 1, tierDurMult, tierAmpPenalty);
+			out.effects.add(new BrewEffect(Potion.confusion.id, 20 * 6, 0));
+			return true;
+		}
+
+		// 3. 猫（水/乙醇 + 生鱼 + 萤石粉）
+		if(hasRawFish && hasGlowstone) {
+			applyLegend(out, "猫", 0x262930, 0xE6C84C, 15.0F, tierFloor, true, false, "猎魔人魔药", "暗夜猫瞳");
+			out.abv = 28.0F;
+			out.effects.clear();
+			addScaledEffect(out, Potion.nightVision.id, 20 * 360, 0, tierDurMult, tierAmpPenalty);
+			addScaledEffect(out, Potion.moveSpeed.id, 20 * 240, 0, tierDurMult, tierAmpPenalty);
+			return true;
+		}
+
+		// 4. 虎鲸（水/乙醇 + 生鱼 + 青金石）
+		if(hasRawFish && hasLapis) {
+			applyLegend(out, "虎鲸", 0x1A689E, 0x5CE0F5, 15.0F, tierFloor, true, false, "猎魔人魔药", "深海潜行");
+			out.abv = 28.0F;
+			out.effects.clear();
+			addScaledEffect(out, Potion.waterBreathing.id, 20 * 360, 0, tierDurMult, tierAmpPenalty);
+			addScaledEffect(out, Potion.nightVision.id, 20 * 360, 0, tierDurMult, tierAmpPenalty);
+			return true;
+		}
+
+		// 5. 雷霆（水/乙醇 + 红石 + 烈焰粉）
+		if(hasRedstone && hasBlaze) {
+			applyLegend(out, "雷霆", 0x2462CC, 0x66C7FF, 16.0F, tierFloor, true, false, "猎魔人魔药", "雷霆破甲");
+			out.abv = 38.0F;
+			out.effects.clear();
+			addScaledEffect(out, Potion.damageBoost.id, 20 * 210, 1, tierDurMult, tierAmpPenalty);
+			addScaledEffect(out, Potion.digSpeed.id, 20 * 210, 0, tierDurMult, tierAmpPenalty);
+			return true;
+		}
+
+		// 6. 金莺（水/乙醇 + 蜘蛛眼/毒马铃薯 + 金粒/金锭）
+		if(hasAnyItem(ingredients, Items.spider_eye, Items.poisonous_potato)
+				&& hasAnyItem(ingredients, Items.gold_nugget, Items.gold_ingot)) {
+			applyLegend(out, "金莺", 0xE0A824, 0xFFE066, 15.0F, tierFloor, true, false, "猎魔人魔药", "百毒不侵");
+			out.abv = 30.0F;
+			out.cureDebuffs = true;
+			out.cleanseRad = Math.max(out.cleanseRad, 35.0F);
+			out.effects.clear();
+			addScaledEffect(out, Potion.resistance.id, 20 * 240, 0, tierDurMult, tierAmpPenalty);
+			return true;
+		}
+
+		// 7. 暴风雪（水/乙醇 + 雪球/冰 + 红石，不含糖以免与红色尖叫冲突）
+		if(hasIce && hasRedstone && !hasSugarSweet) {
+			applyLegend(out, "暴风雪", 0x62C8F5, 0xC4F0FF, 16.0F, tierFloor, true, false, "猎魔人魔药", "子弹时间");
+			out.abv = 34.0F;
+			out.extinguishFire = true;
+			out.effects.clear();
+			addScaledEffect(out, Potion.moveSpeed.id, 20 * 210, 2, tierDurMult, tierAmpPenalty);
+			addScaledEffect(out, Potion.digSpeed.id, 20 * 210, 1, tierDurMult, tierAmpPenalty);
+			addScaledEffect(out, Potion.jump.id, 20 * 210, 0, tierDurMult, tierAmpPenalty);
+			return true;
+		}
+
+		// 8. 白拉法达煎药（药理萃取：水/乙醇 + 金苹果 + 糖，不含奶与橡木）
+		if(out.routeId == BrewData.ROUTE_PHARMA
+				&& hasAnyItem(ingredients, Items.golden_apple) && hasSugarSweet && !hasMilk && !hasOakOrCharcoal) {
+			applyLegend(out, "白拉法达煎药", 0xE6D8C5, 0xFF6E59, 17.0F, tierFloor, true, false, "猎魔人魔药", "急救续命");
+			out.abv = 36.0F;
+			out.instantHeal = Math.max(out.instantHeal, 14.0F);
+			out.effects.clear();
+			addScaledEffect(out, Potion.field_76444_x.id, 20 * 210, 2, tierDurMult, tierAmpPenalty);
+			return true;
+		}
+
+		// 9. 黑血（水/乙醇 + 腐肉 + 地狱疣）
+		if(hasAnyItem(ingredients, Items.rotten_flesh) && hasAnyItem(ingredients, Items.nether_wart)) {
+			applyLegend(out, "黑血", 0x1E1420, 0x8F182C, 16.0F, tierFloor, true, false, "猎魔人魔药", "毒血反噬");
+			out.abv = 40.0F;
+			out.effects.clear();
+			addScaledEffect(out, Potion.resistance.id, 20 * 240, 1, tierDurMult, tierAmpPenalty);
+			addScaledEffect(out, Potion.damageBoost.id, 20 * 240, 0, tierDurMult, tierAmpPenalty);
+			addScaledEffect(out, Potion.field_76434_w.id, 20 * 240, 0, tierDurMult, tierAmpPenalty);
+			return true;
+		}
+
+		// 10. 马里波森林（水/乙醇 + 树苗/树叶 + 烈焰粉）
+		if(hasSaplingOrLeaf && hasBlaze) {
+			applyLegend(out, "马里波森林", 0x248A3D, 0x62E67C, 16.0F, tierFloor, true, false, "猎魔人魔药", "肾上腺激增");
+			out.abv = 34.0F;
+			out.effects.clear();
+			addScaledEffect(out, Potion.damageBoost.id, 20 * 240, 0, tierDurMult, tierAmpPenalty);
+			addScaledEffect(out, Potion.digSpeed.id, 20 * 240, 1, tierDurMult, tierAmpPenalty);
+			addScaledEffect(out, Potion.regeneration.id, 20 * 180, 0, tierDurMult, tierAmpPenalty);
+			return true;
+		}
+
+		// 11. 满月（水/乙醇 + 萤石粉 + 骨头）
+		if(hasGlowstone && hasBone) {
+			applyLegend(out, "满月", 0x3A2E66, 0xD8D4FF, 16.0F, tierFloor, true, false, "猎魔人魔药", "血量倍增");
+			out.abv = 32.0F;
+			out.effects.clear();
+			addScaledEffect(out, Potion.field_76434_w.id, 20 * 300, 2, tierDurMult, tierAmpPenalty);
+			addScaledEffect(out, Potion.resistance.id, 20 * 240, 0, tierDurMult, tierAmpPenalty);
+			return true;
+		}
+
+		// 12. 黄褐色猫头鹰（水/乙醇 + 羽毛 + 咖啡/可可豆）
+		if(hasFeather && (hasCoffee || hasCocoa)) {
+			applyLegend(out, "黄褐色猫头鹰", 0xA86B24, 0xF0B24C, 15.0F, tierFloor, true, false, "猎魔人魔药", "活力涌泉");
+			out.abv = 30.0F;
+			out.restoreFood = Math.max(out.restoreFood, 8);
+			out.effects.clear();
+			addScaledEffect(out, Potion.digSpeed.id, 20 * 270, 1, tierDurMult, tierAmpPenalty);
+			addScaledEffect(out, Potion.moveSpeed.id, 20 * 270, 0, tierDurMult, tierAmpPenalty);
 			return true;
 		}
 

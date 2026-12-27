@@ -14,9 +14,15 @@ import com.makentmgreatagain.blocks.BlockElectricBlastFurnace;
 
 import api.hbm.energymk2.IEnergyReceiverMK2;
 import api.hbm.fluidmk2.IFluidStandardTransceiverMK2;
+import net.minecraft.block.Block;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.potion.Potion;
 import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.DamageSource;
 import net.minecraftforge.common.util.ForgeDirection;
 
 /**
@@ -35,6 +41,8 @@ public class TileEntityElectricBlastFurnace extends TileEntityMachineBase implem
 
 	private int lastComparator = -1;
 	private boolean rsPowered = false;
+	/** 炉顶三档离散微光缓存（0 / 7 / 13），仅在跨档瞬间刷新光照，零稳态开销 */
+	private int lastTopLightLevel = -1;
 
 	/** 输入：5 种原料 × 每种 4 格 */
 	public static final int INPUT_TYPES = 5;
@@ -135,7 +143,11 @@ public class TileEntityElectricBlastFurnace extends TileEntityMachineBase implem
 	@Override
 	public void updateEntity() {
 
-		if(worldObj.isRemote) return;
+		if(worldObj.isRemote) {
+			this.checkTopLightUpdate();
+			this.spawnClientThermalParticles();
+			return;
+		}
 
 		PortDef[] ports = this.getPorts();
 		this.setupAllPorts(ports);
@@ -158,6 +170,8 @@ public class TileEntityElectricBlastFurnace extends TileEntityMachineBase implem
 			this.heat = Math.max(this.heat - Math.max(this.heat / 1000, 1), 0);
 		}
 		this.syncMoltenGauge();
+		this.checkTopLightUpdate();
+		this.tickThermalWorldEffects();
 
 		int cmp = getComparatorValue();
 		if(cmp != this.lastComparator) {
@@ -166,6 +180,175 @@ public class TileEntityElectricBlastFurnace extends TileEntityMachineBase implem
 		}
 
 		this.networkPackNT(50);
+	}
+
+	/** 炉顶三档离散光照强度：冷机 0 / 升温 7 / 高温 13。 */
+	public int getTopGlowLightLevel() {
+		float ratio = this.heat / (float) MAX_HEAT;
+		if(ratio >= 0.75F) return 13;
+		if(ratio >= 0.25F) return 7;
+		return 0;
+	}
+
+	/** 炉顶 (0, 7, 0) 是否敞开（未被管道、漏斗或方块遮挡）。 */
+	public boolean isTopVentOpen() {
+		if(worldObj == null || yCoord + 7 >= 255) return false;
+		if(!worldObj.blockExists(xCoord, yCoord + 7, zCoord)) return false;
+		return worldObj.isAirBlock(xCoord, yCoord + 7, zCoord);
+	}
+
+	/** 仅在炉顶光照档位变化时刷新一次顶口光照，稳态运行 0 光照重算。 */
+	private void checkTopLightUpdate() {
+		if(worldObj == null) return;
+		int tier = getTopGlowLightLevel();
+		if(tier != this.lastTopLightLevel) {
+			this.lastTopLightLevel = tier;
+			if(worldObj.blockExists(xCoord, yCoord + 6, zCoord)) {
+				worldObj.func_147451_t(xCoord, yCoord + 6, zCoord);
+			}
+			if(yCoord + 7 < 255 && worldObj.blockExists(xCoord, yCoord + 7, zCoord)) {
+				worldObj.func_147451_t(xCoord, yCoord + 7, zCoord);
+			}
+		}
+	}
+
+	/**
+	 * 服务端高温物理交互（零破坏掉落物）：
+	 * <ul>
+	 *   <li>炉温 &gt;= 50% 且顶口敞开时，对站在炉口正上方 1~3 格内的生物周期性灼伤/点燃；</li>
+	 *   <li>每 40 tick 自动抽查并融化炉顶与周围 3 格内的原版积雪层与冰块。</li>
+	 * </ul>
+	 */
+	@SuppressWarnings("unchecked")
+	private void tickThermalWorldEffects() {
+		if(this.heat < MAX_HEAT * 0.50F) return;
+		long now = worldObj.getTotalWorldTime();
+
+		// 1. 顶口高温灼伤与点燃（仅作用于 EntityLivingBase，绝不推人、绝不烧毁任何掉落物）
+		if((now % 16L) == 0L && isTopVentOpen()) {
+			AxisAlignedBB plumeBox = AxisAlignedBB.getBoundingBox(
+					xCoord - 0.05D, yCoord + 6.90D, zCoord - 0.05D,
+					xCoord + 1.05D, yCoord + 10.10D, zCoord + 1.05D);
+			List<EntityLivingBase> list = worldObj.getEntitiesWithinAABB(EntityLivingBase.class, plumeBox);
+			for(int i = 0; i < list.size(); i++) {
+				EntityLivingBase e = list.get(i);
+				if(e == null || e.isDead) continue;
+				if((e instanceof EntityPlayer) && ((EntityPlayer) e).capabilities.isCreativeMode) continue;
+				if(e.isImmuneToFire() || e.isPotionActive(Potion.fireResistance)) continue;
+				e.attackEntityFrom(DamageSource.inFire, 1.5F);
+				e.setFire(2);
+			}
+		}
+
+		// 2. 周期融化周边 3 格内积雪层与冰块
+		if((now % 40L) == 0L) {
+			for(int k = 0; k < 3; k++) {
+				int mx = xCoord + worldObj.rand.nextInt(7) - 3;
+				int my = yCoord + worldObj.rand.nextInt(9);
+				int mz = zCoord + worldObj.rand.nextInt(7) - 3;
+				if(my < 1 || my > 254 || !worldObj.blockExists(mx, my, mz)) continue;
+				Block b = worldObj.getBlock(mx, my, mz);
+				if(b == Blocks.snow_layer) {
+					worldObj.setBlockToAir(mx, my, mz);
+				} else if(b == Blocks.ice) {
+					worldObj.setBlock(mx, my, mz, Blocks.water, 0, 3);
+				}
+			}
+		}
+	}
+
+	/**
+	 * 客户端三段式加热 / 满温 / 散热粒子演出（本地零网络开销，超 48 格自动跳过）：
+	 * <ul>
+	 *   <li>加热升温中：浅灰热雾与零星火星；</li>
+	 *   <li>满温运转中：持续上冲炽热火星/火焰（含熔融金属时偶见熔滴火星）；</li>
+	 *   <li>断电/红石停机散热中：呼呼排出厚重灰白余热烟柱；</li>
+	 *   <li>顶口被漏斗/管道/天花板堵住时，自动改由顶冠四周小方孔横向泄压排烟。</li>
+	 * </ul>
+	 */
+	private void spawnClientThermalParticles() {
+		float ratio = this.heat / (float) MAX_HEAT;
+		if(ratio < 0.05F) return;
+		if(worldObj.getClosestPlayer(xCoord + 0.5D, yCoord + 6.5D, zCoord + 0.5D, 48.0D) == null) return;
+
+		boolean open = isTopVentOpen();
+		boolean cooling = !this.heatingUp && this.heat > 30_000.0F;
+		boolean fullHeat = this.heat >= MAX_HEAT - 1_000.0F;
+		boolean hasMolten = !this.molten.isEmpty();
+		long now = worldObj.getTotalWorldTime();
+
+		if(open) {
+			double cx = xCoord + 0.5D;
+			double cy = yCoord + 7.05D;
+			double cz = zCoord + 0.5D;
+
+			if(cooling) {
+				// 散热排气阶段：厚重灰白余热烟柱直冲向上
+				if((now % 2L) == 0L) {
+					double ox = (worldObj.rand.nextDouble() - 0.5D) * 0.50D;
+					double oz = (worldObj.rand.nextDouble() - 0.5D) * 0.50D;
+					worldObj.spawnParticle("largesmoke", cx + ox, cy, cz + oz,
+							ox * 0.04D, 0.09D + worldObj.rand.nextDouble() * 0.06D, oz * 0.04D);
+				}
+				if(worldObj.rand.nextInt(3) == 0) {
+					double ox = (worldObj.rand.nextDouble() - 0.5D) * 0.45D;
+					double oz = (worldObj.rand.nextDouble() - 0.5D) * 0.45D;
+					worldObj.spawnParticle("cloud", cx + ox, cy + 0.08D, cz + oz,
+							ox * 0.05D, 0.11D + worldObj.rand.nextDouble() * 0.05D, oz * 0.05D);
+				}
+			} else if(fullHeat) {
+				// 满温运转：炽热火星 + 火焰 + 轻热烟
+				if((now % 2L) == 0L) {
+					double ox = (worldObj.rand.nextDouble() - 0.5D) * 0.52D;
+					double oz = (worldObj.rand.nextDouble() - 0.5D) * 0.52D;
+					worldObj.spawnParticle("flame", cx + ox, cy, cz + oz,
+							ox * 0.03D, 0.10D + worldObj.rand.nextDouble() * 0.07D, oz * 0.03D);
+				}
+				if((now % 4L) == 0L) {
+					double ox = (worldObj.rand.nextDouble() - 0.5D) * 0.45D;
+					double oz = (worldObj.rand.nextDouble() - 0.5D) * 0.45D;
+					worldObj.spawnParticle("smoke", cx + ox, cy + 0.10D, cz + oz,
+							0.0D, 0.13D + worldObj.rand.nextDouble() * 0.05D, 0.0D);
+				}
+				if(hasMolten && worldObj.rand.nextInt(6) == 0) {
+					double ox = (worldObj.rand.nextDouble() - 0.5D) * 0.42D;
+					double oz = (worldObj.rand.nextDouble() - 0.5D) * 0.42D;
+					worldObj.spawnParticle("lava", cx + ox, cy + 0.04D, cz + oz, 0.0D, 0.08D, 0.0D);
+				}
+			} else {
+				// 升温阶段：轻烟热雾 + 随炉温渐增的火星
+				if((now % 3L) == 0L) {
+					double ox = (worldObj.rand.nextDouble() - 0.5D) * 0.48D;
+					double oz = (worldObj.rand.nextDouble() - 0.5D) * 0.48D;
+					worldObj.spawnParticle("smoke", cx + ox, cy, cz + oz,
+							0.0D, 0.07D + ratio * 0.06D, 0.0D);
+				}
+				if(ratio >= 0.35F && worldObj.rand.nextInt(5) == 0) {
+					double ox = (worldObj.rand.nextDouble() - 0.5D) * 0.42D;
+					double oz = (worldObj.rand.nextDouble() - 0.5D) * 0.42D;
+					worldObj.spawnParticle("flame", cx + ox, cy, cz + oz,
+							0.0D, 0.06D + ratio * 0.05D, 0.0D);
+				}
+			}
+		} else {
+			// 顶口被漏斗/管道/方块堵住：改由顶冠四周黑色小方孔横向泄压排烟（Y ≈ 6.32，外沿 ±1.18）
+			if((now % 3L) != 0L) return;
+			int side = worldObj.rand.nextInt(4);
+			double sx = xCoord + 0.5D;
+			double sy = yCoord + 6.32D + (worldObj.rand.nextDouble() - 0.5D) * 0.14D;
+			double sz = zCoord + 0.5D;
+			double vx = 0.0D;
+			double vz = 0.0D;
+			double spread = (worldObj.rand.nextInt(3) - 1) * 0.62D;
+			switch(side) {
+			case 0: sx += 1.18D; sz += spread; vx = 0.065D; break;
+			case 1: sx -= 1.18D; sz += spread; vx = -0.065D; break;
+			case 2: sz += 1.18D; sx += spread; vz = 0.065D; break;
+			default: sz -= 1.18D; sx += spread; vz = -0.065D; break;
+			}
+			String pName = cooling ? "largesmoke" : (fullHeat && worldObj.rand.nextBoolean() ? "flame" : "smoke");
+			worldObj.spawnParticle(pName, sx, sy, sz, vx, 0.035D, vz);
+		}
 	}
 
 	// ================= 运行逻辑（参照坩埚熔炼 + 连续铸造机） =================
@@ -953,7 +1136,7 @@ public class TileEntityElectricBlastFurnace extends TileEntityMachineBase implem
 	 */
 	@Override
 	public AxisAlignedBB getRenderBoundingBox() {
-		return AxisAlignedBB.getBoundingBox(xCoord - 2, yCoord, zCoord - 2, xCoord + 3, yCoord + 7, zCoord + 3);
+		return AxisAlignedBB.getBoundingBox(xCoord - 2, yCoord, zCoord - 2, xCoord + 3, yCoord + 9, zCoord + 3);
 	}
 
 	// ================= 存档 =================

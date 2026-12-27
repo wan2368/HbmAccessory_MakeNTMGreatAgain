@@ -661,6 +661,7 @@ public final class EuropaRoomAtmosphere {
 	 */
 	public synchronized void tickScrubberSecond() {
 		tickPassiveDecayLocked();
+		migrateLegacyEelooFromOtherGasesLocked();
 
 		if(rawEelooAirMb > 0.0F) {
 			float purgeRate = Math.max(SCRUBBER_MIN_RATE, baseCapacity * 0.08F);
@@ -698,7 +699,7 @@ public final class EuropaRoomAtmosphere {
 		return corr != null && corr.getRating() > 50;
 	}
 
-	/** 判断给定流体是否为原始未净化的欧罗巴大气（EELOO_AIR）。 */
+	/** 判断给定流体是否为原始未净化的 Eeloo大气（EELOO_AIR）。 */
 	public static boolean isRawEelooAirFluid(FluidType type) {
 		if(type == null || type == Fluids.NONE) return false;
 		if(com.makentmgreatagain.init.ModFluids.EELOO_AIR != null
@@ -707,6 +708,34 @@ public final class EuropaRoomAtmosphere {
 			return type == com.makentmgreatagain.init.ModFluids.EELOO_AIR.type;
 		}
 		return "eeloo_air".equalsIgnoreCase(type.getName());
+	}
+
+	/** 判断杂气键名是否指向 Eeloo大气（用于旧存档自愈，将误入 otherGases 的 Eeloo大气 归并回 rawEelooAirMb）。 */
+	public static boolean isRawEelooAirKey(String key) {
+		if(key == null || key.isEmpty()) return false;
+		if("EELOO_AIR".equalsIgnoreCase(key)) return true;
+		if(com.makentmgreatagain.init.ModFluids.EELOO_AIR != null
+				&& com.makentmgreatagain.init.ModFluids.EELOO_AIR.type != null
+				&& com.makentmgreatagain.init.ModFluids.EELOO_AIR.type != Fluids.NONE) {
+			return key.equalsIgnoreCase(com.makentmgreatagain.init.ModFluids.EELOO_AIR.type.getName());
+		}
+		return false;
+	}
+
+	private void migrateLegacyEelooFromOtherGasesLocked() {
+		if(otherGases.isEmpty()) return;
+		Iterator<Map.Entry<String, Float>> it = otherGases.entrySet().iterator();
+		while(it.hasNext()) {
+			Map.Entry<String, Float> e = it.next();
+			if(isRawEelooAirKey(e.getKey())) {
+				float amt = e.getValue() != null ? e.getValue().floatValue() : 0.0F;
+				if(amt > 0.0F) {
+					rawEelooAirMb = Math.min(baseCapacity * 4.0F, rawEelooAirMb + amt);
+				}
+				pumpExpandedOtherMb.remove(e.getKey());
+				it.remove();
+			}
+		}
 	}
 
 	private static boolean canYieldWithExpansion(float totalPool, float expandedPool) {
@@ -1002,6 +1031,15 @@ public final class EuropaRoomAtmosphere {
 			pumpExpandedCo2Mb = Math.min(co2Mb, pumpExpandedCo2Mb + gasAdd);
 			return tankUse;
 		}
+		if(isRawEelooAirFluid(ft)) {
+			float targetMb = cap * 0.20F;
+			float deficit = targetMb - rawEelooAirMb;
+			if(deficit < AIR_PUMP_GAS_EXPANSION) return 0;
+			int tankUse = Math.min(tankBudget, Math.max(1, (int) Math.ceil(deficit / AIR_PUMP_GAS_EXPANSION)));
+			float gasAdd = Math.min(deficit, tankUse * AIR_PUMP_GAS_EXPANSION);
+			rawEelooAirMb = Math.min(cap * 4.0F, rawEelooAirMb + gasAdd);
+			return tankUse;
+		}
 		String key = ft.getName();
 		if(key == null || key.isEmpty()) return 0;
 		float cur = otherGases.containsKey(key) ? otherGases.get(key).floatValue() : 0.0F;
@@ -1242,6 +1280,10 @@ public final class EuropaRoomAtmosphere {
 		}
 		if(type == Fluids.CARBONDIOXIDE) {
 			co2Mb = Math.min(baseCapacity * 4.0F, co2Mb + amountMb);
+			return true;
+		}
+		if(isRawEelooAirFluid(type)) {
+			rawEelooAirMb = Math.min(baseCapacity * 4.0F, rawEelooAirMb + amountMb);
 			return true;
 		}
 		if(isSteamFluid(type)) {
@@ -1684,7 +1726,11 @@ public final class EuropaRoomAtmosphere {
 				String k = g.getString("k");
 				float v = g.getFloat("v");
 				if(k != null && !k.isEmpty() && v >= 1.0F) {
-					this.otherGases.put(k, Float.valueOf(v));
+					if(isRawEelooAirKey(k)) {
+						this.rawEelooAirMb = Math.min(this.baseCapacity * 4.0F, this.rawEelooAirMb + v);
+					} else {
+						this.otherGases.put(k, Float.valueOf(v));
+					}
 				}
 			}
 		}

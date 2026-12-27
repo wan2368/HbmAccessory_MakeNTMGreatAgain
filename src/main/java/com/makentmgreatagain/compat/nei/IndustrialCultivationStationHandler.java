@@ -9,6 +9,7 @@ import java.util.List;
 import com.hbm.blocks.generic.BlockNTMFlower.EnumFlowerType;
 import com.hbm.lib.RefStrings;
 import com.hbm.util.i18n.I18nUtil;
+import com.makentmgreatagain.compat.SpaceFloraCompat;
 import com.makentmgreatagain.init.ModItems;
 import com.makentmgreatagain.tileentity.TileEntityIndustrialCultivationStation;
 
@@ -156,9 +157,31 @@ public class IndustrialCultivationStationHandler extends TemplateRecipeHandler {
 		// 原版向日葵：一株只掉 1 个自身，不产种子
 		list.add(new CropRecipe(new ItemStack(Blocks.double_plant, 1, 0), new ItemStack(Blocks.double_plant, 1, 0)));
 
+		// 核子魔鬼椒（果实 & 野生丛）：常规产出核子魔鬼椒 ×3
+		if(ModItems.nuclear_chili != null) {
+			list.add(new CropRecipe(new ItemStack(ModItems.nuclear_chili, 1), new ItemStack(ModItems.nuclear_chili, 3)));
+			if(com.makentmgreatagain.init.ModBlocks.wild_nuclear_chili != null) {
+				list.add(new CropRecipe(
+						new ItemStack(com.makentmgreatagain.init.ModBlocks.wild_nuclear_chili, 1),
+						new ItemStack(ModItems.nuclear_chili, 3)));
+			}
+		}
+
+		// 航天版薄荷（薄荷叶 & 野薄荷）：常规产出薄荷叶 ×3（原版环境自动跳过）
+		if(SpaceFloraCompat.hasMint() && SpaceFloraCompat.getMintLeaves() != null) {
+			Item mintLeaves = SpaceFloraCompat.getMintLeaves();
+			list.add(new CropRecipe(new ItemStack(mintLeaves, 1), new ItemStack(mintLeaves, 3)));
+			int mintMeta = SpaceFloraCompat.getMintFlowerMeta();
+			if(mintMeta >= 0) {
+				list.add(new CropRecipe(
+						new ItemStack(com.hbm.blocks.ModBlocks.plant_flower, 1, mintMeta),
+						new ItemStack(mintLeaves, 3)));
+			}
+		}
+
 		// 2. 金坷垃巨型催熟产出（直接复用 TileEntityIndustrialCultivationStation#getJinkelaGiantBaseDrops 保证严格同步）
 		if(ModItems.jinkela != null) {
-			ItemStack[] giantSeeds = new ItemStack[] {
+			List<ItemStack> giantSeeds = new ArrayList<ItemStack>(Arrays.asList(
 				new ItemStack(com.hbm.blocks.ModBlocks.plant_flower, 1, EnumFlowerType.WEED.ordinal()),
 				new ItemStack(com.hbm.blocks.ModBlocks.plant_flower, 1, EnumFlowerType.FOXGLOVE.ordinal()),
 				new ItemStack(com.hbm.blocks.ModBlocks.plant_flower, 1, EnumFlowerType.TOBACCO.ordinal()),
@@ -169,7 +192,20 @@ public class IndustrialCultivationStationHandler extends TemplateRecipeHandler {
 				new ItemStack(Blocks.cactus),
 				new ItemStack(Items.melon_seeds),
 				new ItemStack(Items.pumpkin_seeds)
-			};
+			));
+			if(ModItems.nuclear_chili != null) {
+				giantSeeds.add(new ItemStack(ModItems.nuclear_chili, 1));
+				if(com.makentmgreatagain.init.ModBlocks.wild_nuclear_chili != null) {
+					giantSeeds.add(new ItemStack(com.makentmgreatagain.init.ModBlocks.wild_nuclear_chili, 1));
+				}
+			}
+			if(SpaceFloraCompat.hasMint() && SpaceFloraCompat.getMintLeaves() != null) {
+				giantSeeds.add(new ItemStack(SpaceFloraCompat.getMintLeaves(), 1));
+				int mintMeta = SpaceFloraCompat.getMintFlowerMeta();
+				if(mintMeta >= 0) {
+					giantSeeds.add(new ItemStack(com.hbm.blocks.ModBlocks.plant_flower, 1, mintMeta));
+				}
+			}
 			ItemStack jinkela = new ItemStack(ModItems.jinkela, 1);
 			for(ItemStack seed : giantSeeds) {
 				List<ItemStack> drops = TileEntityIndustrialCultivationStation.getJinkelaGiantBaseDrops(seed);
@@ -268,6 +304,11 @@ public class IndustrialCultivationStationHandler extends TemplateRecipeHandler {
 	@Override
 	public String getRecipeName() {
 		return I18nUtil.resolveKey("nei.industrial_cultivation_station.name");
+	}
+
+	@Override
+	public void loadTransferRects() {
+		transferRects.add(new RecipeTransferRect(new java.awt.Rectangle(147, 1, 18, 18), KEY));
 	}
 
 	@Override

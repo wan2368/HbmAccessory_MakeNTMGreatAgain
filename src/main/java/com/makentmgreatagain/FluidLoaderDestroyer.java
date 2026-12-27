@@ -32,6 +32,9 @@ public class FluidLoaderDestroyer extends FluidLoadingHandler {
 		// 空罐 / 罐里没东西：不动作
 		if(type == null || type == Fluids.NONE || tank.getFill() <= 0) return true;
 
+		// 长流程模式：受控流体（全系蒸汽 + 红线高危废液/废气）零豁免禁止销毁（不扣流体也不毁罐子）
+		if(com.makentmgreatagain.hook.LongProcessFluidHook.isDisposalBlocked(type)) return true;
+
 		// 反物质：只有史诗罐能动，其余罐子拒绝交互（也不会因此损毁）
 		if(type.isAntimatter() && !item.canDestroyAntimatter) return true;
 

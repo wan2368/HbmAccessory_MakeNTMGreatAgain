@@ -170,6 +170,28 @@ public class LargeCentrifugeRecipes {
 			.power(10_000L)
 			.duration(180));
 
+		// 航天版限定：重砂精矿 + 硝化煤油萃取剂(TBP) → 高阶锆铪分离，额外产出 3 颗铪粒
+		ItemStack hafniumNugget = aerospaceItem("nugget_hafnium");
+		if(hafniumNugget == null) {
+			net.minecraft.item.Item foundHf = cpw.mods.fml.common.registry.GameRegistry.findItem("hbm", "item.nugget_hafnium");
+			if(foundHf != null) hafniumNugget = new ItemStack(foundHf, 1);
+		}
+		if(hafniumNugget != null && ModFluids.TBP_KERO != null
+				&& ModFluids.TBP_KERO.type != null && ModFluids.TBP_KERO.type != Fluids.NONE) {
+			ItemStack hfOut = hafniumNugget.copy();
+			hfOut.stackSize = 3;
+			RECIPES.add(new CentrifugeRecipe()
+				.items(new ComparableStack(ModItems.heavy_sand_concentrate, 4))
+				.fluid(new FluidStack(ModFluids.TBP_KERO.type, 1_000))
+				.outItems(new ItemStack(com.hbm.items.ModItems.powder_zirconium, 2),
+						  new ItemStack(com.hbm.items.ModItems.powder_titanium, 2),
+						  new ItemStack(ModItems.pgm_concentrate, 1),
+						  new ItemStack(com.hbm.items.ModItems.powder_beryllium, 1),
+						  hfOut)
+				.power(20_000L)
+				.duration(240));
+		}
+
 		// 小撮钕粉、小撮镧粉、铈粉、灰尘
 		RECIPES.add(new CentrifugeRecipe()
 			.items(new ComparableStack(ModItems.rare_earth_concentrate, 2))

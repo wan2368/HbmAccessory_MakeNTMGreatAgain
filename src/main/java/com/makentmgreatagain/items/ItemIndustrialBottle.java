@@ -1219,8 +1219,12 @@ public class ItemIndustrialBottle extends Item {
 		BrewData d = BrewData.fromStack(stack);
 
 		if(!world.isRemote && d != null) {
+			// 0) 《巫师 3》猎魔人魔药与白鸦葡萄园红酒结算（白蜂蜜执行全清洗毒后跳过常规药水施加）
+			boolean whiteHoneyCleansed = com.makentmgreatagain.hook.WitcherEasterEggHandler
+					.handleWitcherDrinkEffects(player, world, d);
+
 			// 1) 净化负面状态（先净化，再施加本瓶正面效果，确保不会误清刚加上的 Buff）
-			if(d.cureDebuffs) {
+			if(!whiteHoneyCleansed && d.cureDebuffs) {
 				@SuppressWarnings("unchecked")
 				Collection<PotionEffect> active = new ArrayList<PotionEffect>(player.getActivePotionEffects());
 				for(PotionEffect pe : active) {
@@ -1232,7 +1236,7 @@ public class ItemIndustrialBottle extends Item {
 				}
 			}
 
-			for(int i = 0; i < d.effects.size(); i++) {
+			if(!whiteHoneyCleansed) for(int i = 0; i < d.effects.size(); i++) {
 				BrewEffect e = d.effects.get(i);
 				if(e.potionId >= 0 && e.potionId < Potion.potionTypes.length && Potion.potionTypes[e.potionId] != null) {
 					Potion pot = Potion.potionTypes[e.potionId];

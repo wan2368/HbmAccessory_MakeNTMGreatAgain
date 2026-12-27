@@ -259,6 +259,9 @@ public class ModBlocks {
 	/** 金坷垃催生的巨型 HBM 植物方块族（茎干 + 叶簇/花冠，涵盖大麻/芥子柳/毛地黄/烟草/颠茄） */
 	public static Block giant_plant_stem;
 	public static Block giant_plant_canopy;
+	/** 野生核子魔鬼椒丛 &amp; 8 阶段农田核子魔鬼椒 */
+	public static Block wild_nuclear_chili;
+	public static Block crop_nuclear_chili;
 	/** 深海结核混合物 */
 	public static Block deep_sea_nodule;
 	/** 空深海结核混合物（采空后留下） */
@@ -686,6 +689,12 @@ public class ModBlocks {
 		giant_plant_canopy = new com.makentmgreatagain.blocks.BlockGiantHbmFlora.BlockGiantPlantCanopy();
 		GameRegistry.registerBlock(giant_plant_canopy,
 				com.makentmgreatagain.blocks.BlockGiantHbmFlora.ItemGiantPlantCanopy.class, "giant_plant_canopy");
+
+		// 核子魔鬼椒（野生丛 + 硬核热土农作物）
+		wild_nuclear_chili = new com.makentmgreatagain.blocks.BlockWildNuclearChili();
+		GameRegistry.registerBlock(wild_nuclear_chili, "wild_nuclear_chili");
+		crop_nuclear_chili = new com.makentmgreatagain.blocks.BlockNuclearChiliCrop();
+		GameRegistry.registerBlock(crop_nuclear_chili, null, "crop_nuclear_chili");
 
 		// 欧罗巴失联：HBM 矿石/矿簇 Eeloo岩石底色变体（原版 HBM 使用；航天版复用本体 BlockOre/BlockCluster:11）
 		eeloo_hbm_ore = new com.makentmgreatagain.europa.BlockEelooHbmOres.BlockEelooHbmOre();

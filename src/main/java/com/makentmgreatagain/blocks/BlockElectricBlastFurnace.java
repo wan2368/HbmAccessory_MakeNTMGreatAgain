@@ -12,6 +12,7 @@ import com.makentmgreatagain.tileentity.TileEntityElectricBlastFurnacePort;
 import net.minecraft.block.material.Material;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 
@@ -132,6 +133,20 @@ public class BlockElectricBlastFurnace extends BlockDummyable {
 		}
 
 		return true;
+	}
+
+	@Override
+	public int getLightValue(IBlockAccess world, int x, int y, int z) {
+		if(world == null) return 0;
+		TileEntity te = world.getTileEntity(x, y, z);
+		if(te instanceof TileEntityElectricBlastFurnacePort) {
+			TileEntity core = ((TileEntityElectricBlastFurnacePort) te).getTile();
+			if(core instanceof TileEntityElectricBlastFurnace
+					&& x == core.xCoord && y == core.yCoord + 6 && z == core.zCoord) {
+				return ((TileEntityElectricBlastFurnace) core).getTopGlowLightLevel();
+			}
+		}
+		return 0;
 	}
 
 	@Override

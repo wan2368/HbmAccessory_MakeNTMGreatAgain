@@ -28,11 +28,20 @@ import api.hbm.energymk2.IEnergyConductorMK2;
 import api.hbm.energymk2.IEnergyReceiverMK2;
 import api.hbm.energymk2.Nodespace;
 import api.hbm.energymk2.Nodespace.PowerNode;
+import net.minecraft.block.Block;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.Item;
+import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.ChatComponentTranslation;
+import net.minecraft.util.DamageSource;
 import net.minecraft.util.EnumChatFormatting;
+import net.minecraft.util.IChatComponent;
+import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import com.hbm.main.NTMSounds;
@@ -61,10 +70,25 @@ public class TileEntityAlloyShredder extends TileEntityMachineBase implements IE
 	public int progress;
 	public int soundCycle = 0;
 	public boolean spread = false;
+	/** 同步至客户端的运转档位：0=停机，1=基础转速，2=1/2级速度插件，3=3级满速 */
+	public byte clientSpeedMode = 0;
+	/** 同步至客户端的顶口吸入/下陷就绪态（有电+4片刀片完好+未红石锁机），保证双端凹槽碰撞箱完全一致 */
+	public boolean clientIntakeReady = false;
+	/** 同步至客户端的当前粉碎物料（供顶面碎屑粒子贴图使用，-1 表示无） */
+	public int activeItemId = -1;
+	public short activeItemMeta = 0;
 
 	public static final long maxPower = 1000000;          // 最大缓存 1M HE
 	public static final long powerPerTick = 5000;         // 每 tick 耗电 5000 HE
 	public static final int baseSpeed = 40;               // 基础速度：每配方 40 tick
+
+	/** 顶口刀辊绞杀专属死因（直接绕过护甲扣血，且始终广播专属死亡文案） */
+	private static final DamageSource SHREDDER_DAMAGE = new DamageSource("mnga.alloy_shredder") {
+		@Override
+		public IChatComponent func_151519_b(EntityLivingBase entity) {
+			return new ChatComponentTranslation("death.attack.mnga.alloy_shredder", entity.func_145748_c_());
+		}
+	}.setDamageBypassesArmor().setDamageIsAbsolute();
 
 	/** 能量网络节点（照搬电池座机制） */
 	protected PowerNode node;
@@ -102,11 +126,36 @@ public class TileEntityAlloyShredder extends TileEntityMachineBase implements IE
 			power = Library.chargeTEFromItems(slots, SLOT_BATTERY, power, maxPower);
 			this.rsPowered = AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord);
 
-			if(canProcess() && !this.rsPowered) {
-				progress++;
+			// 顶口吸入与生物绞杀前提：有电 + 4片刀片齐全未磨坏 + 未被红石停机
+			boolean intakeReady = !this.rsPowered && hasWorkingBladesAndPower();
+			this.clientIntakeReady = intakeReady;
+			boolean grindingEntity = false;
+			if(intakeReady) {
+				int[] minXZ = computeFootprintMinXZ();
+				if(minXZ != null) {
+					if((worldObj.getTotalWorldTime() & 3L) == 0L) {
+						suckTopItems(minXZ[0], minXZ[1]);
+					}
+					grindingEntity = grindTopEntities(minXZ[0], minXZ[1]);
+				}
+			}
+
+			ItemStack activeInput = intakeReady ? findFirstProcessableInputAfterChecks() : null;
+			if(activeInput != null || grindingEntity) {
+				int tier = getUpgradeTier();
+				this.clientSpeedMode = (byte) (tier >= 3 ? 3 : (tier >= 1 ? 2 : 1));
+				if(activeInput != null) {
+					this.activeItemId = Item.getIdFromItem(activeInput.getItem());
+					this.activeItemMeta = (short) activeInput.getItemDamage();
+					progress++;
+				} else {
+					this.activeItemId = -1;
+					this.activeItemMeta = 0;
+					progress = 0;
+				}
 				power -= getPowerPerTick();
 
-				if(progress >= getSpeedTicks()) {
+				if(activeInput != null && progress >= getSpeedTicks()) {
 					progress = 0;
 
 					for(int i = SLOT_BLADE_START; i <= SLOT_BLADE_END; i++) {
@@ -125,9 +174,15 @@ public class TileEntityAlloyShredder extends TileEntityMachineBase implements IE
 				this.soundCycle++;
 				if(this.soundCycle >= 50) this.soundCycle = 0;
 			} else if(!this.rsPowered) {
+				this.clientSpeedMode = 0;
+				this.activeItemId = -1;
+				this.activeItemMeta = 0;
 				progress = 0;
 				this.soundCycle = 0;      // 停机时归零，下次启动立刻出声
 			} else {
+				this.clientSpeedMode = 0;
+				this.activeItemId = -1;
+				this.activeItemMeta = 0;
 				this.soundCycle = 0;
 			}
 
@@ -143,7 +198,264 @@ public class TileEntityAlloyShredder extends TileEntityMachineBase implements IE
 				this.lastComparator = cmp;
 				AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, this.getBlockType(), null);
 			}
+		} else {
+			tickClientShredEffects();
 		}
+	}
+
+	/** 计算本 2×2×2 粉碎机占地西北角 (minX, minZ)，无效 meta 返回 null。 */
+	private int[] computeFootprintMinXZ() {
+		int meta = getBlockMetadata();
+		if(meta < 12) return null;
+		ForgeDirection dir = ForgeDirection.getOrientation(meta - 10);
+		ForgeDirection rot = dir.getRotation(ForgeDirection.UP);
+		int x2 = xCoord - dir.offsetX, z2 = zCoord - dir.offsetZ;
+		int x3 = xCoord + rot.offsetX, z3 = zCoord + rot.offsetZ;
+		int x4 = x2 + rot.offsetX, z4 = z2 + rot.offsetZ;
+		int minX = Math.min(Math.min(xCoord, x2), Math.min(x3, x4));
+		int minZ = Math.min(Math.min(zCoord, z2), Math.min(z3, z4));
+		return new int[] { minX, minZ };
+	}
+
+	/** 服务端：每 4 tick 从 2×2 顶面（含深陷刀槽内部）直接吸入所有允许进入输入槽的掉落物（仅排除刀片，无保留保护）。 */
+	@SuppressWarnings("unchecked")
+	private void suckTopItems(int minX, int minZ) {
+		AxisAlignedBB box = AxisAlignedBB.getBoundingBox(
+				minX, yCoord + 0.60D, minZ,
+				minX + 2.0D, yCoord + 2.75D, minZ + 2.0D);
+		List<EntityItem> items = worldObj.getEntitiesWithinAABB(EntityItem.class, box);
+		if(items == null || items.isEmpty()) return;
+
+		boolean suckedAny = false;
+		for(int idx = 0; idx < items.size(); idx++) {
+			EntityItem ent = items.get(idx);
+			if(ent == null || ent.isDead) continue;
+			ItemStack stack = ent.getEntityItem();
+			if(stack == null || stack.stackSize <= 0) continue;
+			if(!isItemValidForSlot(SLOT_INPUT_START, stack)) continue;
+
+			int before = stack.stackSize;
+			int remaining = insertIntoInputs(stack);
+			if(remaining < before) {
+				suckedAny = true;
+				if(remaining <= 0) {
+					ent.setDead();
+				} else {
+					stack.stackSize = remaining;
+					ent.setEntityItemStack(stack);
+				}
+			}
+		}
+
+		if(suckedAny) {
+			markDirty();
+		}
+	}
+
+	/** 尽量把 stack 塞进输入槽 0~14（先叠同类再占空格），返回未装下的剩余数量。 */
+	private int insertIntoInputs(ItemStack stack) {
+		int max = Math.min(stack.getMaxStackSize(), this.getInventoryStackLimit());
+		int remaining = stack.stackSize;
+
+		for(int i = SLOT_INPUT_START; i <= SLOT_INPUT_END && remaining > 0; i++) {
+			if(slots[i] == null) continue;
+			if(slots[i].getItem() != stack.getItem() || slots[i].getItemDamage() != stack.getItemDamage()) continue;
+			if(!ItemStack.areItemStackTagsEqual(slots[i], stack)) continue;
+			int space = max - slots[i].stackSize;
+			if(space <= 0) continue;
+			int move = Math.min(remaining, space);
+			slots[i].stackSize += move;
+			remaining -= move;
+		}
+
+		for(int i = SLOT_INPUT_START; i <= SLOT_INPUT_END && remaining > 0; i++) {
+			if(slots[i] != null) continue;
+			int move = Math.min(remaining, max);
+			ItemStack placed = stack.copy();
+			placed.stackSize = move;
+			slots[i] = placed;
+			remaining -= move;
+		}
+
+		return remaining;
+	}
+
+	/**
+	 * 服务端：吸住踩在 2×2 顶面刀口（及已陷入上层凹槽内）的存活生物与非创造玩家，
+	 * 施加粘滞缓慢下陷效果，并直接以 setHealth 按速度插件倍率施加无视护甲绞杀。
+	 * @return 是否捕获到至少一个生物/玩家（用于自动拉转刀辊并耗电）
+	 */
+	@SuppressWarnings("unchecked")
+	private boolean grindTopEntities(int minX, int minZ) {
+		AxisAlignedBB box = AxisAlignedBB.getBoundingBox(
+				minX + 0.08D, yCoord + 0.60D, minZ + 0.08D,
+				minX + 1.92D, yCoord + 2.85D, minZ + 1.92D);
+		List<EntityLivingBase> list = worldObj.getEntitiesWithinAABB(EntityLivingBase.class, box);
+		if(list == null || list.isEmpty()) return false;
+
+		double cx = minX + 1.0D;
+		double cz = minZ + 1.0D;
+		long now = worldObj.getTotalWorldTime();
+		boolean damageTick = (now & 3L) == 0L; // 每 4 tick 结算一次（基础 1.0F = 5.0F/s，按速度插件倍率同步放大）
+		boolean soundTick = (now & 7L) == 0L;
+		int tier = getUpgradeTier();
+		float dmgPerStep = (float) baseSpeed / (float) Math.max(1, getSpeedTicks());
+		double sinkPullY = (tier >= 3) ? -0.75D : (tier >= 1 ? -0.55D : -0.40D);
+		int splatterCount = 4 + tier;
+		boolean caughtAny = false;
+
+		for(int i = 0; i < list.size(); i++) {
+			EntityLivingBase e = list.get(i);
+			if(e == null || e.isDead || e.getHealth() <= 0.0F) continue;
+			if(e instanceof EntityPlayer && ((EntityPlayer) e).capabilities.isCreativeMode) continue;
+
+			caughtAny = true;
+
+			// 粘滞阻力 + 向刀口中心/向下缓慢拖拽（setInWeb 把垂直下坠压到 5%，形成约 2~3 秒的真实缓降下陷过程）
+			e.setInWeb();
+			double dx = cx - e.posX;
+			double dz = cz - e.posZ;
+			double pullX = Math.max(-0.20D, Math.min(0.20D, dx * 0.35D));
+			double pullZ = Math.max(-0.20D, Math.min(0.20D, dz * 0.35D));
+			boolean escapingUp = e.motionY > 0.05D;
+			e.motionX = e.motionX * 0.20D + pullX;
+			e.motionZ = e.motionZ * 0.20D + pullZ;
+			e.motionY = Math.min(e.motionY, sinkPullY);
+			e.fallDistance = 0.0F;
+			// 非玩家生物直接由服务端驱动；玩家端已有同等本地预测，仅在试图上跳挣脱时强制下发速度包防抖动
+			if(!(e instanceof EntityPlayer) || escapingUp) {
+				e.velocityChanged = true;
+			}
+
+			if(damageTick) {
+				float prevHp = e.getHealth();
+				float dmg = dmgPerStep;
+				float nextHp = prevHp - dmg;
+				e.func_110142_aN().func_94547_a(SHREDDER_DAMAGE, prevHp, dmg);
+				if(nextHp > 0.0F) {
+					e.setHealth(nextHp);
+					e.hurtTime = e.maxHurtTime = 6;
+					if(worldObj instanceof WorldServer) {
+						((WorldServer) worldObj).func_147487_a("blockcrack_152_0",
+								e.posX, yCoord + 2.15D, e.posZ, splatterCount, 0.20D, 0.15D, 0.20D, 0.10D);
+					}
+					if(soundTick) {
+						worldObj.playSoundEffect(e.posX, e.posY, e.posZ,
+								"game.player.hurt", 0.75F, 0.85F + worldObj.rand.nextFloat() * 0.20F);
+					}
+				} else {
+					e.setHealth(0.0F);
+					e.onDeath(SHREDDER_DAMAGE);
+					if(worldObj instanceof WorldServer) {
+						((WorldServer) worldObj).func_147487_a("blockcrack_152_0",
+								e.posX, yCoord + 2.25D, e.posZ, 12, 0.28D, 0.25D, 0.28D, 0.14D);
+					}
+					worldObj.playSoundEffect(e.posX, e.posY, e.posZ, "mob.irongolem.hit", 0.90F, 0.65F);
+				}
+			}
+		}
+
+		return caughtAny;
+	}
+
+	/** 客户端本地粒子 + 顶面粘滞缓慢下陷预测（超 32 格自动跳过）。 */
+	@SuppressWarnings("unchecked")
+	private void tickClientShredEffects() {
+		if(worldObj == null || (!this.clientIntakeReady && this.clientSpeedMode <= 0)) return;
+		if(worldObj.getClosestPlayer(xCoord + 0.5D, yCoord + 1.5D, zCoord + 0.5D, 32.0D) == null) return;
+
+		int[] minXZ = computeFootprintMinXZ();
+		if(minXZ == null) return;
+		int minX = minXZ[0];
+		int minZ = minXZ[1];
+
+		// 客户端同步施加完全一致的 setInWeb 粘滞缓降 + 向心拖拽，实现 0 延迟丝滑下陷、杜绝联机拉回
+		if(this.clientIntakeReady) {
+			AxisAlignedBB grabBox = AxisAlignedBB.getBoundingBox(
+					minX + 0.08D, yCoord + 0.60D, minZ + 0.08D,
+					minX + 1.92D, yCoord + 2.85D, minZ + 1.92D);
+			List<EntityPlayer> players = worldObj.getEntitiesWithinAABB(EntityPlayer.class, grabBox);
+			if(players != null && !players.isEmpty()) {
+				double cx = minX + 1.0D;
+				double cz = minZ + 1.0D;
+				double sinkPullY = (this.clientSpeedMode >= 3) ? -0.75D : (this.clientSpeedMode == 2 ? -0.55D : -0.40D);
+				for(int i = 0; i < players.size(); i++) {
+					EntityPlayer p = players.get(i);
+					if(p == null || p.isDead || p.getHealth() <= 0.0F || p.capabilities.isCreativeMode) continue;
+					p.setInWeb();
+					double pullX = Math.max(-0.20D, Math.min(0.20D, (cx - p.posX) * 0.35D));
+					double pullZ = Math.max(-0.20D, Math.min(0.20D, (cz - p.posZ) * 0.35D));
+					p.motionX = p.motionX * 0.20D + pullX;
+					p.motionZ = p.motionZ * 0.20D + pullZ;
+					p.motionY = Math.min(p.motionY, sinkPullY);
+					p.fallDistance = 0.0F;
+				}
+			}
+		}
+
+		if(this.clientSpeedMode <= 0) return;
+
+		int chipChance = (this.clientSpeedMode >= 3) ? 2 : (this.clientSpeedMode == 2 ? 3 : 4);
+		int sparkChance = (this.clientSpeedMode >= 3) ? 6 : (this.clientSpeedMode == 2 ? 9 : 14);
+		int smokeChance = (this.clientSpeedMode >= 3) ? 7 : (this.clientSpeedMode == 2 ? 10 : 14);
+
+		// 1. 物料碎屑粒子（iconcrack / blockcrack）
+		if(worldObj.rand.nextInt(chipChance) == 0) {
+			double px = minX + 0.25D + worldObj.rand.nextDouble() * 1.50D;
+			double pz = minZ + 0.25D + worldObj.rand.nextDouble() * 1.50D;
+			int bx = (int) Math.floor(px);
+			int bz = (int) Math.floor(pz);
+			if(!worldObj.getBlock(bx, yCoord + 2, bz).isOpaqueCube()) {
+				String crackParticle = resolveCrackParticleName();
+				if(crackParticle != null) {
+					double vx = (worldObj.rand.nextDouble() - 0.5D) * 0.14D;
+					double vy = 0.13D + worldObj.rand.nextDouble() * 0.10D;
+					double vz = (worldObj.rand.nextDouble() - 0.5D) * 0.14D;
+					worldObj.spawnParticle(crackParticle, px, yCoord + 2.02D, pz, vx, vy, vz);
+				}
+			}
+		}
+
+		// 2. 刀辊咬合火星
+		if(worldObj.rand.nextInt(sparkChance) == 0) {
+			double px = minX + 0.25D + worldObj.rand.nextDouble() * 1.50D;
+			double pz = minZ + 0.25D + worldObj.rand.nextDouble() * 1.50D;
+			int bx = (int) Math.floor(px);
+			int bz = (int) Math.floor(pz);
+			if(!worldObj.getBlock(bx, yCoord + 2, bz).isOpaqueCube()) {
+				double vx = (worldObj.rand.nextDouble() - 0.5D) * 0.20D;
+				double vy = 0.10D + worldObj.rand.nextDouble() * 0.12D;
+				double vz = (worldObj.rand.nextDouble() - 0.5D) * 0.20D;
+				worldObj.spawnParticle("crit", px, yCoord + 2.03D, pz, vx, vy, vz);
+			}
+		}
+
+		// 3. 细微灰尘烟气
+		if(worldObj.rand.nextInt(smokeChance) == 0) {
+			double px = minX + 0.25D + worldObj.rand.nextDouble() * 1.50D;
+			double pz = minZ + 0.25D + worldObj.rand.nextDouble() * 1.50D;
+			int bx = (int) Math.floor(px);
+			int bz = (int) Math.floor(pz);
+			if(!worldObj.getBlock(bx, yCoord + 2, bz).isOpaqueCube()) {
+				worldObj.spawnParticle("smoke", px, yCoord + 2.04D, pz, 0.0D, 0.03D, 0.0D);
+			}
+		}
+	}
+
+	private String resolveCrackParticleName() {
+		if(this.activeItemId <= 0) return null;
+		Item item = Item.getItemById(this.activeItemId);
+		if(item == null) return null;
+		if(item instanceof ItemBlock) {
+			Block blk = ((ItemBlock) item).field_150939_a;
+			if(blk != null) {
+				int bid = Block.getIdFromBlock(blk);
+				if(bid > 0) {
+					return "blockcrack_" + bid + "_" + (this.activeItemMeta & 15);
+				}
+			}
+		}
+		return "iconcrack_" + this.activeItemId + "_" + Math.max(0, (int) this.activeItemMeta);
 	}
 
 	/* ================= 速度升级（槽44，仅红色SPEED插件） ================= */
@@ -176,17 +488,29 @@ public class TileEntityAlloyShredder extends TileEntityMachineBase implements IE
 	/* ================= 加工逻辑 ================= */
 
 	public boolean canProcess() {
-		// 4 个刀片齐全且未完全损坏（状态1/2可用，0缺失、3磨满不可用）
+		return findFirstProcessableInput() != null;
+	}
+
+	/** 4 个刀片齐全未磨满且电量足够支付本 tick 耗电。 */
+	private boolean hasWorkingBladesAndPower() {
 		for(int i = SLOT_BLADE_START; i <= SLOT_BLADE_END; i++) {
 			int state = getBladeState(i - SLOT_BLADE_START);
 			if(state == 0 || state == 3) return false;
 		}
-		if(power < getPowerPerTick()) return false;   // 按 tick 耗电，必须付得起整 tick 才工作
+		return power >= getPowerPerTick();
+	}
 
+	/** 返回当前首个满足刀片/电量/配方/输出空间条件的输入物料，兼供运行判定与客户端碎屑粒子使用。 */
+	private ItemStack findFirstProcessableInput() {
+		if(!hasWorkingBladesAndPower()) return null;
+		return findFirstProcessableInputAfterChecks();
+	}
+
+	private ItemStack findFirstProcessableInputAfterChecks() {
 		for(int i = SLOT_INPUT_START; i <= SLOT_INPUT_END; i++) {
-			if(slots[i] != null && slots[i].stackSize > 0 && hasSpace(slots[i])) return true;
+			if(slots[i] != null && slots[i].stackSize > 0 && hasSpace(slots[i])) return slots[i];
 		}
-		return false;
+		return null;
 	}
 
 	public void processItem() {
@@ -639,14 +963,28 @@ public class TileEntityAlloyShredder extends TileEntityMachineBase implements IE
 		buf.writeLong(power);
 		buf.writeInt(progress);
 		buf.writeBoolean(spread);
+		buf.writeByte(clientSpeedMode);
+		buf.writeBoolean(clientIntakeReady);
+		buf.writeInt(activeItemId);
+		buf.writeShort(activeItemMeta);
 	}
 
 	@Override
 	public void deserialize(io.netty.buffer.ByteBuf buf) {
 		super.deserialize(buf);
+		byte prevMode = this.clientSpeedMode;
 		power = buf.readLong();
 		progress = buf.readInt();
 		spread = buf.readBoolean();
+		clientSpeedMode = buf.readByte();
+		clientIntakeReady = buf.readBoolean();
+		activeItemId = buf.readInt();
+		activeItemMeta = buf.readShort();
+		if(prevMode != clientSpeedMode && worldObj != null && worldObj.isRemote) {
+			worldObj.markBlockRangeForRenderUpdate(
+					xCoord - 1, yCoord + 1, zCoord - 1,
+					xCoord + 1, yCoord + 1, zCoord + 1);
+		}
 	}
 
 	public int getComparatorValue() {

@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.GL11;
 
 import com.hbm.util.BobMathUtil;
@@ -60,12 +61,19 @@ public class GUIIndustrialGasTurbine extends com.hbm.inventory.gui.GuiInfoContai
 	private static final int[] BIG_4_X = new int[] {7, 16, 25, 34};
 	private static final int[] SMALL_4_X = new int[] {209, 216, 223, 231};
 
+	private static final long SLIDER_SEND_INTERVAL_MS = 50L;
+	private static final long PREDICT_LOCK_MS = 600L;
+
 	private TileEntityIndustrialGasTurbine te;
 	private boolean dragging;
-	/** 点击 AUTO 或拖动滑块后的短暂客户端预测锁，防止等待服务端回包期间按钮亮灭跳闪 */
+	/** 点击 AUTO 或拖动滑块后的短暂客户端预测锁，防止等待服务端回包期间按钮跳闪或滑块回弹 */
 	private Boolean pendingAutoState;
 	private Boolean pendingAutoStopState;
 	private long pendingAutoUntilMs;
+	private Integer pendingThrottle;
+	private long pendingThrottleUntilMs;
+	private int lastSentThrottle = -1;
+	private long lastSliderSendMs;
 
 	public GUIIndustrialGasTurbine(InventoryPlayer invPlayer, TileEntityIndustrialGasTurbine te) {
 		super(new ContainerIndustrialGasTurbine(invPlayer, te));
@@ -94,6 +102,17 @@ public class GUIIndustrialGasTurbine extends com.hbm.inventory.gui.GuiInfoContai
 			}
 		}
 		return te.getAutoStopWhenFull();
+	}
+
+	private int getEffectiveThrottle() {
+		if(pendingThrottle != null) {
+			if(!dragging && (te.throttle == pendingThrottle.intValue() || System.currentTimeMillis() > pendingThrottleUntilMs)) {
+				pendingThrottle = null;
+			} else {
+				return pendingThrottle.intValue();
+			}
+		}
+		return te.throttle;
 	}
 
 	/** 按 320×256 实际纹理尺寸绘制子矩形（避免原版默认 256×256 UV 错位）。 */
@@ -173,7 +192,7 @@ public class GUIIndustrialGasTurbine extends com.hbm.inventory.gui.GuiInfoContai
 		if(rated > 0L) {
 			return Math.min(100.0D, te.lastProduction * 100.0D / (double) rated);
 		}
-		return (double) te.throttle;
+		return (double) getEffectiveThrottle();
 	}
 
 	@Override
@@ -206,7 +225,8 @@ public class GUIIndustrialGasTurbine extends com.hbm.inventory.gui.GuiInfoContai
 		}
 
 		// 节流滑块 (4×8，轨区 x=153..186, y=58)
-		int knobX = 153 + (int) Math.round(te.throttle * 33.0D / (double) TileEntityIndustrialGasTurbine.MAX_THROTTLE);
+		int effThrottle = getEffectiveThrottle();
+		int knobX = 153 + (int) Math.round(effThrottle * 33.0D / (double) TileEntityIndustrialGasTurbine.MAX_THROTTLE);
 		drawRect320(guiLeft + knobX, guiTop + 58, 254, 59, 4, 8);
 
 		// AUTO 按钮 (213, 73, 29×13)：开启=亮红(254,67)，关闭=底图暗红(254,80)
@@ -388,6 +408,14 @@ public class GUIIndustrialGasTurbine extends com.hbm.inventory.gui.GuiInfoContai
 
 	@Override
 	public void drawScreen(int mouseX, int mouseY, float interp) {
+		if(dragging) {
+			if(!Mouse.isButtonDown(0)) {
+				finishDragging();
+			} else {
+				updateSlider(mouseX, false);
+			}
+		}
+
 		super.drawScreen(mouseX, mouseY, interp);
 
 		// 润滑罐 / 燃料罐 / 左下电力槽悬停信息（与常规机器一致，只显示总电力）
@@ -465,8 +493,9 @@ public class GUIIndustrialGasTurbine extends com.hbm.inventory.gui.GuiInfoContai
 		// 节流滑阀区域 (151..191, 50..67)
 		if(rx >= 151 && rx < 192 && ry >= 50 && ry < 67) {
 			List<String> tip = new ArrayList<String>();
-			double flow = te.throttle * (TileEntityIndustrialGasTurbine.BASE_MAX_FUEL_FLOW_MB / (double) TileEntityIndustrialGasTurbine.MAX_THROTTLE);
-			tip.add(I18n.format("mnga.turbine.throttle", String.format(Locale.ROOT, "%.2f", flow)) + " (" + te.throttle + "%)");
+			int effThrottle = getEffectiveThrottle();
+			double flow = effThrottle * (TileEntityIndustrialGasTurbine.BASE_MAX_FUEL_FLOW_MB / (double) TileEntityIndustrialGasTurbine.MAX_THROTTLE);
+			tip.add(I18n.format("mnga.turbine.throttle", String.format(Locale.ROOT, "%.2f", flow)) + " (" + effThrottle + "%)");
 			if(getEffectiveAutoState()) {
 				tip.add(EnumChatFormatting.RED + I18n.format("mnga.turbine.auto.active_hint"));
 			}
@@ -544,8 +573,23 @@ public class GUIIndustrialGasTurbine extends com.hbm.inventory.gui.GuiInfoContai
 			tip.add(I18n.format("mnga.turbine.scope.lube", String.format(Locale.ROOT, "%.3f", te.lastLubeConsumption)));
 			this.drawFixedHoveringText(tip, mouseX, mouseY, 132);
 		}
+	}
 
-		if(dragging) updateSlider(mouseX);
+	@Override
+	public void handleMouseInput() {
+		super.handleMouseInput();
+		int wheel = Mouse.getEventDWheel();
+		if(wheel == 0) return;
+		int mx = Mouse.getEventX() * this.width / this.mc.displayWidth;
+		int my = this.height - Mouse.getEventY() * this.height / this.mc.displayHeight - 1;
+		int rx = mx - guiLeft;
+		int ry = my - guiTop;
+		if(rx >= 151 && rx < 192 && ry >= 50 && ry < 67) {
+			int step = isShiftKeyDown() ? 5 : 1;
+			int cur = getEffectiveThrottle();
+			int next = wheel > 0 ? cur + step : cur - step;
+			applyClientThrottle(next, true);
+		}
 	}
 
 	@Override
@@ -577,25 +621,27 @@ public class GUIIndustrialGasTurbine extends com.hbm.inventory.gui.GuiInfoContai
 				boolean nextStop = !curAuto || !curStop;
 				pendingAutoState = Boolean.TRUE;
 				pendingAutoStopState = Boolean.valueOf(nextStop);
-				pendingAutoUntilMs = System.currentTimeMillis() + 600L;
+				pendingAutoUntilMs = System.currentTimeMillis() + PREDICT_LOCK_MS;
 				modeVal = nextStop ? 2 : 1;
 			} else {
 				boolean nextAuto = !curAuto;
 				pendingAutoState = Boolean.valueOf(nextAuto);
 				pendingAutoStopState = Boolean.FALSE;
-				pendingAutoUntilMs = System.currentTimeMillis() + 600L;
+				pendingAutoUntilMs = System.currentTimeMillis() + PREDICT_LOCK_MS;
 				modeVal = nextAuto ? 1 : 0;
 			}
+			pendingThrottle = null;
+			lastSentThrottle = -1;
 			this.mc.getSoundHandler().playSound(net.minecraft.client.audio.PositionedSoundRecord.func_147674_a(
 					new ResourceLocation("gui.button.press"), 1.0F));
 			ModNetwork.NETWORK.sendToServer(new TurbineControlPacket(te.xCoord, te.yCoord, te.zCoord, 2, modeVal));
 			return;
 		}
 
-		// 节流滑阀拖动
-		if(button == 0 && rx >= 151 && rx < 192 && ry >= 56 && ry < 67) {
+		// 节流滑阀拖动（热区与悬停提示区 151..192, 50..67 严格对齐）
+		if(button == 0 && rx >= 151 && rx < 192 && ry >= 50 && ry < 67) {
 			dragging = true;
-			updateSlider(mx);
+			updateSlider(mx, true);
 			return;
 		}
 
@@ -604,32 +650,65 @@ public class GUIIndustrialGasTurbine extends com.hbm.inventory.gui.GuiInfoContai
 
 	@Override
 	protected void mouseClickMove(int mx, int my, int button, long time) {
-		if(dragging) updateSlider(mx);
+		if(dragging && button == 0) {
+			updateSlider(mx, false);
+			return;
+		}
 		super.mouseClickMove(mx, my, button, time);
 	}
 
 	@Override
 	protected void mouseMovedOrUp(int mx, int my, int button) {
 		super.mouseMovedOrUp(mx, my, button);
-		if(dragging && (button == 0 || button == 1)) dragging = false;
+		if(dragging && (button == 0 || button == 1)) finishDragging();
 	}
 
 	@Override
 	public void onGuiClosed() {
-		dragging = false;
+		finishDragging();
 		super.onGuiClosed();
 	}
 
-	private void updateSlider(int mx) {
+	private void updateSlider(int mx, boolean forceSend) {
 		int rx = mx - guiLeft;
 		int knob = Math.max(153, Math.min(186, rx - 2));
 		int pct = (int) Math.round((knob - 153) * (double) TileEntityIndustrialGasTurbine.MAX_THROTTLE / 33.0D);
-		if(pct != te.throttle || getEffectiveAutoState()) {
-			pendingAutoState = Boolean.FALSE;
-			pendingAutoStopState = Boolean.FALSE;
-			pendingAutoUntilMs = System.currentTimeMillis() + 600L;
-			te.throttle = pct;
-			ModNetwork.NETWORK.sendToServer(new TurbineControlPacket(te.xCoord, te.yCoord, te.zCoord, 1, pct));
+		applyClientThrottle(pct, forceSend);
+	}
+
+	private void applyClientThrottle(int pct, boolean forceSend) {
+		int clamped = Math.max(0, Math.min(TileEntityIndustrialGasTurbine.MAX_THROTTLE, pct));
+		long now = System.currentTimeMillis();
+		boolean changed = (pendingThrottle == null ? clamped != te.throttle : clamped != pendingThrottle.intValue());
+		pendingThrottle = Integer.valueOf(clamped);
+		pendingThrottleUntilMs = now + PREDICT_LOCK_MS;
+		te.throttle = clamped;
+		if(changed || forceSend || getEffectiveAutoState()) {
+			sendThrottlePacket(clamped, forceSend);
+		}
+	}
+
+	private void sendThrottlePacket(int pct, boolean force) {
+		long now = System.currentTimeMillis();
+		boolean needClearAuto = getEffectiveAutoState();
+		if(!force && pct == lastSentThrottle && !needClearAuto) return;
+		if(!force && (now - lastSliderSendMs) < SLIDER_SEND_INTERVAL_MS && !needClearAuto) return;
+		pendingAutoState = Boolean.FALSE;
+		pendingAutoStopState = Boolean.FALSE;
+		pendingAutoUntilMs = now + PREDICT_LOCK_MS;
+		lastSentThrottle = pct;
+		lastSliderSendMs = now;
+		ModNetwork.NETWORK.sendToServer(new TurbineControlPacket(te.xCoord, te.yCoord, te.zCoord, 1, pct));
+	}
+
+	private void finishDragging() {
+		if(!dragging) return;
+		dragging = false;
+		if(pendingThrottle != null) {
+			pendingThrottleUntilMs = System.currentTimeMillis() + PREDICT_LOCK_MS;
+			if(pendingThrottle.intValue() != lastSentThrottle) {
+				sendThrottlePacket(pendingThrottle.intValue(), true);
+			}
 		}
 	}
 }

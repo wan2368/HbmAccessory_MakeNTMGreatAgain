@@ -95,12 +95,13 @@ public class RenderAcidOreWasher extends TileEntitySpecialRenderer implements II
 		GL11.glTranslated(0.0D, -MathHelper.clamp_double(extend, 0.0D, 1.25D), 0.0D);
 		model.renderPart("Bucket");
 
-		// 实时渲染输入槽内的对应矿物（运行中抓起、滑行与刚抵达粉碎槽前段时清晰可见）
-		ItemStack liveOre = washer.syncInputStack;
-		boolean showOre = washer.processing && liveOre != null && liveOre.getItem() != null
+		// 实时渲染输入槽内的对应矿物（统一使用平滑客户端进度，杜绝网络包半帧撕裂）
+		ItemStack liveOre = washer.getDisplayOreStack();
+		float dispProg = washer.getDisplayProgress();
+		boolean showOre = washer.isVisuallyActive() && liveOre != null && liveOre.getItem() != null
 				&& (washer.animation == WasherAnimation.LIFTING
 				|| washer.animation == WasherAnimation.MOVE_SHREDDER
-				|| (washer.animation == WasherAnimation.DUMPING && washer.progress < 0.72F));
+				|| (washer.animation == WasherAnimation.DUMPING && dispProg < 0.68F));
 		if(showOre) {
 			GL11.glPushMatrix();
 			GL11.glEnable(GL11.GL_LIGHTING);

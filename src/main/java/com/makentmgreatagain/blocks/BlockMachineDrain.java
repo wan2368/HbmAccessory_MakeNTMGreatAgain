@@ -108,6 +108,17 @@ public class BlockMachineDrain extends BlockContainer implements ILookOverlay {
 		List<String> text = new ArrayList();
 		text.add(EnumChatFormatting.GREEN + "-> " + EnumChatFormatting.RESET + drain.tank.getTankType().getLocalizedName()
 				+ ": " + drain.tank.getFill() + "/" + drain.tank.getMaxFill() + "mB");
+		if(com.makentmgreatagain.hook.LongProcessFluidHook.isLongProcessActive()) {
+			if(drain.ignoreRiskMode) {
+				text.add(EnumChatFormatting.RED + "" + EnumChatFormatting.BOLD + I18nUtil.resolveKey("mnga.longprocess.hud.ignore_risk_on"));
+			}
+			FluidType ft = drain.tank.getTankType();
+			if(drain.ignoreRiskMode && drain.steamWaterlogged && com.makentmgreatagain.hook.LongProcessFluidHook.isSteamFluid(ft)) {
+				text.add(EnumChatFormatting.YELLOW + I18nUtil.resolveKey("mnga.longprocess.hud.steam_waterlogged"));
+			} else if(com.makentmgreatagain.hook.LongProcessFluidHook.isDrainFluidBlocked(ft, drain.ignoreRiskMode)) {
+				text.add(EnumChatFormatting.RED + I18nUtil.resolveKey("mnga.longprocess.hud.disposal_blocked"));
+			}
+		}
 		if(drain.isAdjustable()) {
 			text.add(EnumChatFormatting.AQUA + "流量上限: " + EnumChatFormatting.YELLOW + drain.flowLimit + " mB/t"
 					+ EnumChatFormatting.GRAY + " (" + drain.minFlow + "~" + drain.maxFlow + ")  "

@@ -77,7 +77,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 
     public static final String MODID = "makentmgreatagain";
     public static final String NAME = "Make NTM Great Again";
-    public static final String VERSION = "1.0.5_5911-5911H261";
+    public static final String VERSION = "1.0.54_5911-5911H261";
 
     /** 统一用这个 logger 打日志，输出会带上模组名，比 System.out.println 好排查。 */
     public static final Logger LOG = LogManager.getLogger(NAME);
@@ -405,6 +405,8 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 		GameRegistry.registerWorldGenerator(new WorldGenCoreFissure(), 0);
 		// 稳定X晶体簇：仅末地，全世界共 8 个，根部必须贴末地石
 		GameRegistry.registerWorldGenerator(new WorldGenXenCrystal(), 0);
+		// 野生核子魔鬼椒：主世界干热群系与下界零星野生生成
+		GameRegistry.registerWorldGenerator(new com.makentmgreatagain.world.WorldGenWildNuclearChili(), 0);
 
 		// 注册本模组 GUI 处理器（方块打开界面用）
 		registerGuiHandler();
@@ -527,6 +529,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addAddonBatteryChemRecipes();// 磷酸铁锂电池（化工厂过渡储能）
 					ModRecipes.addGasHydrateChemicalRecipe();// 可燃冰混合物加热分离：天然气 + 石油气 + 水
 					ModRecipes.addFlammableSnowChemicalRecipe();// 可燃雪块 + 蒸汽 → 1000 mB 天然气
+					com.makentmgreatagain.recipes.LongProcessDisposalRecipes.registerChemicalPlantRecipes();// 常驻废酸/毒气中和 + 长流程核工废液回收
 
 					// 等本体表和附属配方都补齐后，按航天版/欧罗巴存档状态补挂动态配方，再重建大型机的配方表
 					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
@@ -563,6 +566,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addWaterToSnowballRecipe();
 					ModRecipes.addSreaWaterToSaltRecipe();
 					ModRecipes.addCoreLineVanillaRecipes();// 地核线：铁系固化（幂等put）
+					com.makentmgreatagain.recipes.LongProcessDisposalRecipes.registerSolidificationRecipes();// 长流程特有：核废/三硫化Sa/液态钍盐一对一固化
 				}
 				if(recipeClassName.equals("MixerRecipes")) {
 					ModRecipes.addSaltWaterMixerRecipe();// 需要 dustSalt，没有就自动跳过
@@ -574,6 +578,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addCoreLineVanillaRecipes();// 地核线：原浆+盐酸→钴料液（幂等put）
 					ModRecipes.addRedPhosphorusMixerRecipes();// 红磷+水+液氧 → 磷酸（搅拌机，与化工厂同配比）
 					ModRecipes.addFlammableSnowMixerRecipe();// 可燃雪块 + 200 mB 蒸汽 → 1000 mB 天然气
+					com.makentmgreatagain.recipes.GiantFloraRecipes.addMixerRecipes();// 核子魔鬼椒辣椒素提质柴油
 					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("CrystallizerRecipes")) {
@@ -604,6 +609,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("PressRecipes")) {
+					com.makentmgreatagain.compat.NTMCompat.addGraphiteDiamondRecipe();// 冲压机平模：石墨锭 → 钻石
 					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("CentrifugeRecipes")) {
@@ -676,6 +682,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 				ModRecipes.addAddonBatteryAssemblyRecipes();              // 锆钛电容器（装配机过渡储能）
 				ModRecipes.addAcidOreWasherAssemblyRecipe();              // 工业酸洗洗矿机
 				ModRecipes.addUndergroundDrillAssemblyRecipe();           // 地下开采钻
+				com.makentmgreatagain.recipes.GiantFloraRecipes.addAssemblyRecipes(); // 辣椒素罐装凝固汽油B
 				com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				// ===== 铂细线替代（金/铅细线 → 铂细线，产出翻倍，原配方保留）=====

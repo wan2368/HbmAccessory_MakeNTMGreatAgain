@@ -14,6 +14,8 @@ import com.hbm.inventory.fluid.Fluids;
 import com.hbm.inventory.fluid.tank.FluidTank;
 import com.hbm.inventory.fluid.trait.FT_Coolable;
 import com.hbm.inventory.fluid.trait.FT_Coolable.CoolingType;
+import com.hbm.main.MainRegistry;
+import com.hbm.sound.AudioWrapper;
 import com.hbm.tileentity.TileEntityLoadedBase;
 import com.hbm.tileentity.TilePort.PortDef;
 import com.hbm.util.fauxpointtwelve.BlockPos;
@@ -95,6 +97,16 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 	public float steamPhase = 0.0F;
 	public float prevSteamPhase = 0.0F;
 
+	// ---- 客户端多声道自适应声学状态（不存档，专用服务端零触发）----
+	private transient AudioWrapper audioRotor;
+	private transient AudioWrapper audioStator;
+	private transient AudioWrapper audioLaval;
+	private transient float smoothedAudioSpin = 0.0F;
+	private transient float smoothedAudioLoad = 0.0F;
+	private transient int cachedNearbyActiveTurbines = 1;
+	private transient int nearbyScanCooldown = 0;
+	private transient int lastAudioAnchorHash = Integer.MIN_VALUE;
+
 	// ---- 实时工况（同步至客户端）----
 	public double spin = 0.0D;
 	public double efficiency = 0.0D;
@@ -143,6 +155,7 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 		if(worldObj != null && worldObj.isRemote) {
 			unregisterClientCore(this);
 		}
+		stopAllAudio();
 	}
 
 	@Override
@@ -151,6 +164,7 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 		if(worldObj != null && worldObj.isRemote) {
 			unregisterClientCore(this);
 		}
+		stopAllAudio();
 	}
 
 	private static void registerClientCore(TileEntityModularTurbineCore core) {
@@ -373,6 +387,7 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 					this.prevSteamPhase -= 10000.0F;
 				}
 			}
+			updateClientAudio();
 			return;
 		}
 
@@ -1374,5 +1389,183 @@ public class TileEntityModularTurbineCore extends TileEntityLoadedBase
 	@SideOnly(Side.CLIENT)
 	public double getMaxRenderDistanceSquared() {
 		return 65536.0D;
+	}
+
+	// ---- 客户端多声道体型/构型自适应汽轮机声学 ----
+
+	private void updateClientAudio() {
+		if(worldObj == null || !worldObj.isRemote) return;
+
+		float targetSpin = this.formed ? (float) Math.max(0.0D, Math.min(1.0D, this.spin)) : 0.0F;
+		float targetLoad = (this.formed && this.maxOutputCap > 0L)
+				? (float) Math.max(0.0D, Math.min(1.0D, (double) this.lastOutputHe / (double) this.maxOutputCap))
+				: 0.0F;
+
+		this.smoothedAudioSpin += (targetSpin - this.smoothedAudioSpin) * 0.18F;
+		this.smoothedAudioLoad += (targetLoad - this.smoothedAudioLoad) * 0.15F;
+
+		if(!this.formed || (targetSpin <= 0.002F && this.smoothedAudioSpin <= 0.004F)) {
+			this.smoothedAudioSpin = 0.0F;
+			this.smoothedAudioLoad = 0.0F;
+			stopAllAudio();
+			return;
+		}
+
+		// 声源锚定在多方块几何中心，长机身两端听感一致
+		float ax = (this.minX + this.maxX + 1.0F) * 0.5F;
+		float ay = (this.minY + this.maxY + 1.0F) * 0.5F;
+		float az = (this.minZ + this.maxZ + 1.0F) * 0.5F;
+		float sizeNorm = Math.max(0.0F, Math.min(1.0F, (this.diameter - 3.0F) / 12.0F));
+		float range = Math.max(16.0F + sizeNorm * 18.0F, this.length * 0.65F + 12.0F);
+		if(range > 42.0F) range = 42.0F;
+
+		// 若重建修改了体型/声源中心，干净重启声道以刷新坐标和听距
+		int anchorHash = Float.floatToIntBits(ax) * 31 + Float.floatToIntBits(ay) * 17
+				+ Float.floatToIntBits(az) * 13 + Math.round(range);
+		if(anchorHash != this.lastAudioAnchorHash) {
+			stopAllAudio();
+			this.lastAudioAnchorHash = anchorHash;
+		}
+
+		// 每 10 tick 统计同厂房 28 格内并发运行的模块化汽轮机数，按 1/√N 自动柔化防炸耳
+		if(this.nearbyScanCooldown <= 0) {
+			this.nearbyScanCooldown = 10;
+			int activeNearby = 1;
+			for(TileEntityModularTurbineCore other : CLIENT_CORES) {
+				if(other == null || other == this || other.worldObj != this.worldObj || other.isInvalid()) continue;
+				if(!other.formed || other.spin <= 0.005D) continue;
+				double ox = (other.minX + other.maxX + 1.0D) * 0.5D;
+				double oy = (other.minY + other.maxY + 1.0D) * 0.5D;
+				double oz = (other.minZ + other.maxZ + 1.0D) * 0.5D;
+				double dx = ox - ax, dy = oy - ay, dz = oz - az;
+				if(dx * dx + dy * dy + dz * dz <= 784.0D) {
+					activeNearby++;
+				}
+			}
+			this.cachedNearbyActiveTurbines = activeNearby;
+		} else {
+			this.nearbyScanCooldown--;
+		}
+		float crowdScale = (float) (1.0D / Math.sqrt(Math.max(1, this.cachedNearbyActiveTurbines)));
+
+		// 按坐标确定性微错相（±2.5%），杜绝多台并排相位共振刺耳蜂鸣
+		long h = (xCoord * 341873128712L) ^ (zCoord * 132897987541L) ^ (yCoord * 42317861L);
+		float desync = ((((int) (h ^ (h >>> 32))) & 0xFF) / 255.0F - 0.5F) * 0.05F;
+
+		// 体型基频：3×3 清脆高转 (1.12) -> 15×15 低沉浑厚 (0.76)
+		float sizePitch = 1.12F - sizeNorm * 0.36F;
+
+		// 5 种气动构型声学特征
+		float profilePitchMult = 1.00F;
+		float statorBoost = 1.00F;
+		float surgePitchWave = 0.0F;
+		float surgeVolWave = 0.0F;
+		double t = worldObj.getTotalWorldTime() + (h & 63L);
+
+		switch(this.profileType) {
+			case ModularTurbineMath.PROFILE_DIVERGING:
+				// 渐扩高效膨胀：气流最顺畅，音色圆润低沉平稳，励磁感更饱满
+				profilePitchMult = 0.94F;
+				statorBoost = 1.12F;
+				break;
+			case ModularTurbineMath.PROFILE_LAVAL:
+				// 拉瓦尔缩放超音速喷管：主轴略亮 + 过 45% 转速淡入第三层高频喷管气流
+				profilePitchMult = 1.04F;
+				statorBoost = 1.08F;
+				break;
+			case ModularTurbineMath.PROFILE_CONVERGING:
+				// 渐缩背压壅塞：音调压闷 + 周期性憋压喘振起伏
+				profilePitchMult = 0.87F;
+				statorBoost = 0.85F;
+				float chokeWave = (float) Math.sin(t * 0.32D);
+				surgePitchWave = chokeWave * 0.055F * this.smoothedAudioSpin;
+				surgeVolWave = chokeWave * 0.14F * this.smoothedAudioSpin;
+				break;
+			case ModularTurbineMath.PROFILE_MIXED:
+				// 凹凸混合：轻微乱流抖动
+				profilePitchMult = 0.97F;
+				statorBoost = 0.95F;
+				float turbWave = (float) Math.sin(t * 0.47D);
+				surgePitchWave = turbWave * 0.022F * this.smoothedAudioSpin;
+				surgeVolWave = turbWave * 0.06F * this.smoothedAudioSpin;
+				break;
+			default:
+				break;
+		}
+
+		// 1) 主轨：巨型汽轮机主轴轰鸣（随 spin 平滑起转与惰转降调）
+		float rotorPitch = clampPitch((0.26F + 0.74F * this.smoothedAudioSpin)
+				* sizePitch * profilePitchMult * (1.0F + desync + surgePitchWave));
+		float rotorVol = getVolume((0.46F + 0.16F * sizeNorm)
+				* Math.min(1.0F, this.smoothedAudioSpin * 1.35F)
+				* crowdScale * Math.max(0.25F, 1.0F + surgeVolWave));
+		this.audioRotor = updateAudioChannel(this.audioRotor, "hbm:block.chungusTurbineRunning",
+				ax, ay, az, range, rotorVol, rotorPitch);
+
+		// 2) 副轨：定子电磁嗡鸣（仅在实际带载发电时柔和浮现）
+		if(this.smoothedAudioSpin > 0.12F && this.smoothedAudioLoad > 0.015F) {
+			float spinRamp = Math.min(1.0F, (this.smoothedAudioSpin - 0.10F) / 0.40F);
+			float statorPitch = clampPitch((0.68F + 0.34F * this.smoothedAudioSpin)
+					* (1.05F - 0.22F * sizeNorm) * (1.0F + desync * 0.6F));
+			float statorVol = getVolume((0.18F + 0.10F * sizeNorm) * statorBoost
+					* spinRamp * (0.35F + 0.65F * this.smoothedAudioLoad) * crowdScale);
+			this.audioStator = updateAudioChannel(this.audioStator, "hbm:block.fensuHum",
+					ax, ay, az, range * 0.85F, statorVol, statorPitch);
+		} else {
+			this.audioStator = stopAudioChannel(this.audioStator);
+		}
+
+		// 3) 拉瓦尔专属第三轨：超音速喷管高速气流啸叫（仅 PROFILE_LAVAL 且转速 > 45% 淡入）
+		if(this.profileType == ModularTurbineMath.PROFILE_LAVAL && this.smoothedAudioSpin > 0.45F) {
+			float lavalFrac = Math.min(1.0F, (this.smoothedAudioSpin - 0.45F) / 0.55F);
+			float lavalPitch = clampPitch((0.82F + 0.52F * lavalFrac)
+					* (1.08F - 0.18F * sizeNorm) * (1.0F + desync));
+			float lavalVol = getVolume((0.24F + 0.08F * sizeNorm)
+					* lavalFrac * lavalFrac * crowdScale);
+			this.audioLaval = updateAudioChannel(this.audioLaval, "hbm:block.turbinegasRunning",
+					ax, ay, az, range * 0.90F, lavalVol, lavalPitch);
+		} else {
+			this.audioLaval = stopAudioChannel(this.audioLaval);
+		}
+	}
+
+	private static float clampPitch(float p) {
+		if(p < 0.25F) return 0.25F;
+		if(p > 1.85F) return 1.85F;
+		return p;
+	}
+
+	private AudioWrapper updateAudioChannel(AudioWrapper ch, String soundKey,
+			float ax, float ay, float az, float range, float vol, float pitch) {
+		if(vol <= 0.002F) {
+			return stopAudioChannel(ch);
+		}
+		if(ch == null) {
+			ch = MainRegistry.proxy.getLoopedSound(soundKey, ax, ay, az, vol, range, pitch, 20);
+			if(ch != null) ch.startSound();
+		} else if(!ch.isPlaying()) {
+			ch = stopAudioChannel(ch);
+			ch = MainRegistry.proxy.getLoopedSound(soundKey, ax, ay, az, vol, range, pitch, 20);
+			if(ch != null) ch.startSound();
+		}
+		if(ch != null) {
+			ch.updateVolume(vol);
+			ch.updatePitch(pitch);
+			ch.keepAlive();
+		}
+		return ch;
+	}
+
+	private static AudioWrapper stopAudioChannel(AudioWrapper ch) {
+		if(ch != null) {
+			ch.stopSound();
+		}
+		return null;
+	}
+
+	private void stopAllAudio() {
+		this.audioRotor = stopAudioChannel(this.audioRotor);
+		this.audioStator = stopAudioChannel(this.audioStator);
+		this.audioLaval = stopAudioChannel(this.audioLaval);
 	}
 }

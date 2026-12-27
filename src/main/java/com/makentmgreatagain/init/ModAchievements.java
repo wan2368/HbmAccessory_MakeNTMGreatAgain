@@ -75,6 +75,7 @@ public final class ModAchievements {
     public static Achievement acid_rain_harvest;  // 老天爷赏酸吃
     public static Achievement acid_sea_dredge;    // 这也是海底捞吗？
     public static Achievement gull_fries;         // 去码头整点薯条
+    public static Achievement jiang_taigong;      // 姜太公钓鱼（隐藏：酸海暴风中钓起活鱼）
 
     // ---- 核与光 ----
     public static Achievement zero_roentgen;      // 0伦琴
@@ -110,6 +111,14 @@ public final class ModAchievements {
     public static Achievement refractory_gold_smelt; // 图片仅供参考
     public static Achievement gold_thiosulfate;      // 苦杏仁味？
     public static Achievement gold_cementation;      // 不在场证明
+
+    // ---- 《巫师 3：血与酒 × 石之心》彩蛋成就 ----
+    public static Achievement geralt_knees;          // 杰洛特的膝盖（隐藏）
+    public static Achievement hate_portals;          // 我讨厌传送门。
+    public static Achievement trial_of_grasses;      // 青草试炼（隐藏）
+    public static Achievement corvo_bianco;          // 就此归隐（隐藏）
+    public static Achievement wooden_spoon;          // 一柄木勺（隐藏）
+    public static Achievement violet_rose;           // 别忘了一朵紫玫瑰（隐藏）
 
     /** 页面名：成就界面顶上那个可切换的标签就显示这几个字。 */
     public static final String PAGE_NAME = "MNGA";
@@ -298,9 +307,12 @@ public final class ModAchievements {
         cellar_hunter = ach("mnga_cellar_hunter", 7, -6,
                 blockStack(ModBlocks.brew_vat_wood), null).setSpecial();
 
-        // 正下方欧罗巴料理（欧罗巴专区第二行）
+        // 正下方欧罗巴料理（欧罗巴专区第二行）与隐藏钓鱼彩蛋（第三行）
         michelin_minus3 = ach("mnga_michelin_minus3", 0, 7,
                 itemStack(ModItems.seared_abyssal_eel), null);
+        jiang_taigong = new HiddenAchievement("mnga_jiang_taigong", 0, 9,
+                itemStack(ModItems.acid_fishing_rod), null)
+                .initIndependentStat().setSpecial().registerStat();
 
         // 左下方金坷垃农业三连（围绕 high_yield (-6, 9) 左右展开）
         jinkela_giant = ach("mnga_jinkela_giant", -8, 9,
@@ -343,6 +355,27 @@ public final class ModAchievements {
         gold_cementation = ach("mnga_gold_cementation", 15, 2,
                 itemStack(com.hbm.items.ModItems.nugget_bismuth), gold_thiosulfate).setSpecial();
 
+        // ==========================================================================
+        // 8. 《巫师 3：血与酒 × 石之心》彩蛋成就带（放于底部 y = 11，避开 1.7.10 GuiAchievements 负行背景渲染越界）
+        // ==========================================================================
+        geralt_knees = new HiddenAchievement("mnga_geralt_knees", -4, 11,
+                new ItemStack(Items.leather_boots), null)
+                .initIndependentStat().registerStat();
+        hate_portals = ach("mnga_hate_portals", -2, 11,
+                new ItemStack(net.minecraft.init.Blocks.obsidian), null);
+        trial_of_grasses = new HiddenAchievement("mnga_trial_of_grasses", 0, 11,
+                itemStack(ModItems.industrial_bottle), null)
+                .initIndependentStat().setSpecial().registerStat();
+        corvo_bianco = new HiddenAchievement("mnga_corvo_bianco", 2, 11,
+                itemStack(ModItems.industrial_bottle), null)
+                .initIndependentStat().setSpecial().registerStat();
+        wooden_spoon = new HiddenAchievement("mnga_wooden_spoon", 4, 11,
+                new ItemStack(Items.wooden_shovel), null)
+                .initIndependentStat().registerStat();
+        violet_rose = new HiddenAchievement("mnga_violet_rose", 6, 11,
+                new ItemStack(net.minecraft.init.Blocks.red_flower, 1, 2), null)
+                .initIndependentStat().setSpecial().registerStat();
+
         // ── 页面：漏掉的成就会掉进默认的 "Minecraft" 页，新增时务必加到这里 ──
         AchievementPage.registerAchievementPage(new AchievementPage(PAGE_NAME,
                 scheelite_mined, scheelite_acid, tungsten_carbide, nothing_smelt, sisyphus, scheelite_300,
@@ -350,7 +383,7 @@ public final class ModAchievements {
                 seawater, chlorine, lithium, zinc, sea_dredge,
                 big_is_good, good_is_big, absolute_zero, helicopter, helicopter_elements, zirc_iously, snow_country,
                 pump_overworked, pump_strike,
-                acid_rain_harvest, acid_sea_dredge, gull_fries,
+                acid_rain_harvest, acid_sea_dredge, gull_fries, jiang_taigong,
                 zero_roentgen, fluorescent, greenhouse, glutton,
                 hover, fork_shock, escape_abyss, ruin_estate, high_yield,
                 safety_manual, too_heavy, electric_law, blind_taster, cellar_hunter,
@@ -359,9 +392,10 @@ public final class ModAchievements {
                 anode_mud, crude_platinum, erbium_powder,
                 wood_pulp, bio_crude, raw_synth_oil, bio_oil_final,
                 leadzinc_sinter, blue_powder,
-                refractory_gold_smelt, gold_thiosulfate, gold_cementation));
+                refractory_gold_smelt, gold_thiosulfate, gold_cementation,
+                geralt_knees, hate_portals, trial_of_grasses, corvo_bianco, wooden_spoon, violet_rose));
 
-        MakeNTMGreatAgain.LOG.info("[MNGA] 已注册成就页 " + PAGE_NAME + "，共 60 条");
+        MakeNTMGreatAgain.LOG.info("[MNGA] 已注册成就页 " + PAGE_NAME + "，共 67 条");
     }
 
     /**

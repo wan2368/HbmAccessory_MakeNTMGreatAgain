@@ -1175,6 +1175,201 @@ public final class BrewCatalog {
 			}
 		}));
 
+		// 75. 地狱椒烈酒（谷物酒心/乙醇/水 + 核子魔鬼椒/辣椒素晶体 + 糖或烈焰粉）
+		list.add(new CatalogEntry("hellfire_chili_spirit", "地狱椒烈酒", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_DISTILL, BrewData.AGING_NONE, 0,
+						62.0F, 93.0F, 0xD93014, 0xFF8C1A, true, 12, 6, 18, 100);
+				d.restoreFood = 4;
+				addTags(d, "灼喉辛辣", "魔鬼椒魂");
+				addEff(d, Potion.fireResistance.id, 20 * 240, 0);
+				addEff(d, Potion.damageBoost.id, 20 * 180, 1);
+				addEff(d, Potion.moveSpeed.id, 20 * 180, 0);
+				return d;
+			}
+		}));
+
+		// 76. 白鸦葡萄园 · 白狼特酿（陶森特《血与酒》退休红酒）
+		list.add(new CatalogEntry("corvo_bianco", "白鸦葡萄园 · 白狼特酿", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_CRAFT, BrewData.AGING_NATURAL, 20,
+						14.0F, 96.0F, 0x6E0E24, 0xE6C255, false, 34, 24, 18, 8);
+				d.antiDizzy = true;
+				d.restoreFood = 6;
+				addTags(d, "白鸦庄园", "陶森特夕阳");
+				addEff(d, Potion.regeneration.id, 20 * 150, 1);
+				addEff(d, Potion.field_76444_x.id, 20 * 240, 1);
+				addEff(d, Potion.resistance.id, 20 * 240, 0);
+				return d;
+			}
+		}));
+
+		// 77~88. 猎魔人经典 12 种魔药（全部展示在酿造与藏酒标签栏）
+		// 77. 燕子
+		list.add(new CatalogEntry("witcher_swallow", "燕子", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_PHARMA, BrewData.AGING_NONE, 0,
+						32.0F, 90.0F, 0xC91C22, 0xF54C52, true, 8, 22, 58, 30);
+				addTags(d, "猎魔人魔药", "迅捷愈合");
+				addEff(d, Potion.regeneration.id, 20 * 180, 1);
+				addEff(d, Potion.confusion.id, 20 * 6, 0);
+				return d;
+			}
+		}));
+
+		// 78. 猫
+		list.add(new CatalogEntry("witcher_cat", "猫", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_PHARMA, BrewData.AGING_NONE, 0,
+						28.0F, 88.0F, 0x262930, 0xE6C84C, true, 4, 18, 62, 16);
+				addTags(d, "猎魔人魔药", "暗夜猫瞳");
+				addEff(d, Potion.nightVision.id, 20 * 360, 0);
+				addEff(d, Potion.moveSpeed.id, 20 * 240, 0);
+				return d;
+			}
+		}));
+
+		// 79. 雷霆
+		list.add(new CatalogEntry("witcher_thunderbolt", "雷霆", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_PHARMA, BrewData.AGING_NONE, 0,
+						38.0F, 92.0F, 0x2462CC, 0x66C7FF, true, 4, 24, 54, 48);
+				addTags(d, "猎魔人魔药", "雷霆破甲");
+				addEff(d, Potion.damageBoost.id, 20 * 210, 1);
+				addEff(d, Potion.digSpeed.id, 20 * 210, 0);
+				return d;
+			}
+		}));
+
+		// 80. 白蜂蜜
+		list.add(new CatalogEntry("witcher_white_honey", "白蜂蜜", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_PHARMA, BrewData.AGING_NONE, 0,
+						0.0F, 90.0F, 0xF5F0DC, 0xFFFFFF, false, 64, 6, 4, 0);
+				d.antiDizzy = true;
+				d.cureDebuffs = true;
+				d.cleanseRad = 45.0F;
+				addTags(d, "猎魔人魔药", "全清洗毒");
+				return d;
+			}
+		}));
+
+		// 81. 金莺
+		list.add(new CatalogEntry("witcher_golden_oriole", "金莺", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_PHARMA, BrewData.AGING_NONE, 0,
+						30.0F, 89.0F, 0xE0A824, 0xFFE066, true, 16, 20, 48, 18);
+				d.cureDebuffs = true;
+				d.cleanseRad = 35.0F;
+				addTags(d, "猎魔人魔药", "百毒不侵");
+				addEff(d, Potion.resistance.id, 20 * 240, 0);
+				return d;
+			}
+		}));
+
+		// 82. 暴风雪
+		list.add(new CatalogEntry("witcher_blizzard", "暴风雪", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_PHARMA, BrewData.AGING_NONE, 0,
+						34.0F, 91.0F, 0x62C8F5, 0xC4F0FF, true, 8, 28, 42, 20);
+				d.extinguishFire = true;
+				addTags(d, "猎魔人魔药", "子弹时间");
+				addEff(d, Potion.moveSpeed.id, 20 * 210, 2);
+				addEff(d, Potion.digSpeed.id, 20 * 210, 1);
+				addEff(d, Potion.jump.id, 20 * 210, 0);
+				return d;
+			}
+		}));
+
+		// 83. 白拉法达煎药
+		list.add(new CatalogEntry("witcher_white_raffard", "白拉法达煎药", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_PHARMA, BrewData.AGING_NONE, 0,
+						36.0F, 92.0F, 0xE6D8C5, 0xFF6E59, true, 24, 16, 52, 22);
+				d.instantHeal = 14.0F;
+				addTags(d, "猎魔人魔药", "急救续命");
+				addEff(d, Potion.field_76444_x.id, 20 * 210, 2);
+				return d;
+			}
+		}));
+
+		// 84. 黑血
+		list.add(new CatalogEntry("witcher_black_blood", "黑血", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_PHARMA, BrewData.AGING_NONE, 0,
+						40.0F, 90.0F, 0x1E1420, 0x8F182C, true, 4, 24, 82, 40);
+				addTags(d, "猎魔人魔药", "毒血反噬");
+				addEff(d, Potion.resistance.id, 20 * 240, 1);
+				addEff(d, Potion.damageBoost.id, 20 * 240, 0);
+				addEff(d, Potion.field_76434_w.id, 20 * 240, 0);
+				return d;
+			}
+		}));
+
+		// 85. 马里波森林
+		list.add(new CatalogEntry("witcher_maribor_forest", "马里波森林", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_PHARMA, BrewData.AGING_NONE, 0,
+						34.0F, 90.0F, 0x248A3D, 0x62E67C, true, 12, 20, 54, 26);
+				addTags(d, "猎魔人魔药", "肾上腺激增");
+				addEff(d, Potion.damageBoost.id, 20 * 240, 0);
+				addEff(d, Potion.digSpeed.id, 20 * 240, 1);
+				addEff(d, Potion.regeneration.id, 20 * 180, 0);
+				return d;
+			}
+		}));
+
+		// 86. 满月
+		list.add(new CatalogEntry("witcher_full_moon", "满月", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_PHARMA, BrewData.AGING_NONE, 0,
+						32.0F, 91.0F, 0x3A2E66, 0xD8D4FF, true, 14, 16, 48, 18);
+				addTags(d, "猎魔人魔药", "血量倍增");
+				addEff(d, Potion.field_76434_w.id, 20 * 300, 2);
+				addEff(d, Potion.resistance.id, 20 * 240, 0);
+				return d;
+			}
+		}));
+
+		// 87. 黄褐色猫头鹰
+		list.add(new CatalogEntry("witcher_tawny_owl", "黄褐色猫头鹰", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_PHARMA, BrewData.AGING_NONE, 0,
+						30.0F, 89.0F, 0xA86B24, 0xF0B24C, true, 14, 18, 60, 22);
+				d.restoreFood = 8;
+				addTags(d, "猎魔人魔药", "活力涌泉");
+				addEff(d, Potion.digSpeed.id, 20 * 270, 1);
+				addEff(d, Potion.moveSpeed.id, 20 * 270, 0);
+				return d;
+			}
+		}));
+
+		// 88. 虎鲸
+		list.add(new CatalogEntry("witcher_killer_whale", "虎鲸", false, new DataBuilder() {
+			@Override
+			public BrewData build() {
+				BrewData d = baseBrew(BrewData.ROUTE_PHARMA, BrewData.AGING_NONE, 0,
+						28.0F, 89.0F, 0x1A689E, 0x5CE0F5, true, 6, 22, 46, 12);
+				addTags(d, "猎魔人魔药", "深海潜行");
+				addEff(d, Potion.waterBreathing.id, 20 * 360, 0);
+				addEff(d, Potion.nightVision.id, 20 * 360, 0);
+				return d;
+			}
+		}));
+
 		entries = Collections.unmodifiableList(list);
 		Map<String, CatalogEntry> map = new HashMap<String, CatalogEntry>(64);
 		for(int i = 0; i < list.size(); i++) {

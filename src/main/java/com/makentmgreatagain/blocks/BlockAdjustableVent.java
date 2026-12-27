@@ -132,6 +132,9 @@ public class BlockAdjustableVent extends BlockContainer implements ILookOverlay,
 		if(vent.tank != null) {
 			text.add(EnumChatFormatting.GREEN + "-> " + EnumChatFormatting.RESET
 					+ ft.getLocalizedName() + ": " + vent.tank.getFill() + "/" + vent.tank.getMaxFill() + "mB");
+			if(com.makentmgreatagain.hook.LongProcessFluidHook.isDisposalBlocked(ft)) {
+				text.add(EnumChatFormatting.RED + I18nUtil.resolveKey("mnga.longprocess.hud.disposal_blocked"));
+			}
 		}
 
 		if(vent.flowRate <= 0) {

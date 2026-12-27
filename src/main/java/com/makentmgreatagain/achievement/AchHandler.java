@@ -561,6 +561,7 @@ public class AchHandler {
         if (inv == null) return 0;
 
         int acid = 0;
+        int nothingCount = 0;
 
         for (ItemStack stack : inv) {
 
@@ -588,6 +589,7 @@ public class AchHandler {
             }
 
             if (stack.getItem() == com.hbm.items.ModItems.nothing) {
+                nothingCount += Math.max(0, stack.stackSize);
                 ModAchievements.unlock(player, ModAchievements.nothing_smelt);
             }
 
@@ -634,6 +636,12 @@ public class AchHandler {
             if (stack.getItem() == ModItems.bp_blue_powder) {
                 ModAchievements.unlock(player, ModAchievements.blue_powder);
             }
+        }
+
+        if (nothingCount >= ModAchievements.SISYPHUS_TARGET) {
+            ModAchievements.unlock(player, ModAchievements.scheelite_mined);
+            ModAchievements.unlock(player, ModAchievements.nothing_smelt);
+            ModAchievements.unlock(player, ModAchievements.sisyphus);
         }
 
         return acid;

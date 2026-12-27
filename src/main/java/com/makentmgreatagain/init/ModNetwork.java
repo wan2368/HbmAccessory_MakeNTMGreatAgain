@@ -120,6 +120,12 @@ public class ModNetwork {
 				com.makentmgreatagain.packet.BufBatchPacket.class,
 				17,
 				Side.CLIENT);
+		// 原版排液管「无视风险模式」坐标双端同步（S→C，全量快照 + 单点增量）
+		NETWORK.registerMessage(
+				com.makentmgreatagain.packet.IgnoreRiskDrainSyncPacket.Handler.class,
+				com.makentmgreatagain.packet.IgnoreRiskDrainSyncPacket.class,
+				18,
+				Side.CLIENT);
 		// 成就走 Minecraft 原生的 S37PacketStatistics，不再需要自定义包
 	}
 }
