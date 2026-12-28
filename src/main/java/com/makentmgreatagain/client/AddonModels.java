@@ -597,6 +597,19 @@ public class AddonModels {
 		return industrialBrewer;
 	}
 
+	/** 相控阵激光采矿机：7×4×7 多方块机器（OBJ 模型与贴图） */
+	public static final ResourceLocation phased_array_laser_miner_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/phased_array_laser_miner.png");
+
+	private static IModelCustom phasedArrayLaserMiner = null;
+
+	public static IModelCustom phasedArrayLaserMinerModel() {
+		if(phasedArrayLaserMiner == null) {
+			phasedArrayLaserMiner = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/phased_array_laser_miner.obj"));
+		}
+		return phasedArrayLaserMiner;
+	}
+
 	// ==================== 3D 展示酒瓶（7 种造型 VBO + 像素风贴图） ====================
 
 	public static final ResourceLocation bottle_wine_tex =

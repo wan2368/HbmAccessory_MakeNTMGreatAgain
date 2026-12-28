@@ -5674,6 +5674,7 @@ public class ModRecipes {
 		step("acidOreWasherAssembly",      ModRecipes::addAcidOreWasherAssemblyRecipe);
 		step("ntmCompatMachines",          com.makentmgreatagain.compat.NTMCompat::registerMachineRecipes);
 		step("undergroundDrillAssembly",   ModRecipes::addUndergroundDrillAssemblyRecipe);
+		step("phasedArrayLaserMinerAss",   ModRecipes::addPhasedArrayLaserMinerAssemblyRecipe);
 
 		MakeNTMGreatAgain.LOG.info("postInit 兜底注入完成（若 config/hbmRecipes 存在玩家版配置，本次注入即为生效来源）");
 	}
@@ -8578,6 +8579,41 @@ public class ModRecipes {
 					new OreDictStack(DURA.pipe(), 8),
 					new OreDictStack(W.plateCast(), 16),
 					new ComparableStack(com.hbm.items.ModItems.item_expensive, 3, EnumExpensiveType.STEEL_PLATING));
+		}
+
+		RecipeRegistrar.add(AssemblyMachineRecipes.INSTANCE, recipe);
+	}
+
+	/**
+	 * 相控阵激光采矿机装配机配方（双模式）：
+	 * <ul>
+	 *   <li>普通模式：16× 焊接钨板 + 16× 电容板 + 16× 钢脚手架 + 4× 军用级电路板 + 32× 高速钢管；</li>
+	 *   <li>昂贵模式：32× 焊接钨板 + 16× 电容板 + 16× 钢脚手架 + 4× 军用级电路板 + 4× 大型电路板 + 32× 高速钢管 + 3× 重型框架。</li>
+	 * </ul>
+	 */
+	public static void addPhasedArrayLaserMinerAssemblyRecipe() {
+		if(AssemblyMachineRecipes.INSTANCE == null || ModBlocks.phased_array_laser_miner == null) return;
+		String key = "makentmgreatagain.ass.phased_array_laser_miner";
+		if(hasGenericRecipe(AssemblyMachineRecipes.INSTANCE, key)) return;
+		GenericRecipe recipe = new GenericRecipe(key)
+				.setup(600, 1000L)
+				.outputItems(new ItemStack(ModBlocks.phased_array_laser_miner, 1))
+				.inputItems(
+						new OreDictStack(W.plateWelded(), 16),
+						new ComparableStack(com.hbm.items.ModItems.circuit, 16, EnumCircuitType.CAPACITOR_BOARD),
+						new ComparableStack(com.hbm.blocks.ModBlocks.steel_scaffold, 16),
+						new ComparableStack(com.hbm.items.ModItems.circuit, 4, EnumCircuitType.ADVANCED),
+						new OreDictStack(DURA.pipe(), 32));
+
+		if(GeneralConfig.enableExpensiveMode) {
+			recipe.inputItems(
+					new OreDictStack(W.plateWelded(), 32),
+					new ComparableStack(com.hbm.items.ModItems.circuit, 16, EnumCircuitType.CAPACITOR_BOARD),
+					new ComparableStack(com.hbm.blocks.ModBlocks.steel_scaffold, 16),
+					new ComparableStack(com.hbm.items.ModItems.circuit, 4, EnumCircuitType.ADVANCED),
+					new ComparableStack(com.hbm.items.ModItems.item_expensive, 4, EnumExpensiveType.CIRCUIT),
+					new OreDictStack(DURA.pipe(), 32),
+					new ComparableStack(com.hbm.items.ModItems.item_expensive, 3, EnumExpensiveType.HEAVY_FRAME));
 		}
 
 		RecipeRegistrar.add(AssemblyMachineRecipes.INSTANCE, recipe);

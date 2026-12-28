@@ -897,6 +897,17 @@ public class ClientProxy extends CommonProxy {
                 com.makentmgreatagain.client.InventoryIconCache.wrap(
                         acidWasherRenderer.getRenderer(),
                         new net.minecraft.item.ItemStack(ModBlocks.machine_acid_ore_washer)));
+
+        // 相控阵激光采矿机（7×4×7 多方块机器，仅注册模型/接口/碰撞箱，GUI 待实现）
+        com.makentmgreatagain.client.RenderPhasedArrayLaserMiner phasedArrayLaserMinerRenderer =
+                new com.makentmgreatagain.client.RenderPhasedArrayLaserMiner();
+        ClientRegistry.bindTileEntitySpecialRenderer(
+                com.makentmgreatagain.tileentity.TileEntityPhasedArrayLaserMiner.class, phasedArrayLaserMinerRenderer);
+        MinecraftForgeClient.registerItemRenderer(
+                Item.getItemFromBlock(ModBlocks.phased_array_laser_miner),
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        phasedArrayLaserMinerRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.phased_array_laser_miner)));
     }
 
     /**
@@ -1113,6 +1124,13 @@ public class ClientProxy extends CommonProxy {
             if(te instanceof com.makentmgreatagain.tileentity.TileEntityAcidOreWasher) {
                 return new com.makentmgreatagain.gui.GUIAcidOreWasher(player.inventory,
                         (com.makentmgreatagain.tileentity.TileEntityAcidOreWasher) te);
+            }
+        }
+        if(id == MakeNTMGreatAgain.GUI_PHASED_ARRAY_LASER_MINER) {
+            TileEntity te = world.getTileEntity(x, y, z);
+            if(te instanceof com.makentmgreatagain.tileentity.TileEntityPhasedArrayLaserMiner) {
+                return new com.makentmgreatagain.gui.GUIPhasedArrayLaserMiner(player.inventory,
+                        (com.makentmgreatagain.tileentity.TileEntityPhasedArrayLaserMiner) te);
             }
         }
 

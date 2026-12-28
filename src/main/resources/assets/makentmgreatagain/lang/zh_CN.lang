@@ -1354,6 +1354,44 @@ container.industrial_fermenter=工业发酵器
 
 tile.machine_industrial_brewer.name=工业酿造机
 container.industrial_brewer=工业酿造机
+tile.phased_array_laser_miner.name=相控阵激光采矿机
+tile.phased_array_laser_miner.desc=§77×4×7 相控阵激光采矿机(5 个外沿接口)$§a插入 HBM 激光晶体 + 水冷闭环，支持 5 槽白名单同心圆点对点精准采掘
+container.phased_array_laser_miner=相控阵激光采矿机
+tile.sintered_stone.name=烧结石
+mnga.laser_miner.on=开启
+mnga.laser_miner.off=关闭
+mnga.laser_miner.status.idle=待机
+mnga.laser_miner.status.shaft=竖井下钻
+mnga.laser_miner.status.mining=水平采掘
+mnga.laser_miner.status.done=开采完成
+mnga.laser_miner.status.no_crystal=缺激光晶体
+mnga.laser_miner.status.no_filter=缺白名单
+mnga.laser_miner.status.no_power=电力不足
+mnga.laser_miner.status.no_coolant=缺水/蒸汽满
+mnga.laser_miner.status.output_full=输出已满
+mnga.laser_miner.switch.drill.desc=启动激光下钻与逐层同心圆点对点开采(白名单为空时拒绝启动)
+mnga.laser_miner.switch.crusher.desc=采掘产物自动经 HBM 粉碎机处理后再入库(精准采集开启时优先精准)
+mnga.laser_miner.switch.walling.desc=竖井下钻时将四周 4 格井壁烧结为烧结石，自动封堵地下水/岩浆/酸海
+mnga.laser_miner.switch.veinminer.desc=命中白名单矿脉时自动连锁掏空相连同种矿石
+mnga.laser_miner.switch.silktouch.desc=强制原块精准采集(优先于粉碎与时运，大幅抬升耗电)
+mnga.laser_miner.filter.btn=白名单配置
+mnga.laser_miner.filter.btn_hint=左键打开 5 槽纯白名单与矿辞检索面板
+mnga.laser_miner.reset_hint=Shift+左键：重置扫描深度并收回发射头
+mnga.laser_miner.tip.tier=晶体档位：%s | 半径 %s 格 | 并发 %s 束
+mnga.laser_miner.tip.cost=实时消耗：%s HE/t | 冷却水 %s mB/t
+mnga.laser_miner.tip.progress=当前层 Y=%s | 圆环 r=%s | 累计采掘 %s 块
+mnga.laser_miner.filter.title=白名单 (%s/%s)
+mnga.laser_miner.filter.empty_slot=空过滤槽 #%s (点击右侧目录添加)
+mnga.laser_miner.filter.mode_exact=匹配模式：精确方块
+mnga.laser_miner.filter.mode_oredict=匹配模式：同矿辞标签 (*)
+mnga.laser_miner.filter.slot_hint=左键移除 | 右键或 Shift+左键切换精确/矿辞
+mnga.laser_miner.filter.already_added=已加入白名单 (左键移除 / 右键切矿辞)
+mnga.laser_miner.filter.full=白名单已满 (上限 5 槽，点击左侧槽位移除)
+mnga.laser_miner.filter.add_hint=左键：精确加入 | 右键/Shift：按矿辞(*)加入
+mnga.laser_miner.filter.clear_all=一键清空全部白名单
+mnga.laser_miner.filter.clear_search=清空搜索词
+mnga.laser_miner.filter.search_tip=支持中文、拼音、注册名、ID:Meta 或 #矿辞标签
+mnga.laser_miner.filter.close=关闭并返回采矿机界面
 upgrade.industrial_fermenter.fluid_output=流体产出量 %s
 
 # ---- 工业酿造机 & 酒瓶 / 暗窖陈化 ----

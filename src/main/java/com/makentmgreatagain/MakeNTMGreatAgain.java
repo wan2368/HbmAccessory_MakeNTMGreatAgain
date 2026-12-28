@@ -143,6 +143,8 @@ public class MakeNTMGreatAgain implements IGuiHandler {
     /** GUI ID：地下开采钻 */
     public static final int GUI_UNDERGROUND_DRILL = 28;
     public static final int GUI_ACID_ORE_WASHER = 29;
+    /** GUI ID：相控阵激光采矿机 */
+    public static final int GUI_PHASED_ARRAY_LASER_MINER = 30;
 
     /** 让 Forge 把"打开 GUI"转发到本模组实例 */
     public void registerGuiHandler() {
@@ -318,6 +320,12 @@ public class MakeNTMGreatAgain implements IGuiHandler {
             if(world.getTileEntity(x, y, z) instanceof com.makentmgreatagain.tileentity.TileEntityAcidOreWasher) {
                 return new com.makentmgreatagain.container.ContainerAcidOreWasher(player.inventory,
                         (com.makentmgreatagain.tileentity.TileEntityAcidOreWasher) world.getTileEntity(x, y, z));
+            }
+        }
+        if(id == GUI_PHASED_ARRAY_LASER_MINER) {
+            if(world.getTileEntity(x, y, z) instanceof com.makentmgreatagain.tileentity.TileEntityPhasedArrayLaserMiner) {
+                return new com.makentmgreatagain.container.ContainerPhasedArrayLaserMiner(player.inventory,
+                        (com.makentmgreatagain.tileentity.TileEntityPhasedArrayLaserMiner) world.getTileEntity(x, y, z));
             }
         }
         return null;
@@ -682,6 +690,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 				ModRecipes.addAddonBatteryAssemblyRecipes();              // 锆钛电容器（装配机过渡储能）
 				ModRecipes.addAcidOreWasherAssemblyRecipe();              // 工业酸洗洗矿机
 				ModRecipes.addUndergroundDrillAssemblyRecipe();           // 地下开采钻
+				ModRecipes.addPhasedArrayLaserMinerAssemblyRecipe();      // 相控阵激光采矿机
 				com.makentmgreatagain.recipes.GiantFloraRecipes.addAssemblyRecipes(); // 辣椒素罐装凝固汽油B
 				com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}

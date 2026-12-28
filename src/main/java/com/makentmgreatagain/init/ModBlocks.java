@@ -334,6 +334,10 @@ public class ModBlocks {
 	public static Block machine_industrial_fermenter;
 	/** 工业酿造机（旧版催化重整模型与结构，支持多路线自由特调、伽马辐照速陈与自定义酒标） */
 	public static Block machine_industrial_brewer;
+	/** 相控阵激光采矿机（7×4×7 多方块机器，5 个外沿接口） */
+	public static Block phased_array_laser_miner;
+	/** 烧结石（相控阵激光采矿机竖井护壁方块，带 4 阶余热冷却渐变） */
+	public static Block sintered_stone;
 	/** 桌面 3D 展示酒瓶方块（由工业酒瓶 Shift+右键顶面放置） */
 	public static Block display_bottle;
 	/** 敞口酿酒大桶/大缸（木/砖/铅/冰/地狱岩 5 种材质，统一容量 8000 mB = 8 瓶） */
@@ -1334,6 +1338,20 @@ public class ModBlocks {
 		machine_industrial_brewer.setHarvestLevel("pickaxe", 2);
 		GameRegistry.registerBlock(machine_industrial_brewer, ItemBlockBase.class, "machine_industrial_brewer");
 		GameRegistry.registerTileEntity(com.makentmgreatagain.tileentity.TileEntityIndustrialBrewer.class, "makentmgreatagain.industrial_brewer");
+
+		// 相控阵激光采矿机（7×4×7 多方块机器，5 个外沿接口）
+		phased_array_laser_miner = new com.makentmgreatagain.blocks.BlockPhasedArrayLaserMiner()
+			.setBlockName("phased_array_laser_miner")
+			.setBlockTextureName(RefStrings.MODID + ":block_steel")
+			.setCreativeTab(ModCreativeTabs.TAB_MACHINES);
+		phased_array_laser_miner.setHarvestLevel("pickaxe", 2);
+		GameRegistry.registerBlock(phased_array_laser_miner, ItemBlockBase.class, "phased_array_laser_miner");
+		GameRegistry.registerTileEntity(com.makentmgreatagain.tileentity.TileEntityPhasedArrayLaserMiner.class, "makentmgreatagain.phased_array_laser_miner");
+
+		// 烧结石（竖井激光烧结护壁，meta 3->0 余热冷却）
+		sintered_stone = new com.makentmgreatagain.blocks.BlockSinteredStone()
+			.setBlockName("sintered_stone");
+		GameRegistry.registerBlock(sintered_stone, ItemBlockBase.class, "sintered_stone");
 
 		// 桌面 3D 展示酒瓶（纯放置态方块，不进创造栏；破坏粒子沿用原版玻璃贴图避免紫黑块）
 		display_bottle = new com.makentmgreatagain.blocks.BlockDisplayBottle()

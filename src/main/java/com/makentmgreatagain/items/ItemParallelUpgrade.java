@@ -11,6 +11,7 @@ import com.hbm.tileentity.machine.TileEntityMachineMixer;
 import com.hbm.tileentity.machine.oil.TileEntityMachineLiquefactor;
 import com.hbm.tileentity.machine.oil.TileEntityMachineSolidifier;
 import com.hbm.util.i18n.I18nUtil;
+import com.makentmgreatagain.tileentity.TileEntityPhasedArrayLaserMiner;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -44,7 +45,8 @@ public class ItemParallelUpgrade extends ItemMachineUpgrade {
 				|| inv instanceof TileEntityMachineCompressorBase
 				|| inv instanceof TileEntityMachineLiquefactor
 				|| inv instanceof TileEntityMachineSolidifier
-				|| inv instanceof TileEntityMachineElectricFurnace;
+				|| inv instanceof TileEntityMachineElectricFurnace
+				|| inv instanceof TileEntityPhasedArrayLaserMiner;
 	}
 
 	@Override
