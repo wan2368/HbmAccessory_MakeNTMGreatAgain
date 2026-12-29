@@ -368,6 +368,50 @@ public class EuropaLostEventHandler {
 
 		if(!EuropaLostMode.isEuropaWorld(player.worldObj)) {
 			int dim = player.worldObj.provider != null ? player.worldObj.provider.dimensionId : player.dimension;
+
+			// 落日七号专属：仅同步手持大气分析仪 HUD（室内真实气池 / 室外纵深无氧岩气），
+			// 呼吸/毒气/失压危害统一交由 CoreboundEnvironmentManager 权威结算，彻底杜绝装航天版时双倍结算
+			if(com.makentmgreatagain.corebound.CoreboundMode.isCoreboundWorld(player.worldObj)) {
+				EuropaRoomAtmosphere roomAtm = null;
+				if(EuropaCleanRoomManager.hasAnyRoomsInDimension(dim)) {
+					int px = MathHelper.floor_double(player.posX);
+					int pyEye = MathHelper.floor_double(player.posY + player.getEyeHeight());
+					int pz = MathHelper.floor_double(player.posZ);
+					roomAtm = EuropaCleanRoomManager.getRoomAtmosphereAt(player.worldObj, px, pyEye, pz);
+				}
+				if(roomAtm != null) {
+					syncAtmosphereToClient(player, 0.0F, roomAtm, roomAtm.computeHazardSummary(), false);
+				} else if(player instanceof EntityPlayerMP && ModNetwork.NETWORK != null) {
+					if(ItemAtmosphereDetector.hasDetectorInInventory(player)) {
+						float coreKpa = com.makentmgreatagain.corebound.CoreboundEnvironmentManager
+								.computeOutdoorPressureBar(player.posY) * 100.0F;
+						int kpaTenths = Math.round(coreKpa * 10.0F);
+						AtmosSyncSnapshot cur = new AtmosSyncSnapshot(
+								false, dim, 0, (byte) -2,
+								0, 0, 1000, kpaTenths,
+								(byte) 0, true, 0, 1,
+								0x9E7C52, 0, (byte) 0, 0, 0xA8C832, (byte) 0);
+						AtmosSyncSnapshot prev = LAST_SYNC.get(uid);
+						if(prev == null || !cur.matches(prev) || (player.ticksExisted % 20 == 0)) {
+							LAST_SYNC.put(uid, cur);
+							EuropaAtmosphereSyncPacket pkt = new EuropaAtmosphereSyncPacket(
+									0.0F, false, dim, (byte) -2, 0.0F, 0.0F, 1.0F, (byte) 0);
+							pkt.hasDetectorDetail = true;
+							pkt.pressureKpa = kpaTenths / 10.0F;
+							pkt.roomVolume = 0;
+							pkt.totalOtherGasTypes = 1;
+							pkt.otherGasNames = new String[] { PlanetAtmosphereProfile.resolveCoreboundRockGasKey() };
+							pkt.otherGasRatios = new float[] { 1.0F };
+							pkt.otherGasFlags = new byte[] { 0 };
+							ModNetwork.NETWORK.sendTo(pkt, (EntityPlayerMP) player);
+						}
+					} else if(LAST_SYNC.remove(uid) != null) {
+						ModNetwork.NETWORK.sendTo(new EuropaAtmosphereSyncPacket(0.0F, false, dim), (EntityPlayerMP) player);
+					}
+				}
+				return;
+			}
+
 			if(EuropaSpaceCompat.isSpaceModLoaded() && EuropaCleanRoomManager.hasAnyRoomsInDimension(dim)) {
 				int px = MathHelper.floor_double(player.posX);
 				int pyEye = MathHelper.floor_double(player.posY + player.getEyeHeight());
@@ -1256,7 +1300,8 @@ public class EuropaLostEventHandler {
 				guardNonEnvironmentPumps(world);
 				EuropaCleanRoomManager.tickResidualZones(world);
 			}
-		} else if(EuropaSpaceCompat.isSpaceModLoaded() && world.provider != null
+		} else if(!com.makentmgreatagain.corebound.CoreboundMode.isCoreboundWorld(world)
+				&& EuropaSpaceCompat.isSpaceModLoaded() && world.provider != null
 				&& EuropaCleanRoomManager.hasAnyRoomsInDimension(world.provider.dimensionId)) {
 			if((world.getTotalWorldTime() % 4L) == 0L) {
 				EuropaCleanRoomManager.tickCo2CropBoost(world);
@@ -1277,7 +1322,8 @@ public class EuropaLostEventHandler {
 			processPendingOutdoorEnv(world);
 			sweepExposedPlantsNearPlayers(world);
 			EuropaCleanRoomManager.tickIndoorHazardEntitiesAndFlashover(world);
-		} else if(EuropaSpaceCompat.isSpaceModLoaded() && world.provider != null
+		} else if(!com.makentmgreatagain.corebound.CoreboundMode.isCoreboundWorld(world)
+				&& EuropaSpaceCompat.isSpaceModLoaded() && world.provider != null
 				&& EuropaCleanRoomManager.hasAnyRoomsInDimension(world.provider.dimensionId)) {
 			EuropaCleanRoomManager.tickIndoorHazardEntitiesAndFlashover(world);
 		}
@@ -2577,7 +2623,8 @@ public class EuropaLostEventHandler {
 	public void onPortalBlockPlace(BlockEvent.PlaceEvent event) {
 		if(event == null || event.world == null) return;
 		if(!EuropaLostMode.isEuropaWorld(event.world)) {
-			if(!event.world.isRemote && EuropaSpaceCompat.isSpaceModLoaded()
+			if(!event.world.isRemote && !com.makentmgreatagain.corebound.CoreboundMode.isCoreboundWorld(event.world)
+					&& EuropaSpaceCompat.isSpaceModLoaded()
 					&& event.world.provider != null
 					&& (event.block == Blocks.fire || event.block == Blocks.lava || event.block == Blocks.flowing_lava)
 					&& EuropaCleanRoomManager.hasAnyRoomsInDimension(event.world.provider.dimensionId)) {

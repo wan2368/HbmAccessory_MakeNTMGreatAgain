@@ -1433,6 +1433,8 @@ public class ModBlocks {
 
 		// 「欧罗巴失联」第 1 期：先注册 Forge 流体与自定义世界类型，再注册酸腐核海水方块与热液喷口
 		com.makentmgreatagain.europa.EuropaLostMode.preInit();
+		// 「地心失联：落日七号（Corebound）」Phase 1：注册独立地心世界类型与四层全自注册岩矿方块
+		com.makentmgreatagain.corebound.CoreboundMode.preInit();
 		acid_nuclear_seawater = new com.makentmgreatagain.europa.BlockAcidNuclearSeawater(
 				com.makentmgreatagain.europa.EuropaLostMode.FLUID_ACID_NUCLEAR_SEAWATER);
 		GameRegistry.registerBlock(acid_nuclear_seawater, "acid_nuclear_seawater");

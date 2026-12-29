@@ -13,6 +13,8 @@ import com.hbm.inventory.fluid.FluidType;
 import com.hbm.inventory.fluid.Fluids;
 import com.makentmgreatagain.MakeNTMGreatAgain;
 import com.makentmgreatagain.ModCreativeTabs;
+import com.makentmgreatagain.corebound.CoreboundEnvironmentManager;
+import com.makentmgreatagain.corebound.CoreboundMode;
 import com.makentmgreatagain.init.ModItems;
 
 import cpw.mods.fml.relauncher.Side;
@@ -68,6 +70,9 @@ public class ItemAtmosphereDetector extends Item {
 			if(data == null) return 101.3F;
 			return EuropaStormManager.computePressureKpa(data, world.getTotalWorldTime());
 		}
+		if(CoreboundMode.isCoreboundWorld(world)) {
+			return PlanetAtmosphereProfile.COREBOUND.outdoorPressureKpa;
+		}
 		if(EuropaSpaceCompat.isSpaceModLoaded()) {
 			return PlanetAtmosphereProfile.forWorld(world).outdoorPressureKpa;
 		}
@@ -81,6 +86,9 @@ public class ItemAtmosphereDetector extends Item {
 			EuropaStormManager.StormData data = EuropaStormManager.getData(world);
 			if(data == null) return 101.3F;
 			return EuropaStormManager.computeSteadyPressureKpa(data);
+		}
+		if(CoreboundMode.isCoreboundWorld(world)) {
+			return PlanetAtmosphereProfile.COREBOUND.outdoorPressureKpa;
 		}
 		if(EuropaSpaceCompat.isSpaceModLoaded()) {
 			return PlanetAtmosphereProfile.forWorld(world).outdoorPressureKpa;
@@ -169,6 +177,19 @@ public class ItemAtmosphereDetector extends Item {
 		EuropaRoomAtmosphere room = EuropaCleanRoomManager.isMultiGasSystemEnabled(world)
 				? EuropaCleanRoomManager.getRoomAtmosphereAt(world, px, py, pz) : null;
 
+		if(room == null && CoreboundMode.isCoreboundWorld(world)) {
+			float coreKpa = CoreboundEnvironmentManager.computeOutdoorPressureBar(player.posY) * 100.0F;
+			String coreKpaStr = String.format(Locale.US, "%.1f", Float.valueOf(coreKpa));
+			String coreAtmStr = String.format(Locale.US, "%.2f", Float.valueOf(coreKpa / 101.325F));
+			sendLine(player, EnumChatFormatting.YELLOW, "item.atmosphere_detector.report.corebound_outdoor");
+			sendLine(player, EnumChatFormatting.GOLD, "item.atmosphere_detector.report.pressure", coreKpaStr, coreAtmStr);
+			FluidType rockGas = (com.makentmgreatagain.init.ModFluids.COREBOUND_ROCK_GAS != null
+					&& com.makentmgreatagain.init.ModFluids.COREBOUND_ROCK_GAS.type != null)
+					? com.makentmgreatagain.init.ModFluids.COREBOUND_ROCK_GAS.type : Fluids.CARBONDIOXIDE;
+			sendFluidEntryKpaOnly(player, EnumChatFormatting.GOLD, rockGas.getConditionalName(), 100.0F, coreKpa);
+			return;
+		}
+
 		if(room == null && !EuropaLostMode.isEuropaWorld(world)) {
 			if(EuropaSpaceCompat.isSpaceModLoaded()) {
 				Map<String, Double> spaceAtmo = EuropaSpaceCompat.readSpaceAtmosphereEntries(world, px, py, pz);
@@ -225,6 +246,12 @@ public class ItemAtmosphereDetector extends Item {
 				: (pressureKpa < 15.0F ? EnumChatFormatting.RED
 				: (pressureKpa < 95.0F ? EnumChatFormatting.YELLOW : EnumChatFormatting.AQUA));
 		sendLine(player, pCol, "item.atmosphere_detector.report.pressure", kpaStr, atmStr);
+		if(CoreboundMode.isCoreboundWorld(world)) {
+			float roomTemp = room.getDynamicTempC(CoreboundEnvironmentManager.computeOutdoorTempC(player.posY));
+			sendLine(player, roomTemp >= 75.0F ? EnumChatFormatting.GOLD : EnumChatFormatting.GREEN,
+					"item.atmosphere_detector.report.corebound_temp",
+					Integer.valueOf(Math.round(roomTemp)));
+		}
 
 		float total = room.getTotalGasMb();
 		float o2Pct = room.getO2Ratio() * 100.0F;
@@ -266,8 +293,10 @@ public class ItemAtmosphereDetector extends Item {
 			float gasKpa = (mb / baseCap) * EuropaRoomAtmosphere.STD_ATM_KPA;
 			if(pct < 0.05F && gasKpa < 0.02F) continue;
 			FluidType ft = Fluids.fromName(e.getKey());
-			String nameKey = (ft != null && ft != Fluids.NONE) ? ft.getConditionalName() : e.getKey();
-			EnumChatFormatting col = EnumChatFormatting.GOLD;
+			boolean isN2Gas = PlanetAtmosphereProfile.isNitrogenGasKey(e.getKey());
+			String nameKey = isN2Gas ? "mnga.europa.fluid.nitrogen_gas"
+					: ((ft != null && ft != Fluids.NONE) ? ft.getConditionalName() : e.getKey());
+			EnumChatFormatting col = isN2Gas ? EnumChatFormatting.AQUA : EnumChatFormatting.GOLD;
 			if(ft != null && EuropaRoomAtmosphere.isToxicGas(ft)) col = EnumChatFormatting.LIGHT_PURPLE;
 			else if(ft != null && EuropaRoomAtmosphere.isCorrosiveGas(ft)) col = EnumChatFormatting.GREEN;
 			else if(ft != null && EuropaRoomAtmosphere.isRadioactiveGas(ft)) col = EnumChatFormatting.YELLOW;

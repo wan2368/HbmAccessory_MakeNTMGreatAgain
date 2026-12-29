@@ -31,9 +31,8 @@ public final class NeutrinoLavaVision {
 
 		// Forge skips vanilla's density branch when canceled. Set the mode explicitly
 		// so the result does not depend on the previous frame or HBM's soot fog.
-		GL11.glFogi(GL11.GL_FOG_MODE, GL11.GL_LINEAR);
-		GL11.glFogf(GL11.GL_FOG_START, 12F);
-		GL11.glFogf(GL11.GL_FOG_END, 48F);
+		ClientFogCompat.setLinearFog(12F, 48F);
+		event.density = 0.02F;
 		event.setCanceled(true);
 	}
 

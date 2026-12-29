@@ -36,6 +36,9 @@ import com.hbm.util.ContaminationUtil.HazardType;
 import com.makentmgreatagain.blocks.BlockAlexandriteGlassPane;
 import com.makentmgreatagain.blocks.BlockAlexandritePhaseBrick;
 import com.makentmgreatagain.blocks.BlockErbiumGlass;
+import com.makentmgreatagain.corebound.CoreboundEnvironmentManager;
+import com.makentmgreatagain.corebound.CoreboundMode;
+import com.makentmgreatagain.corebound.CoreboundRoomPhysics;
 import com.makentmgreatagain.hook.EuropaPollutionHook;
 import com.makentmgreatagain.init.ModBlocks;
 
@@ -358,10 +361,10 @@ public final class EuropaCleanRoomManager {
 	private static long lastActivateBudgetTick = Long.MIN_VALUE;
 	private static int activateBfsUsedThisTick = 0;
 
-	/** 判断给定维度是否启用多组分密闭室大气系统（欧罗巴世界全版本启用，航天版全维度含地球均启用）。 */
+	/** 判断给定维度是否启用多组分密闭室大气系统（欧罗巴/落日七号全版本启用，航天版全维度含地球均启用）。 */
 	public static boolean isMultiGasSystemEnabled(World world) {
 		if(world == null || world.provider == null) return false;
-		return EuropaLostMode.isEuropaWorld(world) || EuropaSpaceCompat.isSpaceModLoaded();
+		return EuropaLostMode.isEuropaWorld(world) || CoreboundMode.isCoreboundWorld(world) || EuropaSpaceCompat.isSpaceModLoaded();
 	}
 
 	/** O(1) 判断指定维度当前是否存在任何活跃的多组分密闭室（零锁开销快速短路非活跃维度）。 */
@@ -417,9 +420,11 @@ public final class EuropaCleanRoomManager {
 		EuropaRoomAtmosphere existing = getRoomAtmosphereAt(world, x, y, z);
 		if(existing != null) return existing;
 
-		// 快速露天剪枝：正上方直接见天且非气密顶板则必定不密闭，零 BFS 直接返回
+		// 快速露天剪枝：正上方直接见天且非气密顶板则必定不密闭，零 BFS 直接返回（落日七号顶板为基岩故跳过）
 		int checkSkyY = Math.min(255, y + 1);
-		if(!isAirtightBarrier(world, x, checkSkyY, z) && world.canBlockSeeTheSky(x, checkSkyY, z)) {
+		if(!CoreboundMode.isCoreboundWorld(world)
+				&& !isAirtightBarrier(world, x, checkSkyY, z)
+				&& world.canBlockSeeTheSky(x, checkSkyY, z)) {
 			return null;
 		}
 
@@ -495,6 +500,9 @@ public final class EuropaCleanRoomManager {
 		PlanetAtmosphereProfile outdoor = PlanetAtmosphereProfile.forWorld(world);
 		EuropaRoomAtmosphere atm = new EuropaRoomAtmosphere(res.cells.size(), outdoor);
 		atm.setStatus(EuropaRoomAtmosphere.STATUS_SEALED, 0);
+		if(CoreboundMode.isCoreboundWorld(world)) {
+			CoreboundRoomPhysics.tickRoomThermalSecond(world, res.cells, atm, 0);
+		}
 		long key = packPos(seedX, seedY, seedZ);
 
 		synchronized(CLEAN_ZONES) {
@@ -915,11 +923,14 @@ public final class EuropaCleanRoomManager {
 		}
 		data.entries.clear();
 		int dim = world.provider.dimensionId;
+		boolean isCorebound = CoreboundMode.isCoreboundWorld(world);
 		synchronized(CLEAN_ZONES) {
 			Map<Long, ResidualZone> dimMap = RESIDUAL_ZONES.get(dim);
 			if(dimMap != null) {
 				for(ResidualZone rz : dimMap.values()) {
-					if(rz.atmosphere != null && (rz.atmosphere.getEffectiveHaze() < 0.99F || rz.atmosphere.hasSignificantNonRawGases())) {
+					if(rz.atmosphere != null && (rz.atmosphere.getEffectiveHaze() < 0.99F
+							|| rz.atmosphere.hasSignificantNonRawGases()
+							|| (isCorebound && (rz.sealed || rz.atmosphere.hasDynamicTemp())))) {
 						data.entries.add(new ResidualZonesSavedData.SavedEntry(
 								rz.seedX, rz.seedY, rz.seedZ,
 								Math.round(rz.atmosphere.getEffectiveHaze() * 1000.0F),
@@ -949,6 +960,7 @@ public final class EuropaCleanRoomManager {
 		}
 
 		boolean dirty = false;
+		boolean isCorebound = CoreboundMode.isCoreboundWorld(world);
 		Set<Long> absorbedKeys = new HashSet<Long>();
 
 		for(int i = 0; i < snapshot.size(); i++) {
@@ -969,12 +981,23 @@ public final class EuropaCleanRoomManager {
 
 			boolean firstScan = rz.needsInitialScan;
 			PlanetAtmosphereProfile outdoor = PlanetAtmosphereProfile.forWorld(world);
-			// 已验证密闭的大型残留舱室降频至每 40 tick 复检一次拓扑，中间周期仅结算被动气池衰减
-			if(!firstScan && rz.sealed && rz.cells != null && rz.cells.size() > 4096 && (rz.tickParity % 4) != 0) {
-				if(settleSecond && rz.atmosphere != null) {
-					rz.atmosphere.tickPassiveSecond();
+			// 已验证密闭的残留舱室错峰降频复检拓扑（有人附近 40 tick / 无人 80 tick），中间周期照常 1 Hz 结算气池与动态室温，杜绝多人服集中 BFS 尖峰
+			if(!firstScan && rz.sealed && rz.cells != null && !rz.cells.isEmpty()) {
+				boolean nearPlayer = hasPlayerNearBox(world,
+						rz.cells.minX, rz.cells.minX + rz.cells.sizeX - 1,
+						rz.cells.minZ, rz.cells.minZ + rz.cells.sizeZ - 1, 64.0D);
+				int scanMod = nearPlayer ? 4 : 8;
+				int stagger = (int) (Math.abs(rz.key) % scanMod);
+				if(((rz.tickParity + stagger) % scanMod) != 0) {
+					if(settleSecond && rz.atmosphere != null) {
+						rz.atmosphere.tickPassiveSecond();
+						if(isCorebound) {
+							CoreboundRoomPhysics.tickRoomThermalSecond(world, rz.cells, rz.atmosphere, rz.tickParity / 2);
+							if((rz.tickParity % 120) == 0) dirty = true;
+						}
+					}
+					continue;
 				}
-				continue;
 			}
 			// 已确认破口泄压中的残留舱室做指数退避拓扑复检（2s -> 4s -> 8s），中间照常每秒结算泄压换气，彻底杜绝通室外时每 0.5 秒全图 BFS
 			if(!firstScan && !rz.sealed && rz.breachSkipCycles > 0) {
@@ -982,6 +1005,10 @@ public final class EuropaCleanRoomManager {
 				if(settleSecond && rz.atmosphere != null) {
 					float[] ventedPoll = rz.atmosphere.tickDepressurizeSecond(Math.max(1, rz.lastBreachCount), outdoor);
 					emitVentedPollutionOutdoors(world, rz.lastLeakX, rz.lastLeakY, rz.lastLeakZ, ventedPoll);
+					if(isCorebound) {
+						rz.atmosphere.setCachedThermalParams(0.05F, 0.0F);
+						rz.atmosphere.stepDynamicTempSecond(CoreboundEnvironmentManager.computeOutdoorTempC(rz.seedY));
+					}
 					if(rz.atmosphere.isFullyFlushedToOutdoor(outdoor)) {
 						synchronized(CLEAN_ZONES) {
 							Map<Long, ResidualZone> dimMap = RESIDUAL_ZONES.get(dim);
@@ -998,6 +1025,7 @@ public final class EuropaCleanRoomManager {
 			rz.needsInitialScan = false;
 
 			CleanCellVolume prevCells = rz.cells;
+			boolean wasSealed = rz.sealed;
 			SealResult res = evaluateSealedVolumeFromPoint(world, rz.seedX, rz.seedY, rz.seedZ);
 			if(res.isUnloaded()) {
 				rz.unloadedSkipCycles = rz.unloadedBackoff;
@@ -1094,8 +1122,14 @@ public final class EuropaCleanRoomManager {
 				}
 				if(settleSecond) {
 					rz.atmosphere.tickPassiveSecond();
+					if(isCorebound) {
+						CoreboundRoomPhysics.tickRoomThermalSecond(world, rz.cells, rz.atmosphere, rz.tickParity / 2);
+					}
 				}
 			} else {
+				if(isCorebound && wasSealed && !firstScan && prevCells != null) {
+					CoreboundRoomPhysics.triggerPressureSurge(world, prevCells, rz.atmosphere, res.leakX, res.leakY, res.leakZ);
+				}
 				int breaches = Math.max(1, res.getBreachBlockCount());
 				rz.lastBreachCount = breaches;
 				rz.lastLeakX = res.leakX;
@@ -1107,6 +1141,10 @@ public final class EuropaCleanRoomManager {
 				if(settleSecond) {
 					float[] ventedPoll = rz.atmosphere.tickDepressurizeSecond(breaches, outdoor);
 					emitVentedPollutionOutdoors(world, res.leakX, res.leakY, res.leakZ, ventedPoll);
+					if(isCorebound) {
+						rz.atmosphere.setCachedThermalParams(0.05F, 0.0F);
+						rz.atmosphere.stepDynamicTempSecond(CoreboundEnvironmentManager.computeOutdoorTempC(rz.seedY));
+					}
 					if(rz.atmosphere.isFullyFlushedToOutdoor(outdoor)) {
 						synchronized(CLEAN_ZONES) {
 							Map<Long, ResidualZone> dimMap = RESIDUAL_ZONES.get(dim);
@@ -1212,6 +1250,7 @@ public final class EuropaCleanRoomManager {
 				}
 			}
 			Map<Long, ResidualZone> resMap = RESIDUAL_ZONES.get(dim);
+			boolean isCorebound = CoreboundMode.isCoreboundWorld(world);
 			if(resMap != null && !resMap.isEmpty()) {
 				for(ResidualZone rz : resMap.values()) {
 					if(rz == null || rz.cells == null || rz.cells.isEmpty() || rz.atmosphere == null) continue;
@@ -1221,6 +1260,17 @@ public final class EuropaCleanRoomManager {
 					boolean wither = hz.hasCropWitherHazard();
 					float bonus = hz.hasCropSuppressHazard() ? 0.0F
 							: EuropaRoomAtmosphere.getCo2CropGrowthBonus(rz.atmosphere.getCO2Kpa());
+					// 落日七号水培高温热死线：>45°C 生长减速，>65°C 高温枯萎（非落日七号存档零影响）
+					if(isCorebound) {
+						float roomTemp = rz.atmosphere.getDynamicTempC(
+								com.makentmgreatagain.corebound.CoreboundEnvironmentManager.computeOutdoorTempC(rz.seedY));
+						if(roomTemp > com.makentmgreatagain.corebound.CoreboundThermalEngine.CROP_WITHER_TEMP_C) {
+							wither = true;
+							bonus = 0.0F;
+						} else if(roomTemp > com.makentmgreatagain.corebound.CoreboundThermalEngine.CROP_SLOW_TEMP_C) {
+							bonus *= 0.5F;
+						}
+					}
 					if(bonus <= 0.0F && !wither) continue;
 					if(cellList == null) {
 						cellList = new ArrayList<CleanCellVolume>(4);
@@ -1368,7 +1418,9 @@ public final class EuropaCleanRoomManager {
 
 			EuropaRoomAtmosphere.HazardSummary hz = atm.computeHazardSummary();
 			boolean anyBioHazard = hz.hasToxicAlert() || hz.hasCorrosiveAlert() || hz.hasRadAlert();
-			boolean checkFlash = hz.hasFlammableAlert()
+			boolean coreboundFlash = CoreboundMode.isCoreboundWorld(world)
+					&& (hz.flammableKpa * CoreboundRoomPhysics.STRAT_BOOST) >= EuropaRoomAtmosphere.FLAMMABLE_FLASHOVER_KPA;
+			boolean checkFlash = (hz.hasFlammableAlert() || coreboundFlash)
 					&& atm.getO2Kpa() >= EuropaRoomAtmosphere.FLAMMABLE_MIN_O2_KPA
 					&& atm.canTriggerFlashover(now);
 			if(!anyBioHazard && !checkFlash) continue;
@@ -1469,7 +1521,9 @@ public final class EuropaCleanRoomManager {
 		if(matchedAtm.getO2Kpa() < EuropaRoomAtmosphere.FLAMMABLE_MIN_O2_KPA) return false;
 		if(!matchedAtm.canTriggerFlashover(now)) return false;
 		EuropaRoomAtmosphere.HazardSummary hz = matchedAtm.computeHazardSummary();
-		if(!hz.hasFlammableAlert()) return false;
+		boolean coreboundFlash = CoreboundMode.isCoreboundWorld(world)
+				&& (hz.flammableKpa * CoreboundRoomPhysics.STRAT_BOOST) >= EuropaRoomAtmosphere.FLAMMABLE_FLASHOVER_KPA;
+		if(!hz.hasFlammableAlert() && !coreboundFlash) return false;
 
 		return executeRoomFlashover(world, matchedCells, matchedAtm, x, y, z, now);
 	}
@@ -1771,6 +1825,68 @@ public final class EuropaCleanRoomManager {
 		return null;
 	}
 
+	/** 单次加锁返回密闭室气池及其垂直边界 [minY, maxY] 与体素集合，供落日七号三档气体分层与热源诊断 O(1) 采样。 */
+	public static final class RoomBoundsView {
+		public final EuropaRoomAtmosphere atmosphere;
+		public final CleanCellVolume cells;
+		public final int minY;
+		public final int maxY;
+
+		RoomBoundsView(EuropaRoomAtmosphere atmosphere, CleanCellVolume cells, int minY, int maxY) {
+			this.atmosphere = atmosphere;
+			this.cells = cells;
+			this.minY = minY;
+			this.maxY = maxY;
+		}
+	}
+
+	/** O(1) 查询给定坐标所属密闭室气池及垂直跨度（不存在时返回 {@code null}）。 */
+	public static RoomBoundsView getRoomAndBoundsAt(World world, int x, int y, int z) {
+		if(world == null || world.provider == null) return null;
+		int dim = world.provider.dimensionId;
+		EuropaRoomAtmosphere best = null;
+		CleanCellVolume bestCells = null;
+		int bestMinY = y;
+		int bestMaxY = y;
+		synchronized(CLEAN_ZONES) {
+			Map<Long, CleanZone> dimMap = CLEAN_ZONES.get(dim);
+			if(dimMap != null && !dimMap.isEmpty()) {
+				for(CleanZone zone : dimMap.values()) {
+					if(zone.atmosphere == null || zone.cells == null) continue;
+					if(zone.cells.contains(x, y, z) || zone.cells.contains(x, y + 1, z)) {
+						if(best == null
+								|| (zone.atmosphere.getStatus() == EuropaRoomAtmosphere.STATUS_SEALED
+										&& best.getStatus() != EuropaRoomAtmosphere.STATUS_SEALED)
+								|| zone.atmosphere.getEffectiveHaze() < best.getEffectiveHaze()) {
+							best = zone.atmosphere;
+							bestCells = zone.cells;
+							bestMinY = zone.cells.minY;
+							bestMaxY = zone.cells.minY + Math.max(0, zone.cells.sizeY - 1);
+						}
+					}
+				}
+			}
+			Map<Long, ResidualZone> resMap = RESIDUAL_ZONES.get(dim);
+			if(resMap != null && !resMap.isEmpty()) {
+				for(ResidualZone rz : resMap.values()) {
+					if(rz.atmosphere == null || rz.cells == null) continue;
+					if(rz.cells.contains(x, y, z) || rz.cells.contains(x, y + 1, z)) {
+						if(best == null
+								|| (rz.atmosphere.getStatus() == EuropaRoomAtmosphere.STATUS_SEALED
+										&& best.getStatus() != EuropaRoomAtmosphere.STATUS_SEALED)
+								|| rz.atmosphere.getEffectiveHaze() < best.getEffectiveHaze()) {
+							best = rz.atmosphere;
+							bestCells = rz.cells;
+							bestMinY = rz.cells.minY;
+							bestMaxY = rz.cells.minY + Math.max(0, rz.cells.sizeY - 1);
+						}
+					}
+				}
+			}
+		}
+		return best != null ? new RoomBoundsView(best, bestCells, bestMinY, bestMaxY) : null;
+	}
+
 	/** O(1) 获取给定坐标所属洁净室（含泄压中房间）的混匀气池对象；位于室外或超限未建压空间时返回 {@code null}。 */
 	public static EuropaRoomAtmosphere getRoomAtmosphereAt(World world, int x, int y, int z) {
 		if(world == null || world.provider == null) return null;
@@ -1958,20 +2074,24 @@ public final class EuropaCleanRoomManager {
 			return false;
 		}
 
-		// 2) 原版门与活板门：关闭时视为阻断，开启时漏气
+		boolean corebound = CoreboundMode.isCoreboundWorld(world);
+
+		// 2) 原版门与活板门：关闭时视为阻断，开启时漏气（落日七号深地高压下拒绝原版木门与木活板门，仅铁质可密封）
 		if(b instanceof BlockDoor) {
+			if(corebound && b.getMaterial() != Material.iron) return false;
 			return !((BlockDoor) b).func_150015_f(world, x, y, z);
 		}
 		if(b instanceof BlockTrapDoor) {
+			if(corebound && b.getMaterial() != Material.iron) return false;
 			return !BlockTrapDoor.func_150118_d(world.getBlockMetadata(x, y, z));
 		}
 
-		// 3) 各类密封透明玻璃（本附属铒玻璃/亚历山大变色玻璃及玻璃板、HBM 硼/铅玻璃、原版玻璃与染色玻璃）均严格气密
+		// 3) 各类密封透明玻璃（本附属铒玻璃/亚历山大变色玻璃及玻璃板、HBM 硼/铅玻璃、原版玻璃与染色玻璃）均严格气密；落日七号 L3–L4 校验耐压等级
 		if(b instanceof BlockErbiumGlass || b instanceof BlockNTMGlassCT
 				|| b instanceof BlockAlexandriteGlassPane
 				|| b instanceof com.makentmgreatagain.blocks.BlockErbiumGlassPane
 				|| b instanceof BlockGlass || b instanceof BlockStainedGlass) {
-			return true;
+			return !corebound || CoreboundRoomPhysics.isPressureRatedBarrier(world, b, x, y, z);
 		}
 
 		// 3b) 光敏相变砖：实心晶脉态严格气密，虚化可穿行态视为开放
@@ -2002,8 +2122,11 @@ public final class EuropaCleanRoomManager {
 			return false;
 		}
 
-		// 6) 普通完整立方体实心方块（混凝土、砖、钢块、木板、泥土、石头、箱子等）严格气密
-		return b.isOpaqueCube() && b.renderAsNormalBlock();
+		// 6) 普通完整立方体实心方块（混凝土、砖、钢块、木板、泥土、石头、箱子等）严格气密；落日七号 L3–L4 校验墙体耐压门槛
+		if(b.isOpaqueCube() && b.renderAsNormalBlock()) {
+			return !corebound || CoreboundRoomPhysics.isPressureRatedBarrier(world, b, x, y, z);
+		}
+		return false;
 	}
 
 	/**
@@ -2152,10 +2275,13 @@ public final class EuropaCleanRoomManager {
 			}
 			return false;
 		}
+		boolean corebound = CoreboundMode.isCoreboundWorld(world);
 		if(b instanceof BlockDoor) {
+			if(corebound && b.getMaterial() != Material.iron) return false;
 			return !((BlockDoor) b).func_150015_f(world, x, y, z);
 		}
 		if(b instanceof BlockTrapDoor) {
+			if(corebound && b.getMaterial() != Material.iron) return false;
 			int meta = ch != null ? ch.getBlockMetadata(x & 15, y, z & 15) : world.getBlockMetadata(x, y, z);
 			return !BlockTrapDoor.func_150118_d(meta);
 		}
@@ -2163,7 +2289,7 @@ public final class EuropaCleanRoomManager {
 				|| b instanceof BlockAlexandriteGlassPane
 				|| b instanceof com.makentmgreatagain.blocks.BlockErbiumGlassPane
 				|| b instanceof BlockGlass || b instanceof BlockStainedGlass) {
-			return true;
+			return !corebound || CoreboundRoomPhysics.isPressureRatedBarrier(world, b, x, y, z);
 		}
 		if(b instanceof BlockAlexandritePhaseBrick) {
 			int meta = ch != null ? ch.getBlockMetadata(x & 15, y, z & 15) : world.getBlockMetadata(x, y, z);
@@ -2186,7 +2312,10 @@ public final class EuropaCleanRoomManager {
 		if(mat == null || mat.isLiquid() || !mat.isSolid() || mat == Material.leaves) {
 			return false;
 		}
-		return b.isOpaqueCube() && b.renderAsNormalBlock();
+		if(b.isOpaqueCube() && b.renderAsNormalBlock()) {
+			return !corebound || CoreboundRoomPhysics.isPressureRatedBarrier(world, b, x, y, z);
+		}
+		return false;
 	}
 
 	/** 区块缓存版三态气密屏障检测：显式区分开放空间、气密屏障与未加载区块。 */

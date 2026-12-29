@@ -168,6 +168,11 @@ public class ClientProxy extends CommonProxy {
         MinecraftForge.EVENT_BUS.register(europaClient);
         FMLCommonHandler.instance().bus().register(europaClient);
 
+        // 「地心失联：落日七号」四层纵深地下雾效渲染（需挂双总线驱动平滑 ClientTick）
+        com.makentmgreatagain.corebound.CoreboundClientHandler coreboundClient = new com.makentmgreatagain.corebound.CoreboundClientHandler();
+        MinecraftForge.EVENT_BUS.register(coreboundClient);
+        FMLCommonHandler.instance().bus().register(coreboundClient);
+
         // 核爆屏幕抖动：监听 FML 的 ClientTickEvent，必须注册到 FML 总线
         FMLCommonHandler.instance().bus().register(new com.makentmgreatagain.render.ClientScreenShake());
 
@@ -1364,6 +1369,18 @@ public class ClientProxy extends CommonProxy {
     @Override
     public boolean isClientInActiveMultiGasRoom() {
         return com.makentmgreatagain.europa.EuropaClientHandler.isClientInActiveMultiGasRoom();
+    }
+
+    @Override
+    public void setCoreboundClientState(boolean inCorebound, int dimensionId) {
+        com.makentmgreatagain.corebound.CoreboundMode.setClientSyncedCoreboundDim(inCorebound, dimensionId);
+    }
+
+    @Override
+    public void setCoreboundClientTelemetry(byte stormPhase, short stormSeconds, short tempC,
+            float pressureBar, byte shelterMode, byte alertFlags) {
+        com.makentmgreatagain.corebound.CoreboundMode.setClientTelemetry(
+                stormPhase, stormSeconds, tempC, pressureBar, shelterMode, alertFlags);
     }
 
     @Override

@@ -620,7 +620,7 @@ public final class EuropaSpaceCompat {
 		return atmo != null && Boolean.TRUE.equals(MANAGED_INDOOR_ATMOS.get(atmo));
 	}
 
-	/** 供 EuropaChunkAtmosphereProxy.hasAtmosphere(World, int, int, int) 校验：命中本附属已清毒气密室直接返回 true。 */
+	/** 供 EuropaChunkAtmosphereProxy.hasAtmosphere(World, int, int, int) 校验：命中本附属活跃气密室直接返回 true（落日七号人工真空室返回 false）。 */
 	public static boolean hasManagedIndoorAtmosphere(World world, int x, int y, int z) {
 		if(world == null || world.isRemote || world.provider == null) return false;
 		if(!EuropaCleanRoomManager.hasAnyRoomsInDimension(world.provider.dimensionId)) return false;
@@ -628,7 +628,12 @@ public final class EuropaSpaceCompat {
 		IN_ATMO_OVERRIDE.set(Boolean.TRUE);
 		try {
 			EuropaRoomAtmosphere room = EuropaCleanRoomManager.getRoomAtmosphereAt(world, x, y, z);
-			return room != null && room.isAcidMistCleared();
+			if(room == null) return false;
+			if(com.makentmgreatagain.corebound.CoreboundMode.isCoreboundWorld(world)) {
+				float outdoorKpa = com.makentmgreatagain.corebound.CoreboundEnvironmentManager.computeOutdoorPressureBar(y) * 100.0F;
+				return room.computePressureKpa(outdoorKpa) >= com.makentmgreatagain.corebound.CoreboundRoomPhysics.ARTIFICIAL_VACUUM_MAX_KPA;
+			}
+			return room.isAcidMistCleared();
 		} finally {
 			IN_ATMO_OVERRIDE.remove();
 		}
@@ -655,13 +660,16 @@ public final class EuropaSpaceCompat {
 
 	/**
 	 * 供航天版 {@code ChunkAtmosphereHandler.canBreathe/willCorrode(EntityLivingBase)} 覆写调用：
-	 * 欧罗巴原生生物天然免疫；位于任意星球本附属活跃多组分洁净室内的实体由 {@link EuropaLostEventHandler} 独占结算呼吸与腐蚀，
-	 * 避免与航天版原生 {@code EntityEffectHandler} 叠加造成双重扣血。
+	 * 欧罗巴原生生物天然免疫；落日七号维度（双端）与任意星球本附属活跃多组分洁净室内的实体
+	 * 由附属自身的环境处理器独占结算呼吸与腐蚀，避免与航天版原生 {@code EntityEffectHandler} 叠加造成双重扣血或地球空气误判。
 	 */
 	public static boolean shouldBypassSpaceBreathDamage(EntityLivingBase entity) {
 		if(entity == null) return false;
 		if(isNativeEuropaBreather(entity)) return true;
-		if(entity.worldObj == null || entity.worldObj.isRemote || entity.worldObj.provider == null) return false;
+		if(entity.worldObj == null || entity.worldObj.provider == null) return false;
+		// 落日七号（路线 A：dim=0）：双端屏蔽航天版地球呼吸/酸腐判定，统一交由 CoreboundEnvironmentManager 独占结算
+		if(com.makentmgreatagain.corebound.CoreboundMode.isCoreboundWorld(entity.worldObj)) return true;
+		if(entity.worldObj.isRemote) return false;
 		if(!EuropaCleanRoomManager.hasAnyRoomsInDimension(entity.worldObj.provider.dimensionId)) return false;
 		if(Boolean.TRUE.equals(IN_ATMO_OVERRIDE.get())) return false;
 		IN_ATMO_OVERRIDE.set(Boolean.TRUE);
@@ -687,56 +695,95 @@ public final class EuropaSpaceCompat {
 				|| entity instanceof com.makentmgreatagain.europa.entity.EntityAcidPitcher;
 	}
 
-	/** 全星球活跃多组分密闭室内气体覆写：按房间气池现存气体实时换算各组分 atm 分压并动态组装为 CBT_Atmosphere（带防重入守卫）。 */
+	/**
+	 * 全星球活跃多组分密闭室内与「落日七号」地心维度（路线 A：dim=0）气体覆写（带防重入守卫）：
+	 * <ul>
+	 *   <li><b>落日七号</b>：服务端命中气密室时实时换算多组分气池为 {@code CBT_Atmosphere}（允许人工真空 <0.001 atm），
+	 *       未命中或客户端统一返回当前高度静压（1.4~180 bar）的专属无氧 {@code COREBOUND_ROCK_GAS}，防止穿透读取地球 {@code EARTHAIR}；</li>
+	 *   <li><b>其他维度</b>：保持原逻辑，仅服务端命中已清毒洁净室时返回室内多组分 {@code CBT_Atmosphere}。</li>
+	 * </ul>
+	 */
 	public static Object getEuropaIndoorAtmosphereOverride(World world, int x, int y, int z) {
-		if(world == null || world.isRemote || world.provider == null) return null;
-		if(!EuropaCleanRoomManager.hasAnyRoomsInDimension(world.provider.dimensionId)) return null;
+		if(world == null || world.provider == null) return null;
 		if(Boolean.TRUE.equals(IN_ATMO_OVERRIDE.get())) return null;
 		IN_ATMO_OVERRIDE.set(Boolean.TRUE);
 		try {
-			EuropaRoomAtmosphere room = EuropaCleanRoomManager.getRoomAtmosphereAt(world, x, y, z);
-			if(room == null || !room.isAcidMistCleared()) return null;
-			ensureAtmosphereReflection();
-			if(ctorCbtAtmoEmpty == null || mCbtAtmoAdd == null) return null;
-
-			double denom = Math.max(1000.0D, room.getVolume() * 1000.0D);
-			Object atmo = ctorCbtAtmoEmpty.newInstance();
-
-			FluidType eelooAir = (ModFluids.EELOO_AIR != null && ModFluids.EELOO_AIR.type != null && ModFluids.EELOO_AIR.type != Fluids.NONE)
-					? ModFluids.EELOO_AIR.type : Fluids.CARBONDIOXIDE;
-
-			double totalAtm = 0.0D;
-			totalAtm += addAtmoComponent(atmo, Fluids.OXYGEN, room.getOxygenMb() / denom);
-			totalAtm += addAtmoComponent(atmo, Fluids.CARBONDIOXIDE, room.getCo2Mb() / denom);
-			totalAtm += addAtmoComponent(atmo, eelooAir, room.getRawEelooAirMb() / denom);
-			totalAtm += addAtmoComponent(atmo, Fluids.STEAM, room.getSteamMb() / denom);
-			totalAtm += addAtmoComponent(atmo, Fluids.SMOKE, room.getSmokeMb() / denom);
-
-			Map<String, Float> others = room.snapshotOtherGases();
-			if(others != null && !others.isEmpty()) {
-				for(Map.Entry<String, Float> entry : others.entrySet()) {
-					if(entry.getValue() == null || entry.getValue().floatValue() <= 0.0F) continue;
-					FluidType ft = Fluids.fromName(entry.getKey());
-					if(ft == null || ft == Fluids.NONE) continue;
-					totalAtm += addAtmoComponent(atmo, ft, entry.getValue().floatValue() / denom);
+			if(com.makentmgreatagain.corebound.CoreboundMode.isCoreboundWorld(world)) {
+				if(!world.isRemote && EuropaCleanRoomManager.hasAnyRoomsInDimension(world.provider.dimensionId)) {
+					EuropaRoomAtmosphere room = EuropaCleanRoomManager.getRoomAtmosphereAt(world, x, y, z);
+					if(room != null) {
+						return buildIndoorRoomAtmosphere(world, room, false);
+					}
 				}
+				return buildCoreboundOutdoorAtmosphere(y);
 			}
 
-			// 有大气星球地表真空防逃课硬底线（>= 0.0095 atm，高于真空焊接台 <=0.001 atm 阈值）；
-			// 真空星球/轨道站不施加此底线，保留合法真空焊接体验
+			if(world.isRemote) return null;
+			if(!EuropaCleanRoomManager.hasAnyRoomsInDimension(world.provider.dimensionId)) return null;
+			EuropaRoomAtmosphere room = EuropaCleanRoomManager.getRoomAtmosphereAt(world, x, y, z);
+			if(room == null || !room.isAcidMistCleared()) return null;
+			return buildIndoorRoomAtmosphere(world, room, true);
+		} catch(Throwable ignored) {
+			return null;
+		} finally {
+			IN_ATMO_OVERRIDE.remove();
+		}
+	}
+
+	/** 构造「落日七号」地心室外专属大气：按高度 Y 换算静压（bar → atm）的纯粹无氧 {@code COREBOUND_ROCK_GAS}。 */
+	private static Object buildCoreboundOutdoorAtmosphere(int y) throws Exception {
+		ensureAtmosphereReflection();
+		if(ctorCbtAtmoEmpty == null || mCbtAtmoAdd == null) return null;
+		FluidType rockGas = (ModFluids.COREBOUND_ROCK_GAS != null && ModFluids.COREBOUND_ROCK_GAS.type != null
+				&& ModFluids.COREBOUND_ROCK_GAS.type != Fluids.NONE)
+				? ModFluids.COREBOUND_ROCK_GAS.type : Fluids.CARBONDIOXIDE;
+		double bar = Math.max(0.0D, com.makentmgreatagain.corebound.CoreboundEnvironmentManager.computeOutdoorPressureBar(y));
+		double atm = bar / 1.01325D;
+		Object atmo = ctorCbtAtmoEmpty.newInstance();
+		addAtmoComponent(atmo, rockGas, atm);
+		MANAGED_INDOOR_ATMOS.put(atmo, Boolean.TRUE);
+		return atmo;
+	}
+
+	private static Object buildIndoorRoomAtmosphere(World world, EuropaRoomAtmosphere room, boolean applyVacuumFloor) throws Exception {
+		ensureAtmosphereReflection();
+		if(ctorCbtAtmoEmpty == null || mCbtAtmoAdd == null) return null;
+
+		double denom = Math.max(1000.0D, room.getVolume() * 1000.0D);
+		Object atmo = ctorCbtAtmoEmpty.newInstance();
+
+		FluidType eelooAir = (ModFluids.EELOO_AIR != null && ModFluids.EELOO_AIR.type != null && ModFluids.EELOO_AIR.type != Fluids.NONE)
+				? ModFluids.EELOO_AIR.type : Fluids.CARBONDIOXIDE;
+
+		double totalAtm = 0.0D;
+		totalAtm += addAtmoComponent(atmo, Fluids.OXYGEN, room.getOxygenMb() / denom);
+		totalAtm += addAtmoComponent(atmo, Fluids.CARBONDIOXIDE, room.getCo2Mb() / denom);
+		totalAtm += addAtmoComponent(atmo, eelooAir, room.getRawEelooAirMb() / denom);
+		totalAtm += addAtmoComponent(atmo, Fluids.STEAM, room.getSteamMb() / denom);
+		totalAtm += addAtmoComponent(atmo, Fluids.SMOKE, room.getSmokeMb() / denom);
+
+		Map<String, Float> others = room.snapshotOtherGases();
+		if(others != null && !others.isEmpty()) {
+			for(Map.Entry<String, Float> entry : others.entrySet()) {
+				if(entry.getValue() == null || entry.getValue().floatValue() <= 0.0F) continue;
+				FluidType ft = Fluids.fromName(entry.getKey());
+				if(ft == null || ft == Fluids.NONE) continue;
+				totalAtm += addAtmoComponent(atmo, ft, entry.getValue().floatValue() / denom);
+			}
+		}
+
+		// 有大气星球地表真空防逃课硬底线（>= 0.0095 atm，高于真空焊接台 <=0.001 atm 阈值）；
+		// 真空星球/轨道站及落日七号合法人工真空室不施加此底线，保留真空焊接体验
+		if(applyVacuumFloor) {
 			PlanetAtmosphereProfile outdoor = PlanetAtmosphereProfile.forWorld(world);
 			if(!outdoor.isVacuumWorld && totalAtm < 0.0095D) {
 				FluidType residual = (ModFluids.NITROGEN != null && ModFluids.NITROGEN.type != null && ModFluids.NITROGEN.type != Fluids.NONE)
 						? ModFluids.NITROGEN.type : Fluids.CARBONDIOXIDE;
 				addAtmoComponent(atmo, residual, 0.0095D - totalAtm);
 			}
-			MANAGED_INDOOR_ATMOS.put(atmo, Boolean.TRUE);
-			return atmo;
-		} catch(Throwable ignored) {
-			return null;
-		} finally {
-			IN_ATMO_OVERRIDE.remove();
 		}
+		MANAGED_INDOOR_ATMOS.put(atmo, Boolean.TRUE);
+		return atmo;
 	}
 
 	private static double addAtmoComponent(Object atmo, FluidType type, double partialPressureAtm) throws Exception {
@@ -1794,5 +1841,52 @@ public final class EuropaSpaceCompat {
 				} catch(Throwable ignored) {}
 			}
 		}
+	}
+
+	/**
+	 * 航天版（NTM:Space）隔热宇航服兼容检测：零硬依赖，仅在航天版已加载时识别玩家是否穿戴完整隔热宇航服或热控护甲。
+	 */
+	public static boolean hasSpaceThermalProtection(EntityPlayer player) {
+		if(player == null || !isSpaceModLoaded()) return false;
+		int sealedPieces = 0;
+		for(int i = 0; i < 4; i++) {
+			net.minecraft.item.ItemStack st = player.getCurrentArmor(i);
+			if(st == null || st.getItem() == null) return false;
+			String uname = st.getItem().getUnlocalizedName();
+			if(uname != null) {
+				String low = uname.toLowerCase(java.util.Locale.US);
+				if(low.contains("thermal") || low.contains("space") || low.contains("eva")
+						|| low.contains("asbestos") || low.contains("hev") || low.contains("rpa")
+						|| low.contains("fau") || low.contains("dns")) {
+					sealedPieces++;
+				}
+			}
+		}
+		return sealedPieces >= 4;
+	}
+
+	/**
+	 * 航天版（NTM:Space）舱内散热器/空调/冷却机兼容识别：若玩家在落日七号气密室内摆放了航天版散热或空调设备，自动贡献主动制冷量 (°C)。
+	 */
+	public static float evaluateSpaceCoolerTileC(net.minecraft.tileentity.TileEntity te) {
+		if(te == null || te.isInvalid() || !isSpaceModLoaded()) return 0.0F;
+		String cls = te.getClass().getSimpleName();
+		if(cls == null) return 0.0F;
+		String low = cls.toLowerCase(java.util.Locale.US);
+		if(low.contains("airconditioner") || low.contains("cooler") || low.contains("radiator")) {
+			try {
+				Field fOn = te.getClass().getField("isOn");
+				if(fOn.getType() == boolean.class && !fOn.getBoolean(te)) return 0.0F;
+			} catch(Throwable ignored) {}
+			try {
+				Field fPow = te.getClass().getField("power");
+				if((fPow.getType() == long.class && fPow.getLong(te) <= 0L)
+						|| (fPow.getType() == int.class && fPow.getInt(te) <= 0)) {
+					return 0.0F;
+				}
+			} catch(Throwable ignored) {}
+			return 24.0F;
+		}
+		return 0.0F;
 	}
 }

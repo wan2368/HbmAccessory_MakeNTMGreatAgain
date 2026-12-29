@@ -193,6 +193,9 @@ public class BlockAdjustableVent extends BlockContainer implements ILookOverlay,
 		if(Fluids.OXYGEN != null && fluidName.equals(Fluids.OXYGEN.getName())) {
 			return StatCollector.translateToLocal("mnga.europa.fluid.oxygen");
 		}
+		if(com.makentmgreatagain.europa.PlanetAtmosphereProfile.isNitrogenGasKey(fluidName)) {
+			return StatCollector.translateToLocal("mnga.europa.fluid.nitrogen_gas");
+		}
 		if(ModFluids.EELOO_AIR != null && ModFluids.EELOO_AIR.type != null
 				&& fluidName.equals(ModFluids.EELOO_AIR.type.getName())) {
 			return StatCollector.translateToLocal("mnga.europa.fluid.eeloo_raw");

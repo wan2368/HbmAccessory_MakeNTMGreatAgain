@@ -126,6 +126,12 @@ public class ModNetwork {
 				com.makentmgreatagain.packet.IgnoreRiskDrainSyncPacket.class,
 				18,
 				Side.CLIENT);
+		// 「地心失联：落日七号」维度权威状态同步（S→C，5 字节，专用服防 WorldType 失步）
+		NETWORK.registerMessage(
+				com.makentmgreatagain.packet.CoreboundStateSyncPacket.Handler.class,
+				com.makentmgreatagain.packet.CoreboundStateSyncPacket.class,
+				19,
+				Side.CLIENT);
 		// 成就走 Minecraft 原生的 S37PacketStatistics，不再需要自定义包
 	}
 }

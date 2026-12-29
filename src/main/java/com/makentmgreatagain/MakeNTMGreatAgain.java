@@ -77,7 +77,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 
     public static final String MODID = "makentmgreatagain";
     public static final String NAME = "Make NTM Great Again";
-    public static final String VERSION = "1.0.6_5911-5911H261";
+    public static final String VERSION = "1.0.61_5911-5911H261";
 
     /** 统一用这个 logger 打日志，输出会带上模组名，比 System.out.println 好排查。 */
     public static final Logger LOG = LogManager.getLogger(NAME);
@@ -435,6 +435,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addStrontiumBlastRecipe();// 氧化锶 + 铝粉 → 锶粉 + 炉渣
 					ModRecipes.addLeadZincBlastRecipe();// 铅锌烧结块 + 焦炭 → 铅锭 + 蓝粉
 					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
+					com.makentmgreatagain.corebound.CoreboundSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 			if(recipeClassName.equals("ArcFurnaceRecipes")) {
 				com.makentmgreatagain.init.MNGAMetals.addArcFurnaceRecipes();
@@ -453,6 +454,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 				}
 				if(recipeClassName.equals("CombinationRecipes")) {
 					ModRecipes.addSulfurCombinationRecipe();// 复式炼焦炉：硫粉 → 二氧化硫
+					com.makentmgreatagain.corebound.CoreboundSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("RotaryFurnaceRecipes")) {
 					ModRecipes.addRotarySteelRecipe();// 回转炉批量炼钢：8 铁锭 + 2 任意碳 + 1 助熔剂 + 液氧
@@ -539,8 +541,9 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addFlammableSnowChemicalRecipe();// 可燃雪块 + 蒸汽 → 1000 mB 天然气
 					com.makentmgreatagain.recipes.LongProcessDisposalRecipes.registerChemicalPlantRecipes();// 常驻废酸/毒气中和 + 长流程核工废液回收
 
-					// 等本体表和附属配方都补齐后，按航天版/欧罗巴存档状态补挂动态配方，再重建大型机的配方表
+					// 等本体表和附属配方都补齐后，按航天版/欧罗巴/落日七号存档状态补挂动态配方，再重建大型机的配方表
 					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
+					com.makentmgreatagain.corebound.CoreboundSaveRecipeController.onRecipesReloaded(recipeClassName);
 					LargeChemicalFactoryRecipes.invalidate();
 					LargeChemicalFactoryRecipes.get();
 				}
@@ -548,6 +551,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addAnilineHydrotreatingRecipe();// 苯胺、水
 					ModRecipes.addBTXUpstreamRecipes();// 芳香烃、高硫天然气
 					ModRecipes.addHeavyOilHydrocrackingRecipe();// 柴油、高硫天然气
+					com.makentmgreatagain.corebound.CoreboundSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("CrackingRecipes")) {
 					ModRecipes.addHeavyOilCrackingRecipes();// 裂化油、石油气、芳香烃
@@ -555,6 +559,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 				// 真空表与重整表没有别的注入点，挂在这里模板文件才会带上
 				if(recipeClassName.equals("VacuumRefineryRecipes") || recipeClassName.equals("ReformingRecipes")) {
 					ModRecipes.addBTXUpstreamRecipes();// 减压重油、重整油、减压轻油、重整气、芳香烃、液氢
+					com.makentmgreatagain.corebound.CoreboundSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("PUREXRecipes")) {
 					ModRecipes.addSeawaterPUREXRecipe();// 铀粉、硝酸
@@ -588,6 +593,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addFlammableSnowMixerRecipe();// 可燃雪块 + 200 mB 蒸汽 → 1000 mB 天然气
 					com.makentmgreatagain.recipes.GiantFloraRecipes.addMixerRecipes();// 核子魔鬼椒辣椒素提质柴油
 					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
+					com.makentmgreatagain.corebound.CoreboundSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("CrystallizerRecipes")) {
 					ModRecipes.addWoodPulpCrystallizerRecipes();// 六种原木
@@ -600,9 +606,14 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addBasaltBauxiteCrystallizerRecipes();// 火山玄武岩酸蚀风化制铝土矿（硫酸 / 精制萃矿剂）
 					com.makentmgreatagain.recipes.GiantFloraRecipes.addCrystallizerRecipes();// 金坷垃巨型 HBM 植物结晶提取
 					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
+					com.makentmgreatagain.corebound.CoreboundSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("LiquefactionRecipes")) {
 					com.makentmgreatagain.recipes.GiantFloraRecipes.addLiquefactionRecipes();// 金坷垃巨型 HBM 植物液化抽提
+					com.makentmgreatagain.corebound.CoreboundSaveRecipeController.onRecipesReloaded(recipeClassName);
+				}
+				if(recipeClassName.equals("RockMillRecipes")) {
+					com.makentmgreatagain.corebound.CoreboundSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("ShredderRecipes")) {
 					ModRecipes.addGraphiteShredderRecipe();
@@ -615,6 +626,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addBasaltShredderRecipe();// 火山玄武岩粉碎 → 玄武岩粉×4
 					com.makentmgreatagain.recipes.GiantFloraRecipes.addShredderRecipes();// 金坷垃巨型 HBM 植物粉碎拆解
 					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
+					com.makentmgreatagain.corebound.CoreboundSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("PressRecipes")) {
 					com.makentmgreatagain.compat.NTMCompat.addGraphiteDiamondRecipe();// 冲压机平模：石墨锭 → 钻石
@@ -630,12 +642,14 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					ModRecipes.addDepletedRTGPelletCentrifugeRecipes();// 12 种附属枯竭 RTG 靶丸离心提取
 					ModRecipes.addCinnabarCrystalCentrifugeRecipe();// 朱砂晶体离心：6 红石 + 4 朱砂 + 2 一滴水银
 					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
+					com.makentmgreatagain.corebound.CoreboundSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("FractionRecipes")) {
 					ModRecipes.addDeepSeaFractionRecipe();// 四氯化钛、尾氯重馏分
 					ModRecipes.addPropaneFractionRecipe();// 液化石油气分馏制丙烷
 					ModRecipes.addGasHydrateFractionRecipe();// 可燃冰混合物气液分离：天然气 + 水
 					com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
+					com.makentmgreatagain.corebound.CoreboundSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("ElectrolyserMetalRecipes")) {
 					ModRecipes.addDeepSeaMetalElectrolyserRecipe();// 铂熔体、金粉
@@ -646,6 +660,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					com.makentmgreatagain.forgesword.ForgeSwordRecipes.registerAnvilRecipes();
 					com.makentmgreatagain.recipes.StoneBrickRecipeCompat.patchAnvilRecipes();
 					AnvilAssemblyTemplates.register();
+					com.makentmgreatagain.corebound.CoreboundSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
 				if(recipeClassName.equals("AnnihilatorRecipes")) {
 					ModRecipes.addCoreLava528Annihilator(); // 528：烧1024铂锭得地核开采蓝图
@@ -673,6 +688,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 				ModRecipes.addHeatexRebornAssemblyRecipe();        // 集成换热
 				ModRecipes.addNuclearExplosionGeneratorRecipe();   // 核爆发生器
 				ModNukeCores.addRecipes();                         // 核装药核心（1:1）
+				com.makentmgreatagain.corebound.CoreboundSaveRecipeController.onRecipesReloaded(recipeClassName);
 				ModNukeCores.applyHazards();                       // 核心危险数据（按配方累加）
 				com.makentmgreatagain.init.ModCoatings.addRecipes(); // 五级机器覆层
 				ModRecipes.addBatteryCellAssemblyRecipes();        // 电池/电容元件
@@ -772,7 +788,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
         // 将工作台合成表中的原版石砖原料统一兼容到 stoneBricks 矿辞，让 Eeloo 石砖可替代原版石砖参与所有机器/构件合成
         com.makentmgreatagain.recipes.StoneBrickRecipeCompat.patchCraftingRecipes();
 
-        // 为欧罗巴失联/Eeloo 安装 IWorldGenerator 隔离层，彻底禁止外部地雷、遗迹、氟石/硝石与第三方矿物混入
+        // 为欧罗巴失联/Eeloo 与「落日七号」安装统一 IWorldGenerator 单层隔离罩，彻底禁止外部地雷、遗迹、氟石/硝石与第三方矿物混入
         com.makentmgreatagain.europa.EuropaLostMode.installWorldGeneratorGuard();
 
         // 航天版防崩服兜底：关闭后台线程大气泄压（防止开气闸门引发 EntityTracker CME）
@@ -817,11 +833,16 @@ public class MakeNTMGreatAgain implements IGuiHandler {
     public void serverStarting(FMLServerStartingEvent event) {
         proxy.serverStarting(event);
         boolean europa = false;
+        boolean corebound = false;
         if(event != null && event.getServer() != null && event.getServer().worldServers != null && event.getServer().worldServers.length > 0) {
-            europa = com.makentmgreatagain.europa.EuropaLostMode.isEuropaSave(event.getServer().worldServers[0]);
+            net.minecraft.world.World overworld = event.getServer().worldServers[0];
+            corebound = com.makentmgreatagain.corebound.CoreboundMode.isCoreboundSave(overworld);
+            europa = !corebound && com.makentmgreatagain.europa.EuropaLostMode.isEuropaSave(overworld);
         }
         com.makentmgreatagain.europa.EuropaLostMode.installWorldGeneratorGuard();
         com.makentmgreatagain.europa.EuropaSaveRecipeController.setActive(europa);
+        com.makentmgreatagain.corebound.CoreboundMode.setServerSaveActive(corebound);
+        com.makentmgreatagain.corebound.CoreboundSaveRecipeController.setActive(corebound);
         com.makentmgreatagain.europa.EuropaSpaceCompat.disableUnsafeThreadedAtmospheres();
     }
 
@@ -848,6 +869,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
         com.makentmgreatagain.herosword.HeroSwordWorldEvents.clearAllServerState();
         com.makentmgreatagain.europa.EuropaSaveRecipeController.setActive(false);
         com.makentmgreatagain.europa.EuropaLostEventHandler.clearAllServerState();
+        com.makentmgreatagain.corebound.CoreboundEventHandler.clearAllServerState();
         com.makentmgreatagain.hook.PerfNetworkHook.clearAllServerState();
         com.makentmgreatagain.hook.PerfCpuHook.clearAllServerState();
     }

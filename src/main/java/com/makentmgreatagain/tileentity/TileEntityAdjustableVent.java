@@ -14,11 +14,14 @@ import com.hbm.module.portmanager.ModulePortManFluidAdaptive;
 import com.hbm.tileentity.TileEntityLoadedBase;
 import com.hbm.tileentity.TilePort.PortDef;
 import com.hbm.tileentity.TilePortShapes;
+import com.makentmgreatagain.corebound.CoreboundEnvironmentManager;
+import com.makentmgreatagain.corebound.CoreboundMode;
 import com.makentmgreatagain.europa.EuropaCleanRoomManager;
 import com.makentmgreatagain.europa.EuropaLostMode;
 import com.makentmgreatagain.europa.EuropaRoomAtmosphere;
 import com.makentmgreatagain.europa.EuropaSpaceCompat;
 import com.makentmgreatagain.europa.ItemAtmosphereDetector;
+import com.makentmgreatagain.europa.PlanetAtmosphereProfile;
 import com.makentmgreatagain.init.ModFluids;
 
 import api.hbm.fluidmk2.IFluidStandardReceiverMK2;
@@ -114,6 +117,11 @@ public class TileEntityAdjustableVent extends TileEntityLoadedBase implements IF
 
 			if(this.onTicks > 0) this.onTicks--;
 
+			// 落日七号自动锚定：只要在密闭舱内放置可调节通风口，即使流量为 0 也会每秒自动巡检并维持气密室锚定
+			if(CoreboundMode.isCoreboundWorld(worldObj) && worldObj.getTotalWorldTime() % 20L == 0L) {
+				findOrActivateRoomAtmosphere(worldObj, xCoord, yCoord, zCoord);
+			}
+
 			if(this.flowRate > 0 && this.tank.getFill() > 0) {
 				FluidType ft = this.tank.getTankType();
 				if(EuropaRoomAtmosphere.isAtmosphericGasFluid(ft)
@@ -130,9 +138,8 @@ public class TileEntityAdjustableVent extends TileEntityLoadedBase implements IF
 
 			if(worldObj.getTotalWorldTime() % 5L == 0L) {
 				refreshAtmosphereSnapshot();
+				this.networkPackNT(100);
 			}
-
-			this.networkPackNT(100);
 		} else if(this.onTicks > 0
 				&& EuropaRoomAtmosphere.isAtmosphericGasFluid(this.tank.getTankType())
 				&& !com.makentmgreatagain.hook.LongProcessFluidHook.isDisposalBlocked(this.tank.getTankType())) {
@@ -171,8 +178,8 @@ public class TileEntityAdjustableVent extends TileEntityLoadedBase implements IF
 		if(EuropaCleanRoomManager.isMultiGasSystemEnabled(worldObj)) {
 			EuropaRoomAtmosphere room = findRoomAtmosphere(worldObj, xCoord, yCoord, zCoord);
 			if(room != null) {
-				float kpa = ItemAtmosphereDetector.computeSteadyCurrentPressureKpa(worldObj, room);
-				float atm = kpa / 101.325F;
+				float kpa = Math.round(ItemAtmosphereDetector.computeSteadyCurrentPressureKpa(worldObj, room) * 10.0F) / 10.0F;
+				float atm = Math.round((kpa / 101.325F) * 100.0F) / 100.0F;
 				this.syncedPressureKpa = kpa;
 				this.syncedPressureAtm = atm;
 
@@ -193,6 +200,16 @@ public class TileEntityAdjustableVent extends TileEntityLoadedBase implements IF
 				}
 				return;
 			}
+		}
+
+		if(CoreboundMode.isCoreboundWorld(worldObj)) {
+			float kpa = CoreboundEnvironmentManager.computeOutdoorPressureBar(yCoord) * 100.0F;
+			float atm = kpa / 101.325F;
+			this.syncedPressureKpa = kpa;
+			this.syncedPressureAtm = atm;
+			this.syncedGases.add(new GasEntry(Fluids.CARBONDIOXIDE.getName(), 35.0F, atm * 0.35F));
+			this.syncedGases.add(new GasEntry(PlanetAtmosphereProfile.resolveNitrogenKey(), 65.0F, atm * 0.65F));
+			return;
 		}
 
 		if(EuropaLostMode.isEuropaWorld(worldObj)) {

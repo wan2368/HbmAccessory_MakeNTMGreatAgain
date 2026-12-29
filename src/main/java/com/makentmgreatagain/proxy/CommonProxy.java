@@ -181,6 +181,8 @@ public class CommonProxy {
 
         // 「欧罗巴失联」第 1 期事件（铁桶舀酸腐核海水销毁惩罚、世界出生点与临时落脚台）
         com.makentmgreatagain.europa.EuropaLostMode.registerEvents();
+        // 「地心失联：落日七号（Corebound）」Phase 1 事件（纯无怪拦截、外部矿污屏蔽、安全出生与双端同步）
+        com.makentmgreatagain.corebound.CoreboundMode.registerEvents();
 
         // 可燃冰矿层幽蓝甲烷火焰接触灼伤（2 倍原版火伤 + 烧毁掉落物）
         com.makentmgreatagain.blocks.BlockGasHydrateDeposit.FlameDamageHandler gasHydrateFlameHandler =
@@ -363,6 +365,7 @@ public class CommonProxy {
         event.registerServerCommand(new com.makentmgreatagain.europa.CommandEuropaStorm());
         event.registerServerCommand(new com.makentmgreatagain.europa.CommandEuropaDrop());
         event.registerServerCommand(new com.makentmgreatagain.europa.CommandEuropaTide());
+        event.registerServerCommand(new com.makentmgreatagain.corebound.CommandCorebound());
     }
 
     /**
@@ -513,6 +516,15 @@ public class CommonProxy {
 	/** 客户端是否正处于已激活的多组分密闭/泄压舱室内（供非欧罗巴维度客户端拦截低氧幽灵火焰）。 */
 	public boolean isClientInActiveMultiGasRoom() {
 		return false;
+	}
+
+	/** 「地心失联：落日七号」维度权威状态同步至客户端：仅客户端生效，专用服务端空实现。 */
+	public void setCoreboundClientState(boolean inCorebound, int dimensionId) {
+	}
+
+	/** 「地心失联：落日七号」环境遥测与地磁暴状态同步至客户端：专用服务端空实现。 */
+	public void setCoreboundClientTelemetry(byte stormPhase, short stormSeconds, short tempC,
+			float pressureBar, byte shelterMode, byte alertFlags) {
 	}
 
 	/** 判断给定实体是否为当前客户端本地玩家（专用服务端恒为 false）。 */

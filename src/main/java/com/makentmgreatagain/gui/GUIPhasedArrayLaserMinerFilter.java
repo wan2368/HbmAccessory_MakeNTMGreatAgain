@@ -13,11 +13,13 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 
 import com.hbm.blocks.generic.BlockOre;
+import com.hbm.inventory.fluid.Fluids;
 import com.hbm.packet.PacketDispatcher;
 import com.hbm.packet.toserver.NBTControlPacket;
 import com.hbm.util.i18n.I18nUtil;
 import com.makentmgreatagain.MakeNTMGreatAgain;
 import com.makentmgreatagain.tileentity.TileEntityPhasedArrayLaserMiner;
+import com.makentmgreatagain.tileentity.TileEntityPhasedArrayLaserMiner.FluidExtractionSpec;
 import com.makentmgreatagain.tileentity.TileEntityPhasedArrayLaserMiner.WhitelistEntry;
 
 import cpw.mods.fml.common.FMLCommonHandler;
@@ -451,12 +453,22 @@ public class GUIPhasedArrayLaserMinerFilter extends GuiScreen {
 					// 已在白名单内，普通左键直接移除
 					data.setInteger("removeWhitelist", existing);
 					sendControl(data);
-				} else if(existing >= 0 || miner.whitelist.size() < TileEntityPhasedArrayLaserMiner.MAX_WHITELIST) {
+				} else if(existing >= 0) {
 					NBTTagCompound itemTag = new NBTTagCompound();
 					entry.stack.writeToNBT(itemTag);
 					data.setTag("addWhitelist", itemTag);
 					data.setBoolean("oreDict", wantOre);
 					sendControl(data);
+				} else if(miner.whitelist.size() < TileEntityPhasedArrayLaserMiner.MAX_WHITELIST) {
+					// 自动检测流体上限：所有已选方块产出的去重流体种类超过 2 种时拒绝加入
+					if(TileEntityPhasedArrayLaserMiner.countDistinctWhitelistFluids(miner.whitelist, entry.stack)
+							<= TileEntityPhasedArrayLaserMiner.MAX_DISTINCT_FLUIDS) {
+						NBTTagCompound itemTag = new NBTTagCompound();
+						entry.stack.writeToNBT(itemTag);
+						data.setTag("addWhitelist", itemTag);
+						data.setBoolean("oreDict", wantOre);
+						sendControl(data);
+					}
 				}
 				return;
 			}
@@ -588,9 +600,29 @@ public class GUIPhasedArrayLaserMinerFilter extends GuiScreen {
 		this.zLevel = 0.0F;
 	}
 
+	private void appendFluidSpecTooltip(List<String> list, ItemStack stack) {
+		FluidExtractionSpec spec = TileEntityPhasedArrayLaserMiner.resolveFluidExtraction(stack);
+		if(spec == null) return;
+		StringBuilder sb = new StringBuilder();
+		if(spec.fluid0 != null && spec.fluid0 != Fluids.NONE && spec.amount0 > 0) {
+			sb.append(I18nUtil.resolveKey(spec.fluid0.getUnlocalizedName())).append(' ').append(spec.amount0).append(" mB");
+		}
+		if(spec.fluid1 != null && spec.fluid1 != Fluids.NONE && spec.amount1 > 0) {
+			if(sb.length() > 0) sb.append(" + ");
+			sb.append(I18nUtil.resolveKey(spec.fluid1.getUnlocalizedName())).append(' ').append(spec.amount1).append(" mB");
+		}
+		if(sb.length() > 0) {
+			list.add(EnumChatFormatting.AQUA + I18nUtil.resolveKey("mnga.laser_miner.filter.fluid_out", sb.toString()));
+		}
+		if(spec.blockSilkTouch) {
+			list.add(EnumChatFormatting.GOLD + I18nUtil.resolveKey("mnga.laser_miner.filter.no_silk"));
+		}
+	}
+
 	private List<String> buildWhitelistTooltip(WhitelistEntry we, int slotIdx) {
 		List<String> list = new ArrayList<String>();
 		list.add(EnumChatFormatting.WHITE + we.sample.getDisplayName());
+		appendFluidSpecTooltip(list, we.sample);
 		if(we.matchOreDict) {
 			list.add(EnumChatFormatting.LIGHT_PURPLE + I18nUtil.resolveKey("mnga.laser_miner.filter.mode_oredict"));
 			String[] ores = getOreNamesFor(we.sample);
@@ -613,6 +645,7 @@ public class GUIPhasedArrayLaserMinerFilter extends GuiScreen {
 		List<String> list = new ArrayList<String>();
 		list.add(EnumChatFormatting.WHITE + entry.displayName);
 		list.add(EnumChatFormatting.DARK_GRAY + entry.regLower + " (" + entry.idMeta + ")");
+		appendFluidSpecTooltip(list, entry.stack);
 		if(entry.oreNames.length > 0) {
 			StringBuilder sb = new StringBuilder();
 			for(int i = 0; i < entry.oreNames.length && i < 4; i++) {
@@ -625,6 +658,9 @@ public class GUIPhasedArrayLaserMinerFilter extends GuiScreen {
 			list.add(EnumChatFormatting.GREEN + I18nUtil.resolveKey("mnga.laser_miner.filter.already_added"));
 		} else if(miner.whitelist.size() >= TileEntityPhasedArrayLaserMiner.MAX_WHITELIST) {
 			list.add(EnumChatFormatting.RED + I18nUtil.resolveKey("mnga.laser_miner.filter.full"));
+		} else if(TileEntityPhasedArrayLaserMiner.countDistinctWhitelistFluids(miner.whitelist, entry.stack)
+				> TileEntityPhasedArrayLaserMiner.MAX_DISTINCT_FLUIDS) {
+			list.add(EnumChatFormatting.RED + I18nUtil.resolveKey("mnga.laser_miner.filter.fluid_limit"));
 		} else {
 			list.add(EnumChatFormatting.YELLOW + I18nUtil.resolveKey("mnga.laser_miner.filter.add_hint"));
 		}

@@ -15,7 +15,6 @@ import com.makentmgreatagain.tileentity.TileEntityPhasedArrayLaserMiner;
 import com.makentmgreatagain.tileentity.TileEntityPhasedArrayLaserMiner.LaserTier;
 
 import net.minecraft.client.renderer.OpenGlHelper;
-import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.tileentity.TileEntitySpecialRenderer;
 import net.minecraft.item.Item;
 import net.minecraft.tileentity.TileEntity;
@@ -253,8 +252,9 @@ public class RenderPhasedArrayLaserMiner extends TileEntitySpecialRenderer imple
 			if(len < 0.15D) continue;
 
 			Vec3 vec = Vec3.createVectorHelper(vx, vy, vz);
-			float outerThick = 0.068F * alpha;
-			float coreThick = 0.026F * alpha;
+			float progFactor = 0.88F + 0.30F * (miner.activeBeamProgress[i] / 100.0F);
+			float outerThick = 0.068F * alpha * progFactor;
+			float coreThick = 0.026F * alpha * progFactor;
 
 			// 饱和主色外晕光束
 			BeamPronter.prontBeamwithDepth(vec, EnumWaveType.SPIRAL, EnumBeamType.SOLID,

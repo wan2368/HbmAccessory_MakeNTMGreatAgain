@@ -207,6 +207,7 @@ public final class EuropaLostMode {
 		public void generate(Random random, int chunkX, int chunkZ, World world,
 				IChunkProvider chunkGenerator, IChunkProvider chunkProvider) {
 			if(EuropaLostMode.isEuropaWorld(world)) return;
+			if(com.makentmgreatagain.corebound.CoreboundMode.isCoreboundWorld(world)) return;
 			delegate.generate(random, chunkX, chunkZ, world, chunkGenerator, chunkProvider);
 		}
 	}

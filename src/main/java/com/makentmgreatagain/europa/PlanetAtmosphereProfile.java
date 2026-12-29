@@ -23,6 +23,7 @@ import net.minecraft.world.World;
 public final class PlanetAtmosphereProfile {
 
 	public static final PlanetAtmosphereProfile EUROPA = createEuropaProfile();
+	public static final PlanetAtmosphereProfile COREBOUND = createCoreboundProfile();
 	public static final PlanetAtmosphereProfile VACUUM = new PlanetAtmosphereProfile(
 			false, true, 0.0F, 0.0F, 0.0F, 0.0F, Collections.<String, Float>emptyMap());
 	public static final PlanetAtmosphereProfile EARTH = createEarthProfile();
@@ -77,6 +78,35 @@ public final class PlanetAtmosphereProfile {
 				0.25F, 0.0F, 0.0F, others);
 	}
 
+	/** 「落日七号」地心室外背景大气：150 kPa（≈1.48 atm）100% 专属「地心岩气」（无氧高压含硫混气）。 */
+	private static PlanetAtmosphereProfile createCoreboundProfile() {
+		float totalAtm = 150.0F / EuropaRoomAtmosphere.STD_ATM_KPA;
+		Map<String, Float> others = new LinkedHashMap<String, Float>(2);
+		others.put(resolveCoreboundRockGasKey(), Float.valueOf(totalAtm));
+		return new PlanetAtmosphereProfile(
+				false, false, 150.0F,
+				0.0F, 0.0F, 0.0F, others);
+	}
+
+	/** 返回「落日七号」专属室外流体「地心岩气」的流体名。 */
+	public static String resolveCoreboundRockGasKey() {
+		if(ModFluids.COREBOUND_ROCK_GAS != null && ModFluids.COREBOUND_ROCK_GAS.type != null
+				&& ModFluids.COREBOUND_ROCK_GAS.type != Fluids.NONE) {
+			return ModFluids.COREBOUND_ROCK_GAS.type.getName();
+		}
+		return "COREBOUND_ROCK_GAS";
+	}
+
+	/** 判断给定流体名是否代表大气背景氮气（展示层显示为「氮气」，避免 53°C 高温岩气中误显「液氮」）。 */
+	public static boolean isNitrogenGasKey(String fluidName) {
+		if(fluidName == null || fluidName.isEmpty()) return false;
+		if("NITROGEN".equalsIgnoreCase(fluidName)) return true;
+		if(ModFluids.NITROGEN != null && ModFluids.NITROGEN.type != null && ModFluids.NITROGEN.type != Fluids.NONE) {
+			return fluidName.equalsIgnoreCase(ModFluids.NITROGEN.type.getName());
+		}
+		return false;
+	}
+
 	public static String resolveNitrogenKey() {
 		if(ModFluids.NITROGEN != null && ModFluids.NITROGEN.type != null && ModFluids.NITROGEN.type != Fluids.NONE) {
 			return ModFluids.NITROGEN.type.getName();
@@ -106,6 +136,7 @@ public final class PlanetAtmosphereProfile {
 	public static PlanetAtmosphereProfile forWorld(World world) {
 		if(world == null || world.provider == null) return EUROPA;
 		if(EuropaLostMode.isEuropaWorld(world)) return EUROPA;
+		if(com.makentmgreatagain.corebound.CoreboundMode.isCoreboundWorld(world)) return COREBOUND;
 		if(!EuropaSpaceCompat.isSpaceModLoaded()) return EARTH;
 
 		int dim = world.provider.dimensionId;

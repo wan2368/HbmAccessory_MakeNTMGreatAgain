@@ -965,9 +965,7 @@ public final class EuropaClientHandler {
 			float fogStart = enhanced ? 4.0F : 2.0F;
 			float fogEnd = enhanced ? 28.0F : 16.0F;
 
-			GL11.glFogi(GL11.GL_FOG_MODE, GL11.GL_LINEAR);
-			GL11.glFogf(GL11.GL_FOG_START, fogStart);
-			GL11.glFogf(GL11.GL_FOG_END, fogEnd);
+			com.makentmgreatagain.client.ClientFogCompat.setLinearFog(fogStart, fogEnd);
 			event.density = enhanced ? 0.032F : 0.062F;
 			event.setCanceled(true);
 			return;
@@ -1021,12 +1019,10 @@ public final class EuropaClientHandler {
 		float indoorStart = Math.min(far * 0.55F, 40.0F) / (1.0F + gasFactor * 55.0F);
 		float indoorEnd = Math.max(10.5F, Math.min(far, 110.0F) / (1.0F + gasFactor * 9.0F));
 		if(GLContext.getCapabilities().GL_NV_fog_distance) {
-			GL11.glFogi(0x855A, 0x855B);
+			com.makentmgreatagain.client.ClientFogCompat.glFogi(0x855A, 0x855B);
 		}
 		float minSpan = (gasFactor > 0.10F) ? 8.5F : 16.0F;
-		GL11.glFogi(GL11.GL_FOG_MODE, GL11.GL_LINEAR);
-		GL11.glFogf(GL11.GL_FOG_START, Math.max(0.0F, indoorStart));
-		GL11.glFogf(GL11.GL_FOG_END, Math.max(indoorStart + minSpan, indoorEnd));
+		com.makentmgreatagain.client.ClientFogCompat.setLinearFog(Math.max(0.0F, indoorStart), Math.max(indoorStart + minSpan, indoorEnd));
 	}
 
 	/**
@@ -1044,9 +1040,7 @@ public final class EuropaClientHandler {
 			// 注意：严禁在此处调用 glEnable(GL_FOG)！原版 EntityRenderer 会在 Y>=128 渲染云层后、关闭雾效后再调 setupFog(1)，
 			// 若回调里强行 glEnable(GL_FOG) 会导致雾效泄漏进 z=-2000 的 2D HUD、小地图与死亡界面按钮！
 			float skyEnd = volcanoActive ? Math.max(80.0F, far * 0.70F) : Math.min(far * 0.50F, 56.0F);
-			GL11.glFogi(GL11.GL_FOG_MODE, GL11.GL_LINEAR);
-			GL11.glFogf(GL11.GL_FOG_START, 0.0F);
-			GL11.glFogf(GL11.GL_FOG_END, Math.max(32.0F, skyEnd));
+			com.makentmgreatagain.client.ClientFogCompat.setLinearFog(0.0F, Math.max(32.0F, skyEnd));
 			return;
 		}
 
@@ -1077,12 +1071,10 @@ public final class EuropaClientHandler {
 		}
 
 		if(GLContext.getCapabilities().GL_NV_fog_distance) {
-			GL11.glFogi(0x855A, 0x855B);
+			com.makentmgreatagain.client.ClientFogCompat.glFogi(0x855A, 0x855B);
 		}
 		float minSpan = (gasFactor > 0.10F) ? 8.5F : 16.0F;
-		GL11.glFogi(GL11.GL_FOG_MODE, GL11.GL_LINEAR);
-		GL11.glFogf(GL11.GL_FOG_START, Math.max(0.0F, fogStart));
-		GL11.glFogf(GL11.GL_FOG_END, Math.max(fogStart + minSpan, fogEnd));
+		com.makentmgreatagain.client.ClientFogCompat.setLinearFog(Math.max(0.0F, fogStart), Math.max(fogStart + minSpan, fogEnd));
 	}
 
 	@SubscribeEvent(priority = EventPriority.LOWEST)
@@ -1429,11 +1421,14 @@ public final class EuropaClientHandler {
 			float gasKpa = totalKpa * ratios[i];
 			if(ratios[i] < 0.0005F && gasKpa < 0.02F) continue;
 			com.hbm.inventory.fluid.FluidType ft = com.hbm.inventory.fluid.Fluids.fromName(names[i]);
-			String disp = (ft != null && ft != com.hbm.inventory.fluid.Fluids.NONE) ? ft.getLocalizedName() : names[i];
+			boolean isN2Gas = PlanetAtmosphereProfile.isNitrogenGasKey(names[i]);
+			String disp = isN2Gas ? I18n.format("mnga.europa.fluid.nitrogen_gas")
+					: ((ft != null && ft != com.hbm.inventory.fluid.Fluids.NONE) ? ft.getLocalizedName() : names[i]);
 			byte f = (i < flags.length) ? flags[i] : 0;
 			int gc = ((f & 1) != 0) ? 0xFF55FF : (((f & 2) != 0) ? 0xAAFF44
+					: (isN2Gas ? 0x66CCEE
 					: (ft != null && EuropaRoomAtmosphere.isRadioactiveGas(ft) ? 0xFFFF55
-					: (ft != null && EuropaRoomAtmosphere.isBreathableAirMixFluid(ft) ? 0x55FFFF : 0xFFAA00)));
+					: (ft != null && EuropaRoomAtmosphere.isBreathableAirMixFluid(ft) ? 0x55FFFF : 0xFFAA00))));
 			String fmt = (gasKpa > 0.0F && gasKpa < 1.0F) ? "%s: %.2f%% (%.2f kPa)" : "%s: %.1f%% (%.1f kPa)";
 			lines.add(String.format(java.util.Locale.US, fmt,
 					disp, Float.valueOf(ratios[i] * 100.0F), Float.valueOf(gasKpa)));
@@ -1501,13 +1496,15 @@ public final class EuropaClientHandler {
 		if(!inEuropa) {
 			int curDim = (mc.theWorld != null && mc.theWorld.provider != null)
 					? mc.theWorld.provider.dimensionId : Integer.MIN_VALUE;
-			if(EuropaSpaceCompat.isSpaceModLoaded() && clientSpaceDetailDim == curDim) {
+			boolean isCorebound = com.makentmgreatagain.corebound.CoreboundMode.isCoreboundWorld(mc.theWorld);
+			if((EuropaSpaceCompat.isSpaceModLoaded() || isCorebound) && clientSpaceDetailDim == curDim) {
 				boolean inManagedRoom = (st == EuropaRoomAtmosphere.STATUS_SEALED || st == EuropaRoomAtmosphere.STATUS_DEPRESSURIZING);
 				float kpa = Math.max(0.0F, clientPressureKpa);
 				String kpaStr = String.format(java.util.Locale.US, "%.1f", Float.valueOf(kpa));
 				String atmStr = String.format(java.util.Locale.US, "%.2f", Float.valueOf(kpa / 101.325F));
 				String tag = (st == EuropaRoomAtmosphere.STATUS_DEPRESSURIZING)
-						? " [" + I18n.format("item.atmosphere_detector.hud.tag_dep") + "]" : "";
+						? " [" + I18n.format("item.atmosphere_detector.hud.tag_dep") + "]"
+						: ((isCorebound && !inManagedRoom) ? " [" + I18n.format("item.atmosphere_detector.hud.tag_out") + "]" : "");
 				int pCol = (kpa > 125.0F) ? 0xFFAA00 : (kpa < 15.0F ? 0xFF5555 : (kpa < 95.0F ? 0xFFFF55 : 0x55FFFF));
 				lines.add(kpaStr + " kPa (" + atmStr + " atm)" + tag);
 				colors.add(Integer.valueOf(pCol));

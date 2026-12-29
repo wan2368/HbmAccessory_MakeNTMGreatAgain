@@ -126,6 +126,12 @@ public final class EuropaRoomAtmosphere {
 	private int breachCount = 0;
 	/** 上次室内可燃气闪燃的世界 tick（用于冷却限流，不持久化）。 */
 	private long lastFlashoverTick = -1000L;
+	/** 落日七号专属动态室温（°C，普通/欧罗巴存档保持 NaN 不写入 NBT，零副作用）。 */
+	private float dynamicTempC = Float.NaN;
+	private boolean thermalParamsInitialized = false;
+	private float cachedInsulation = 0.50F;
+	private float cachedInternalHeatC = 0.0F;
+	private float activeCoolingDeltaC = 0.0F;
 
 	/** 单个 FT_Toxin 剧毒气体的瞬时分压条目。 */
 	public static final class ToxinGasEntry {
@@ -446,6 +452,64 @@ public final class EuropaRoomAtmosphere {
 		return breachCount;
 	}
 
+	// ---- 落日七号专属动态温度平衡接口（普通/欧罗巴存档不触发、零开销） ----
+
+	public synchronized boolean hasDynamicTemp() {
+		return !Float.isNaN(dynamicTempC);
+	}
+
+	public synchronized boolean hasThermalParamsInitialized() {
+		return thermalParamsInitialized;
+	}
+
+	public synchronized float getDynamicTempC(float fallbackOutdoorTempC) {
+		return Float.isNaN(dynamicTempC) ? fallbackOutdoorTempC : dynamicTempC;
+	}
+
+	public synchronized float getCachedInsulation() {
+		return cachedInsulation;
+	}
+
+	public synchronized float getCachedInternalHeatC() {
+		return cachedInternalHeatC;
+	}
+
+	public synchronized float getActiveCoolingDeltaC() {
+		return activeCoolingDeltaC;
+	}
+
+	public synchronized void setCachedThermalParams(float insulation, float internalHeatDeltaC) {
+		this.cachedInsulation = Math.max(0.0F, Math.min(0.95F, insulation));
+		this.cachedInternalHeatC = Math.max(0.0F, internalHeatDeltaC);
+		this.thermalParamsInitialized = true;
+	}
+
+	/** 供舱室热交换制冷机每秒注入主动降温能力（°C 等效冷量，自动自然衰减，避免停机后永久制冷）。 */
+	public synchronized void applyActiveCoolingDelta(float coolingDeltaC) {
+		if(coolingDeltaC > this.activeCoolingDeltaC) {
+			this.activeCoolingDeltaC = Math.min(180.0F, coolingDeltaC);
+		}
+	}
+
+	/** 每秒推进一次落日七号密闭室动态热平衡。 */
+	public synchronized void stepDynamicTempSecond(float outdoorTempC) {
+		float ambientBaseline = 22.0F;
+		float heatInfiltration = (outdoorTempC - ambientBaseline) * (1.0F - cachedInsulation);
+		float targetTemp = ambientBaseline + heatInfiltration + cachedInternalHeatC - activeCoolingDeltaC;
+		if(targetTemp < 16.0F) targetTemp = 16.0F;
+		if(targetTemp > outdoorTempC + 80.0F) targetTemp = outdoorTempC + 80.0F;
+
+		if(Float.isNaN(this.dynamicTempC)) {
+			// 新建或刚封好的密闭室从室外温度起步，随后平滑降温/平衡
+			this.dynamicTempC = outdoorTempC;
+		} else {
+			this.dynamicTempC += (targetTemp - this.dynamicTempC) * 0.14F;
+		}
+		// 主动制冷量自然衰减，必须持续运行制冷机才能压住 L3–L4 极热
+		this.activeCoolingDeltaC *= 0.85F;
+		if(this.activeCoolingDeltaC < 0.1F) this.activeCoolingDeltaC = 0.0F;
+	}
+
 	private float sumOtherGasesLocked() {
 		if(otherGases.isEmpty()) return 0.0F;
 		float s = 0.0F;
@@ -582,7 +646,15 @@ public final class EuropaRoomAtmosphere {
 	public synchronized float computePressureKpa(float outdoorPressureKpa) {
 		if(status == STATUS_SEALED || status == STATUS_DEPRESSURIZING) {
 			float fillRatio = getRawTotalGasLocked() / Math.max(1000.0F, baseCapacity);
-			return Math.max(0.0F, STD_ATM_KPA * fillRatio);
+			float baseKpa = Math.max(0.0F, STD_ATM_KPA * fillRatio);
+			// 落日七号理想气体热膨胀（仅当动态室温被 Corebound 激活时生效；欧罗巴与普通存档 dynamicTempC 恒为 NaN，100% 零影响）
+			if(!Float.isNaN(dynamicTempC)) {
+				float thermalFactor = (dynamicTempC + 273.15F) / 295.15F;
+				if(thermalFactor < 0.90F) thermalFactor = 0.90F;
+				else if(thermalFactor > 2.20F) thermalFactor = 2.20F;
+				baseKpa *= thermalFactor;
+			}
+			return baseKpa;
 		}
 		return outdoorPressureKpa;
 	}
@@ -1706,6 +1778,7 @@ public final class EuropaRoomAtmosphere {
 		}
 		if(pumpExpandedO2Mb >= 1.0F) tag.setFloat("peO2", pumpExpandedO2Mb);
 		if(pumpExpandedCo2Mb >= 1.0F) tag.setFloat("peCo2", pumpExpandedCo2Mb);
+		if(!Float.isNaN(dynamicTempC)) tag.setFloat("cbTemp", dynamicTempC);
 		if(!pumpExpandedOtherMb.isEmpty()) {
 			NBTTagList peList = new NBTTagList();
 			for(Map.Entry<String, Float> e : pumpExpandedOtherMb.entrySet()) {
@@ -1750,6 +1823,7 @@ public final class EuropaRoomAtmosphere {
 		}
 		this.pumpExpandedO2Mb = tag.hasKey("peO2") ? Math.max(0.0F, tag.getFloat("peO2")) : 0.0F;
 		this.pumpExpandedCo2Mb = tag.hasKey("peCo2") ? Math.max(0.0F, tag.getFloat("peCo2")) : 0.0F;
+		this.dynamicTempC = tag.hasKey("cbTemp") ? tag.getFloat("cbTemp") : Float.NaN;
 		this.pumpExpandedOtherMb.clear();
 		if(tag.hasKey("peOther", Constants.NBT.TAG_LIST)) {
 			NBTTagList peList = tag.getTagList("peOther", Constants.NBT.TAG_COMPOUND);

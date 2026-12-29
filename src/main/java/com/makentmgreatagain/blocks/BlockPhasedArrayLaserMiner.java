@@ -5,7 +5,6 @@ import java.util.List;
 
 import com.hbm.blocks.BlockDummyable;
 import com.hbm.blocks.ILookOverlay;
-import com.hbm.blocks.ITooltipProvider;
 import com.hbm.tileentity.TileEntityProxyCombo;
 import com.hbm.util.BobMathUtil;
 import com.hbm.util.i18n.I18nUtil;
@@ -17,7 +16,6 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import net.minecraft.block.material.Material;
 import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.EnumChatFormatting;
@@ -38,7 +36,7 @@ import net.minecraftforge.common.util.ForgeDirection;
  *   <li>{@code (2, 0, 3)} 朝 {@code SOUTH}</li>
  * </ul>
  */
-public class BlockPhasedArrayLaserMiner extends BlockDummyable implements ITooltipProvider, ILookOverlay {
+public class BlockPhasedArrayLaserMiner extends BlockDummyable implements ILookOverlay {
 
 	/** 基准坐标系（dir == WEST, rot == NORTH）下的 5 个外沿端口：{dx, dy, dz, ForgeDirection ordinal} */
 	private static final int[][] BASE_PORTS = new int[][] {
@@ -218,12 +216,6 @@ public class BlockPhasedArrayLaserMiner extends BlockDummyable implements IToolt
 		if(pos == null) return false;
 		FMLNetworkHandler.openGui(player, MakeNTMGreatAgain.instance, MakeNTMGreatAgain.GUI_PHASED_ARRAY_LASER_MINER, world, pos[0], pos[1], pos[2]);
 		return true;
-	}
-
-	@Override
-	@SuppressWarnings("rawtypes")
-	public void addInformation(ItemStack stack, EntityPlayer player, List list, boolean ext) {
-		this.addStandardInfo(stack, player, list, ext);
 	}
 
 	@Override

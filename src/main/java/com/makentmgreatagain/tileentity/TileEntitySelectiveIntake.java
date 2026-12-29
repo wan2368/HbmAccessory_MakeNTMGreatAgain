@@ -9,6 +9,8 @@ import com.hbm.sound.AudioWrapper;
 import com.hbm.tileentity.TileEntityLoadedBase;
 import com.hbm.tileentity.TilePort.PortDef;
 import com.hbm.tileentity.TilePortShapes;
+import com.makentmgreatagain.corebound.CoreboundMode;
+import com.makentmgreatagain.corebound.CoreboundRoomPhysics;
 import com.makentmgreatagain.europa.EuropaCleanRoomManager;
 import com.makentmgreatagain.europa.EuropaLostMode;
 import com.makentmgreatagain.europa.EuropaRoomAtmosphere;
@@ -96,6 +98,22 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase
 			this.setupAllPorts(getPorts());
 			this.updatePortPIFIFO();
 
+			// 落日七号：放置于密闭舱内自动锚定，且首次未配置时默认指向专属「地心岩气」
+			if(CoreboundMode.isCoreboundWorld(worldObj)) {
+				if(!this.userConfigured && this.compair != null && this.compair.getTankType() == Fluids.AIR) {
+					this.compair.setTankType(getCoreboundRockGas());
+					this.compair.setFill(0);
+					this.userConfigured = true;
+					this.markDirty();
+				}
+				if(worldObj.getTotalWorldTime() % 20L == 0L && findRoomAtmosphere(worldObj, xCoord, yCoord, zCoord) == null) {
+					EuropaRoomAtmosphere anchored = EuropaCleanRoomManager.tryActivateRoomAt(worldObj, xCoord, yCoord + 1, zCoord);
+					if(anchored == null) {
+						EuropaCleanRoomManager.tryActivateRoomAt(worldObj, xCoord, yCoord, zCoord);
+					}
+				}
+			}
+
 			// 仅在首次放置于欧罗巴且尚未配置时初始化默认气体（室外 Eeloo大气，达标洁净室内 CO2）
 			if(!this.userConfigured && EuropaLostMode.isEuropaWorld(worldObj)
 					&& this.compair != null && this.compair.getTankType() == Fluids.AIR) {
@@ -130,7 +148,9 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase
 				this.lastComparator = cmp;
 				com.makentmgreatagain.util.AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, getBlockType(), getPorts());
 			}
-			this.networkPackNT(50);
+			if(worldObj.getTotalWorldTime() % 4L == 0L) {
+				this.networkPackNT(50);
+			}
 		} else {
 			this.prevFan = this.fan;
 
@@ -183,16 +203,31 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase
 				if(!room.canExtractFluid(target)) {
 					return BLOCKED_NO_GAS;
 				}
-				boolean isVacuumWorld = PlanetAtmosphereProfile.forWorld(worldObj).isVacuumWorld;
-				if(room.isBelowIntakePressureFloor(target, isVacuumWorld)) {
+				boolean isCorebound = CoreboundMode.isCoreboundWorld(worldObj);
+				// 真空星球或落日七号支持一直抽到 0 bar 人工真空（供 L4 0G 精密加工与排空）
+				boolean allowVacuum = PlanetAtmosphereProfile.forWorld(worldObj).isVacuumWorld || isCorebound;
+				if(room.isBelowIntakePressureFloor(target, allowVacuum)) {
 					return BLOCKED_LOW_PRESSURE;
 				}
-				if(toExtract <= 0) {
+				int effectiveExtract = toExtract;
+				if(isCorebound && effectiveExtract > 0) {
+					EuropaCleanRoomManager.RoomBoundsView view = EuropaCleanRoomManager.getRoomAndBoundsAt(worldObj, xCoord, yCoord + 1, zCoord);
+					if(view == null) {
+						view = EuropaCleanRoomManager.getRoomAndBoundsAt(worldObj, xCoord, yCoord, zCoord);
+					}
+					if(view != null) {
+						float mult = CoreboundRoomPhysics.getExtractionEfficiencyMultiplier(target, yCoord, view.minY, view.maxY);
+						if(mult > 1.01F) {
+							effectiveExtract = Math.min(space, Math.round(MAX_EXTRACT_PER_TICK * mult));
+						}
+					}
+				}
+				if(effectiveExtract <= 0) {
 					return BLOCKED_NONE;
 				}
-				int taken = room.extractFluidExact(target, toExtract, isVacuumWorld);
+				int taken = room.extractFluidExact(target, effectiveExtract, allowVacuum);
 				if(taken <= 0) {
-					return room.isBelowIntakePressureFloor(target, isVacuumWorld) ? BLOCKED_LOW_PRESSURE : BLOCKED_NO_GAS;
+					return room.isBelowIntakePressureFloor(target, allowVacuum) ? BLOCKED_LOW_PRESSURE : BLOCKED_NO_GAS;
 				}
 				this.compair.setFill(Math.min(this.compair.getMaxFill(), this.compair.getFill() + taken));
 				return BLOCKED_NONE;
@@ -230,6 +265,21 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase
 					}
 					return BLOCKED_NONE;
 				}
+			}
+			return BLOCKED_NO_GAS;
+		}
+
+		if(CoreboundMode.isCoreboundWorld(worldObj)) {
+			// 落日七号室外大气统一为专属流体「地心岩气」：室外仅允许抽取地心岩气，严禁凭空抽氧气/空气
+			if(EuropaRoomAtmosphere.isSmokeOrPollutingFluid(target)) {
+				return BLOCKED_POLLUTING;
+			}
+			FluidType rockGas = getCoreboundRockGas();
+			if(target == rockGas) {
+				if(toExtract > 0) {
+					this.compair.setFill(Math.min(this.compair.getMaxFill(), this.compair.getFill() + toExtract));
+				}
+				return BLOCKED_NONE;
 			}
 			return BLOCKED_NO_GAS;
 		}
@@ -279,6 +329,14 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase
 	private static FluidType getEelooAir() {
 		if(ModFluids.EELOO_AIR != null && ModFluids.EELOO_AIR.type != null && ModFluids.EELOO_AIR.type != Fluids.NONE) {
 			return ModFluids.EELOO_AIR.type;
+		}
+		return Fluids.CARBONDIOXIDE;
+	}
+
+	private static FluidType getCoreboundRockGas() {
+		if(ModFluids.COREBOUND_ROCK_GAS != null && ModFluids.COREBOUND_ROCK_GAS.type != null
+				&& ModFluids.COREBOUND_ROCK_GAS.type != Fluids.NONE) {
+			return ModFluids.COREBOUND_ROCK_GAS.type;
 		}
 		return Fluids.CARBONDIOXIDE;
 	}

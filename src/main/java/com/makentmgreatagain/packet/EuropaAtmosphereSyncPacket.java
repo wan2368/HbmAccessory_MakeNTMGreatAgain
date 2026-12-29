@@ -175,23 +175,29 @@ public class EuropaAtmosphereSyncPacket implements IMessage {
 
 	public static class Handler implements IMessageHandler<EuropaAtmosphereSyncPacket, IMessage> {
 		@Override
-		public IMessage onMessage(EuropaAtmosphereSyncPacket message, MessageContext ctx) {
+		public IMessage onMessage(final EuropaAtmosphereSyncPacket message, MessageContext ctx) {
 			if(message != null && MakeNTMGreatAgain.proxy != null) {
-				MakeNTMGreatAgain.proxy.setEuropaAtmosphereState(
-						message.hazeLevel, message.inEuropaWorld, message.dimensionId,
-						message.roomStatus, message.roomO2Ratio, message.roomCO2Ratio,
-						message.roomOtherRatio, message.roomHazardFlags);
-				MakeNTMGreatAgain.proxy.setEuropaGasVisualState(
-						message.inEuropaWorld, message.dimensionId,
-						message.gasFogColor, message.gasFogDensity, message.gasBuoyancy,
-						message.gasVignetteStrength, message.gasVignetteColor, message.gasAudioFlags);
-				if(message.hasDetectorDetail) {
-					MakeNTMGreatAgain.proxy.setEuropaDetectorDetail(
-							message.pressureKpa, message.roomVolume,
-							message.roomRawRatio, message.roomSmokeRatio, message.roomSteamRatio,
-							message.totalOtherGasTypes, message.otherGasNames,
-							message.otherGasRatios, message.otherGasFlags);
-				}
+				MakeNTMGreatAgain.proxy.scheduleClientTask(new Runnable() {
+					@Override
+					public void run() {
+						if(MakeNTMGreatAgain.proxy == null) return;
+						MakeNTMGreatAgain.proxy.setEuropaAtmosphereState(
+								message.hazeLevel, message.inEuropaWorld, message.dimensionId,
+								message.roomStatus, message.roomO2Ratio, message.roomCO2Ratio,
+								message.roomOtherRatio, message.roomHazardFlags);
+						MakeNTMGreatAgain.proxy.setEuropaGasVisualState(
+								message.inEuropaWorld, message.dimensionId,
+								message.gasFogColor, message.gasFogDensity, message.gasBuoyancy,
+								message.gasVignetteStrength, message.gasVignetteColor, message.gasAudioFlags);
+						if(message.hasDetectorDetail) {
+							MakeNTMGreatAgain.proxy.setEuropaDetectorDetail(
+									message.pressureKpa, message.roomVolume,
+									message.roomRawRatio, message.roomSmokeRatio, message.roomSteamRatio,
+									message.totalOtherGasTypes, message.otherGasNames,
+									message.otherGasRatios, message.otherGasFlags);
+						}
+					}
+				});
 			}
 			return null;
 		}
