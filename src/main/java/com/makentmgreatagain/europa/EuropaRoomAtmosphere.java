@@ -540,7 +540,11 @@ public final class EuropaRoomAtmosphere {
 	/** 每秒推进一次落日七号密闭室动态热平衡。 */
 	public synchronized void stepDynamicTempSecond(float outdoorTempC) {
 		if(this.machineCoolingAccumC > 0.0F) {
-			this.activeCoolingDeltaC = Math.min(200.0F, Math.max(this.activeCoolingDeltaC, this.machineCoolingAccumC));
+			int vol = Math.max(1, this.volume);
+			// 按房间容积亚线性稀释整房制冷量：小室(<=128格)100%生效，大厂房需要多台或更强冷媒，避免一台小塔秒冻千格大厅
+			float coolVolScale = (vol <= 128) ? 1.0F : (float) Math.pow(vol / 128.0D, 0.52D);
+			float scaledCool = this.machineCoolingAccumC / coolVolScale;
+			this.activeCoolingDeltaC = Math.min(200.0F, Math.max(this.activeCoolingDeltaC, scaledCool));
 			this.machineCoolingAccumC = 0.0F;
 		}
 		float ambientBaseline = 22.0F;
@@ -557,14 +561,20 @@ public final class EuropaRoomAtmosphere {
 				targetTemp = Math.max(ventFloor, baseTarget - this.ventLiquidCoolingC);
 			}
 		}
-		float maxCap = Math.max(outdoorTempC + 80.0F, cachedSharedWallDeltaC > 0.5F ? 260.0F : (outdoorTempC + 80.0F));
+		float maxCap = Math.max(outdoorTempC + 160.0F, 260.0F);
 		if(targetTemp > maxCap) targetTemp = maxCap;
 
 		if(Float.isNaN(this.dynamicTempC)) {
 			// 新建或刚封好的密闭室从室外温度起步，随后平滑降温/平衡
 			this.dynamicTempC = outdoorTempC;
 		} else {
-			this.dynamicTempC += (targetTemp - this.dynamicTempC) * 0.14F;
+			// 产热/蓄热速度与房间容积挂钩（大房间空气热容大、爬温更慢；小室约 5.8%/s，中型约 2.8%/s，大厅约 1.2%/s）
+			int vol = Math.max(1, this.volume);
+			float inertiaRate = 0.058F / (1.0F + (float) Math.pow(Math.max(0, vol - 48) / 140.0D, 0.55D));
+			if(inertiaRate < 0.012F) inertiaRate = 0.012F;
+			else if(inertiaRate > 0.058F) inertiaRate = 0.058F;
+			float stepRate = (targetTemp < this.dynamicTempC) ? Math.min(0.085F, inertiaRate * 1.45F) : inertiaRate;
+			this.dynamicTempC += (targetTemp - this.dynamicTempC) * stepRate;
 		}
 		// 主动制冷、相变冷源与液态喷淋冷量自然衰减，必须持续供冷才能压住深层极热
 		this.activeCoolingDeltaC *= 0.85F;

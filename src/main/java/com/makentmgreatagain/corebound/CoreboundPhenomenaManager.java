@@ -83,9 +83,13 @@ public final class CoreboundPhenomenaManager {
 	public static final float QUAKE_OVERHANG_SAFE_BLAST_RES = 25.0F;
 	/** 单根着地抗爆 > 15 承重柱可托护的同层水平最大跨度（3 格 → 柱距 ≤ 6 格稳固）。 */
 	public static final int SHORING_HORIZONTAL_SPAN = 3;
-	private static final int MAX_GLOBAL_PENDING_COLLAPSES = 320;
-	private static final int MAX_ACTIVE_FALLING_NEARBY = 48;
-	private static final int MAX_FALLING_SPAWN_PER_TICK = 12;
+	private static final int MAX_GLOBAL_PENDING_COLLAPSES = 240;
+	private static final int MAX_ACTIVE_FALLING_NEARBY = 24;
+	private static final int MAX_FALLING_SPAWN_PER_TICK = 8;
+	/** 每 4 tick 合批释放一批到期坍塌块，让客户端把同子区块的多次方块变更合并为 1 次网格重建（室内 FPS 优化）。 */
+	private static final long COLLAPSE_BATCH_MASK = 3L;
+	/** 每 tick 最多发送 2 处坍塌预警烟雾粒子包，避免大面积预警期间粒子与网络包洪泛。 */
+	private static final int MAX_WARNING_CUES_PER_TICK = 2;
 	private static final int QUAKE_SCAN_RADIUS_XZ = 14;
 	private static final int QUAKE_SCAN_COLS_TOTAL = (QUAKE_SCAN_RADIUS_XZ * 2 + 1) * (QUAKE_SCAN_RADIUS_XZ * 2 + 1); // 841 = 29*29
 	private static final int QUAKE_SCAN_PERM_STEP = 31; // 质数且与 841 互素
@@ -606,13 +610,15 @@ public final class CoreboundPhenomenaManager {
 				p.velocityChanged = true;
 			}
 
-			// 2) 未支护天然空腔松动落石（1~5 级严厉缩放：3~9 块，偶带富矿）
+			// 2) 未支护天然空腔松动落石（仅室外洞穴触发；密闭室内/落日七号舱内跳过，避免震落舱外看不见的岩块反复触发室内子区块网格重建）
 			UUID uid = p.getUniqueID();
-			int maxDrops = 2 + Math.round(qLevel * 1.4F);
-			int dropped = st.looseRockCount.containsKey(uid) ? st.looseRockCount.get(uid).intValue() : 0;
-			if(dropped < maxDrops && RAND.nextFloat() < Math.min(0.85F, 0.25F + qLevel * 0.12F)) {
-				if(tryDropCavernLooseRock(world, px, py, pz)) {
-					st.looseRockCount.put(uid, Integer.valueOf(dropped + 1));
+			if(!inRoom && !CoreboundBaseBuilder.isInsideIntactHull(px, py + 1, pz)) {
+				int maxDrops = 2 + Math.round(qLevel * 1.4F);
+				int dropped = st.looseRockCount.containsKey(uid) ? st.looseRockCount.get(uid).intValue() : 0;
+				if(dropped < maxDrops && RAND.nextFloat() < Math.min(0.85F, 0.25F + qLevel * 0.12F)) {
+					if(tryDropCavernLooseRock(world, px, py, pz)) {
+						st.looseRockCount.put(uid, Integer.valueOf(dropped + 1));
+					}
 				}
 			}
 
@@ -810,6 +816,11 @@ public final class CoreboundPhenomenaManager {
 			int px = MathHelper.floor_double(p.posX);
 			int py = MathHelper.floor_double(p.posY);
 			int pz = MathHelper.floor_double(p.posZ);
+			int eyeY = MathHelper.floor_double(p.posY + p.getEyeHeight());
+			EuropaCleanRoomManager.RoomBoundsView roomView = EuropaCleanRoomManager.getRoomAndBoundsAt(world, px, eyeY, pz);
+			boolean inSealedRoom = (roomView != null && roomView.cells != null && !roomView.cells.isEmpty());
+			boolean inHull = CoreboundBaseBuilder.isInsideIntactHull(px, eyeY, pz);
+			int warningEmittedThisTick = 0;
 
 			// 性能硬闸：每 20 tick 查一次周边 24 格活跃下坠方块数，达上限时暂停 1 秒不继续入队（全程零掉落物实体）
 			if(((wt + pi) % 20L) == 0L) {
@@ -863,6 +874,11 @@ public final class CoreboundPhenomenaManager {
 					boolean isNat = isNaturalCoreboundGeoBlock(b);
 					if(isNat && natUsed >= maxNaturalPerPlayer) continue;
 					if(!isNat && fragUsed >= maxFragilePerPlayer) continue;
+					// 室内 FPS 关键优化：处于密闭室内时，只检查属于本房间内部空间的悬空块（室内浮空泥土桥照塌，
+					// 但彻底跳过隔着实心舱壁/墙体之外的洞穴岩壁，杜绝无意义的室内重型子区块网格重建）；
+					// 未封门但在落日七号主舱内时同样跳过舱壳外的天然洞壁
+					if(inSealedRoom && !roomView.cells.contains(tx, ty - 1, tz)) continue;
+					if(!inSealedRoom && inHull && isNat && !CoreboundBaseBuilder.isInsideIntactHull(tx, ty - 1, tz)) continue;
 
 					long key = packPos(tx, ty, tz);
 					if(PENDING_COLLAPSES.containsKey(Long.valueOf(key))) continue;
@@ -873,7 +889,10 @@ public final class CoreboundPhenomenaManager {
 					int delay = minDelayTicks + RAND.nextInt(maxDelayTicks - minDelayTicks + 1);
 					PENDING_COLLAPSES.put(Long.valueOf(key),
 							new PendingCollapse(dim, tx, ty, tz, delay, (byte) 0, true, qLevel));
-					emitCollapseWarningCue(world, tx, ty, tz, 0.55F);
+					if(warningEmittedThisTick < MAX_WARNING_CUES_PER_TICK) {
+						emitCollapseWarningCue(world, tx, ty, tz, 0.55F);
+						warningEmittedThisTick++;
+					}
 					if(isNat) {
 						natUsed++;
 						natAdded++;
@@ -904,14 +923,18 @@ public final class CoreboundPhenomenaManager {
 	private static void tickPendingCollapses(World world) {
 		if(PENDING_COLLAPSES.isEmpty()) return;
 		int dim = world.provider.dimensionId;
+		boolean batchReleaseTick = ((world.getTotalWorldTime() & COLLAPSE_BATCH_MASK) == 0L);
 		int spawnedFallingThisTick = 0;
+		int warningEmittedThisTick = 0;
 		List<PendingCollapse> chainToAdd = null;
 
 		Iterator<PendingCollapse> it = PENDING_COLLAPSES.values().iterator();
 		while(it.hasNext()) {
 			PendingCollapse pc = it.next();
 			if(pc == null || pc.dimId != dim) continue;
-			pc.ticksLeft--;
+			if(pc.ticksLeft > 0) {
+				pc.ticksLeft--;
+			}
 
 			if(pc.ticksLeft > 0) {
 				if((pc.ticksLeft % 20) == 0) {
@@ -922,8 +945,16 @@ public final class CoreboundPhenomenaManager {
 						it.remove();
 						continue;
 					}
-					emitCollapseWarningCue(world, pc.x, pc.y, pc.z, 0.38F);
+					if(warningEmittedThisTick < MAX_WARNING_CUES_PER_TICK) {
+						emitCollapseWarningCue(world, pc.x, pc.y, pc.z, 0.38F);
+						warningEmittedThisTick++;
+					}
 				}
+				continue;
+			}
+
+			// 合批节拍释放：非合批 tick 或本批配额已满时稍候 ≤3 tick，与邻块同帧合批坍塌以大幅减少客户端子区块重编次数
+			if(!batchReleaseTick || spawnedFallingThisTick >= MAX_FALLING_SPAWN_PER_TICK) {
 				continue;
 			}
 
@@ -940,8 +971,7 @@ public final class CoreboundPhenomenaManager {
 				collectChainCollapseBlocks(world, dim, pc.x, pc.y, pc.z, pc.quakeLevel, chainToAdd);
 			}
 
-			boolean allowFallingEntity = (spawnedFallingThisTick < MAX_FALLING_SPAWN_PER_TICK);
-			if(executeSingleBlockCollapse(world, pc.x, pc.y, pc.z, allowFallingEntity)) {
+			if(executeSingleBlockCollapse(world, pc.x, pc.y, pc.z, true)) {
 				spawnedFallingThisTick++;
 			}
 		}

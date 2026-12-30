@@ -133,23 +133,28 @@ public final class EuropaMachineEnvHook {
 
 	// ---- 1. 冷却塔全局禁用 ----
 
-	/** 由 ASM 注入 {@link TileEntityCondenser#extraCondition(int)}：欧罗巴内禁用辅助/大型冷却塔；落日七号中 ≥150°C 过热停机所有冷凝器/冷却塔。 */
+	/** 由 ASM 注入 {@link TileEntityCondenser#extraCondition(int)}：欧罗巴与落日七号内禁用辅助/大型冷却塔；落日七号中 ≥150°C 过热停机所有冷凝器/冷却塔。 */
 	public static boolean isBlockedCoolingTower(TileEntity te) {
 		if(te == null || te.getWorldObj() == null) return false;
 		if(com.makentmgreatagain.corebound.CoreboundMode.isServerSaveActive()
 				&& com.makentmgreatagain.corebound.CoreboundThermalEngine.isMachineOverheatPaused(te)) {
 			return true;
 		}
-		if(!EuropaLostMode.isEuropaWorld(te.getWorldObj())) return false;
+		if(!isAnoxicWorld(te.getWorldObj())) return false;
 		return (te instanceof TileEntityTowerSmall) || (te instanceof TileEntityTowerLarge);
 	}
 
 	/** 由 ASM 注入 {@code MachineTowerSmall.printHook} / {@code MachineTowerLarge.printHook}：在冷却塔准星 HUD 追加禁用原因。 */
 	@SideOnly(Side.CLIENT)
 	public static void appendCoolingTowerOverlay(World world, List<String> lines) {
-		if(world == null || lines == null || !EuropaLostMode.isEuropaWorld(world)) return;
-		lines.add(EnumChatFormatting.RED + StatCollector.translateToLocal("mnga.europa.machine.cooling_tower_hud1"));
-		lines.add(EnumChatFormatting.GOLD + StatCollector.translateToLocal("mnga.europa.machine.cooling_tower_hud2"));
+		if(world == null || lines == null) return;
+		if(EuropaLostMode.isEuropaWorld(world)) {
+			lines.add(EnumChatFormatting.RED + StatCollector.translateToLocal("mnga.europa.machine.cooling_tower_hud1"));
+			lines.add(EnumChatFormatting.GOLD + StatCollector.translateToLocal("mnga.europa.machine.cooling_tower_hud2"));
+		} else if(com.makentmgreatagain.corebound.CoreboundMode.isCoreboundWorld(world)) {
+			lines.add(EnumChatFormatting.RED + StatCollector.translateToLocal("mnga.corebound.machine.cooling_tower_hud1"));
+			lines.add(EnumChatFormatting.GOLD + StatCollector.translateToLocal("mnga.corebound.machine.cooling_tower_hud2"));
+		}
 	}
 
 	// ---- 2. 精密与化工类机器（仅限达标正压洁净室） ----
@@ -259,23 +264,28 @@ public final class EuropaMachineEnvHook {
 		return 140.0F; // 高炉（遗留）、火力发电机、砖砌炉、铁炉、原版熔炉等中小型燃烧炉
 	}
 
+	private static boolean isAnoxicWorld(World world) {
+		return EuropaLostMode.isEuropaWorld(world)
+				|| com.makentmgreatagain.corebound.CoreboundMode.isCoreboundWorld(world);
+	}
+
 	/**
 	 * 航天版专用统一入口：由 ASM 注入 {@code TileEntityMachineBase.breatheAir(World, int, int, int, int)}。
 	 * 返回值编码：{@code -1} = 交回航天版原逻辑；{@code 0} = 缺氧/高 CO2 拒行；{@code 1} = 达标密闭室准行并已扣氧产 CO2。
 	 */
 	public static int interceptSpaceBreatheAir(World world, int x, int y, int z, int amount) {
 		if(world == null || world.provider == null) return -1;
-		boolean isEuropa = EuropaLostMode.isEuropaWorld(world);
-		if(!isEuropa && !EuropaSpaceCompat.isSpaceModLoaded()) return -1;
-		if(world.isRemote) return isEuropa ? 1 : -1;
+		boolean isAnoxic = isAnoxicWorld(world);
+		if(!isAnoxic && !EuropaSpaceCompat.isSpaceModLoaded()) return -1;
+		if(world.isRemote) return isAnoxic ? 1 : -1;
 
 		boolean hasRooms = EuropaCleanRoomManager.hasAnyRoomsInDimension(world.provider.dimensionId);
 		EuropaRoomAtmosphere room = hasRooms ? findRoomAtMachine(world, x, y, z) : null;
 		TileEntity te = null;
 		boolean teLoaded = false;
 		if(room == null) {
-			if(!isEuropa) {
-				// 非欧罗巴星球（含地球）：仅在机器实际燃烧耗氧时按 1 Hz 错峰探测是否处于严格密闭空间，
+			if(!isAnoxic) {
+				// 非无氧星球（含地球）：仅在机器实际燃烧耗氧时按 1 Hz 错峰探测是否处于严格密闭空间，
 				// 受露天秒拒 + 8 秒 4×4×4 粗粒度负缓存 + 全局 2 BFS/tick 预算保护，非密闭/露天几乎零开销
 				if(((world.getTotalWorldTime() + x + z) % 20L) == 0L) {
 					te = world.blockExists(x, y, z) ? world.getTileEntity(x, y, z) : null;
@@ -387,7 +397,7 @@ public final class EuropaMachineEnvHook {
 	public static boolean filterBaseCombustionFlag(TileEntity te, boolean flag) {
 		if(!flag || HAS_SPACE_BREATHE_AIR) return flag;
 		if(te == null || te.getWorldObj() == null || te.getWorldObj().isRemote) return flag;
-		if(!EuropaLostMode.isEuropaWorld(te.getWorldObj())) return flag;
+		if(!isAnoxicWorld(te.getWorldObj())) return flag;
 
 		boolean consumeNow = true;
 		if(te instanceof TileEntityHeaterOilburner) {
@@ -472,7 +482,7 @@ public final class EuropaMachineEnvHook {
 		if(!wasOn || HAS_SPACE_BREATHE_AIR || te == null || te.getWorldObj() == null || te.getWorldObj().isRemote) {
 			return wasOn;
 		}
-		if(!EuropaLostMode.isEuropaWorld(te.getWorldObj())) {
+		if(!isAnoxicWorld(te.getWorldObj())) {
 			return wasOn;
 		}
 		boolean activelyBurning = te.heatEnergy < te.getMaxHeat();
@@ -505,8 +515,8 @@ public final class EuropaMachineEnvHook {
 		if(!canSmelt) return false;
 		if(furnace == null || furnace.getWorldObj() == null || furnace.getWorldObj().isRemote) return true;
 		World world = furnace.getWorldObj();
-		boolean isEuropa = EuropaLostMode.isEuropaWorld(world);
-		if(!isEuropa && !EuropaSpaceCompat.isSpaceModLoaded()) {
+		boolean isAnoxic = isAnoxicWorld(world);
+		if(!isAnoxic && !EuropaSpaceCompat.isSpaceModLoaded()) {
 			return true;
 		}
 		ItemStack fuel = furnace.getStackInSlot(1);
@@ -520,15 +530,15 @@ public final class EuropaMachineEnvHook {
 	public static boolean consumeCombustionOxygen(TileEntity te, boolean consumeNow) {
 		if(te == null || te.getWorldObj() == null || te.getWorldObj().isRemote) return true;
 		World world = te.getWorldObj();
-		boolean isEuropa = EuropaLostMode.isEuropaWorld(world);
-		if(!isEuropa && (!EuropaSpaceCompat.isSpaceModLoaded() || world.provider == null)) {
+		boolean isAnoxic = isAnoxicWorld(world);
+		if(!isAnoxic && (!EuropaSpaceCompat.isSpaceModLoaded() || world.provider == null)) {
 			return true;
 		}
 
 		boolean hasRooms = world.provider != null && EuropaCleanRoomManager.hasAnyRoomsInDimension(world.provider.dimensionId);
 		EuropaRoomAtmosphere room = hasRooms ? findRoomAtMachine(world, te.xCoord, te.yCoord, te.zCoord) : null;
 		if(room == null) {
-			if(!isEuropa) {
+			if(!isAnoxic) {
 				if(consumeNow && ((world.getTotalWorldTime() + te.xCoord + te.zCoord) % 20L) == 0L) {
 					room = EuropaCleanRoomManager.tryActivateRoomForMachine(world, te.xCoord, te.yCoord, te.zCoord, 3, 160L);
 				}

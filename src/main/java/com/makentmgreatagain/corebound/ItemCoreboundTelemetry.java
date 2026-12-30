@@ -73,7 +73,7 @@ public class ItemCoreboundTelemetry extends Item {
 			EuropaRoomAtmosphere room = (view != null) ? view.atmosphere : null;
 
 			int tempC = Math.round(room != null
-					? CoreboundRoomPhysics.sampleRoomTempAtHeight(room, pyEye, view.minY, view.maxY, outdoorTemp)
+					? CoreboundThermalEngine.queryRoomTempAt(world, px, pyEye, pz, view, outdoorTemp)
 					: outdoorTemp);
 			float bar = outdoorBar;
 			String shelterKey = "mnga.corebound.hud.shelter_outdoor";

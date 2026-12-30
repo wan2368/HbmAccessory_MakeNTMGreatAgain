@@ -54,18 +54,20 @@ public final class ScrubberRangeRenderer {
 	private static final class LeakEntry {
 		final int dim;
 		final int coreX, coreY, coreZ;
+		final double guideOffsetY;
 		final int primaryX, primaryY, primaryZ;
 		final int[] blocks;
 		final long startMs;
 		final long expireMs;
 
-		LeakEntry(int dim, int coreX, int coreY, int coreZ,
+		LeakEntry(int dim, int coreX, int coreY, int coreZ, double guideOffsetY,
 				int primaryX, int primaryY, int primaryZ, int[] blocks,
 				long startMs, long expireMs) {
 			this.dim = dim;
 			this.coreX = coreX;
 			this.coreY = coreY;
 			this.coreZ = coreZ;
+			this.guideOffsetY = guideOffsetY;
 			this.primaryX = primaryX;
 			this.primaryY = primaryY;
 			this.primaryZ = primaryZ;
@@ -74,6 +76,8 @@ public final class ScrubberRangeRenderer {
 			this.expireMs = expireMs;
 		}
 	}
+
+	private static final long HANDHELD_LEAK_KEY = Long.MIN_VALUE;
 
 	private static final Map<Long, Entry> ACTIVE = new LinkedHashMap<Long, Entry>();
 	private static final Map<Long, LeakEntry> ACTIVE_LEAKS = new LinkedHashMap<Long, LeakEntry>();
@@ -106,7 +110,24 @@ public final class ScrubberRangeRenderer {
 		long key = EuropaCleanRoomManager.packPos(coreX, coreY, coreZ);
 		synchronized(ACTIVE) {
 			ACTIVE_LEAKS.put(Long.valueOf(key), new LeakEntry(
-					dim, coreX, coreY, coreZ, primaryX, primaryY, primaryZ, copy, now, now + dur));
+					dim, coreX, coreY, coreZ, 2.5D, primaryX, primaryY, primaryZ, copy, now, now + dur));
+		}
+	}
+
+	/** 手持大气分析仪潜行右键扫描漏气标红（复用与洗涤机完全一致的红色穿墙高亮；传空数组时立即清除旧手持标红）。 */
+	public static void highlightHandheldLeakBlocks(int dim, int originX, int originY, int originZ,
+			int primaryX, int primaryY, int primaryZ, int[] leakBlocks, long durationMs) {
+		synchronized(ACTIVE) {
+			if(leakBlocks == null || leakBlocks.length < 3 || durationMs <= 0L) {
+				ACTIVE_LEAKS.remove(Long.valueOf(HANDHELD_LEAK_KEY));
+				return;
+			}
+			int[] copy = new int[leakBlocks.length];
+			System.arraycopy(leakBlocks, 0, copy, 0, leakBlocks.length);
+			long now = Minecraft.getSystemTime();
+			long dur = Math.max(500L, durationMs);
+			ACTIVE_LEAKS.put(Long.valueOf(HANDHELD_LEAK_KEY), new LeakEntry(
+					dim, originX, originY, originZ, 0.25D, primaryX, primaryY, primaryZ, copy, now, now + dur));
 		}
 	}
 
@@ -205,11 +226,11 @@ public final class ScrubberRangeRenderer {
 		}
 		t.draw();
 
-		// 3. 从洗涤机顶部指向主缺口的红色穿墙引导线，方便大厂房一眼找到具体缺口
+		// 3. 从洗涤机顶部/扫描原点指向主缺口的红色穿墙引导线，方便大厂房一眼找到具体缺口
 		GL11.glLineWidth(2.0F);
 		t.startDrawing(GL11.GL_LINES);
 		t.setColorRGBA_F(1.0F, 0.18F, 0.14F, 0.78F * pulse * fade);
-		t.addVertex(le.coreX + 0.5D - cx, le.coreY + 2.5D - cy, le.coreZ + 0.5D - cz);
+		t.addVertex(le.coreX + 0.5D - cx, le.coreY + le.guideOffsetY - cy, le.coreZ + 0.5D - cz);
 		t.addVertex(le.primaryX + 0.5D - cx, le.primaryY + 0.5D - cy, le.primaryZ + 0.5D - cz);
 		t.draw();
 	}

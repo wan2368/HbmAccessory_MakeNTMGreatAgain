@@ -145,6 +145,10 @@ public class MakeNTMGreatAgain implements IGuiHandler {
     public static final int GUI_ACID_ORE_WASHER = 29;
     /** GUI ID：相控阵激光采矿机 */
     public static final int GUI_PHASED_ARRAY_LASER_MINER = 30;
+    /** GUI ID：气体吸收冷却塔 */
+    public static final int GUI_GAS_HEAT_EXCHANGE_COOLER = 31;
+    /** GUI ID：气体收集塔 */
+    public static final int GUI_GAS_COLLECTION_TOWER = 32;
 
     /** 让 Forge 把"打开 GUI"转发到本模组实例 */
     public void registerGuiHandler() {
@@ -326,6 +330,18 @@ public class MakeNTMGreatAgain implements IGuiHandler {
             if(world.getTileEntity(x, y, z) instanceof com.makentmgreatagain.tileentity.TileEntityPhasedArrayLaserMiner) {
                 return new com.makentmgreatagain.container.ContainerPhasedArrayLaserMiner(player.inventory,
                         (com.makentmgreatagain.tileentity.TileEntityPhasedArrayLaserMiner) world.getTileEntity(x, y, z));
+            }
+        }
+        if(id == GUI_GAS_HEAT_EXCHANGE_COOLER) {
+            if(world.getTileEntity(x, y, z) instanceof com.makentmgreatagain.tileentity.TileEntityGasHeatExchangeCooler) {
+                return new com.makentmgreatagain.container.ContainerGasHeatExchangeCooler(player.inventory,
+                        (com.makentmgreatagain.tileentity.TileEntityGasHeatExchangeCooler) world.getTileEntity(x, y, z));
+            }
+        }
+        if(id == GUI_GAS_COLLECTION_TOWER) {
+            if(world.getTileEntity(x, y, z) instanceof com.makentmgreatagain.tileentity.TileEntityGasCollectionTower) {
+                return new com.makentmgreatagain.container.ContainerGasCollectionTower(player.inventory,
+                        (com.makentmgreatagain.tileentity.TileEntityGasCollectionTower) world.getTileEntity(x, y, z));
             }
         }
         return null;
@@ -707,6 +723,8 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 				ModRecipes.addAcidOreWasherAssemblyRecipe();              // 工业酸洗洗矿机
 				ModRecipes.addUndergroundDrillAssemblyRecipe();           // 地下开采钻
 				ModRecipes.addPhasedArrayLaserMinerAssemblyRecipe();      // 相控阵激光采矿机
+				ModRecipes.addGasHeatExchangeCoolerAssemblyRecipe();      // 气体吸收冷却塔
+				ModRecipes.addGasCollectionTowerAssemblyRecipe();         // 气体收集塔
 				com.makentmgreatagain.recipes.GiantFloraRecipes.addAssemblyRecipes(); // 辣椒素罐装凝固汽油B
 				com.makentmgreatagain.europa.EuropaSaveRecipeController.onRecipesReloaded(recipeClassName);
 				}
@@ -777,6 +795,8 @@ public class MakeNTMGreatAgain implements IGuiHandler {
     @EventHandler
     public void loadComplete(FMLLoadCompleteEvent event) {
         // 所有模组的 postInit 都跑完了，这时候再重建大型机的配方表并同步 NEI 快照，保证本体表 + 独占配方 + 欧罗巴分层都对齐
+        com.makentmgreatagain.recipes.GasHeatExchangeCoolerRecipes.init();
+        com.makentmgreatagain.recipes.GasCollectionTowerRecipes.init();
         LargeChemicalFactoryRecipes.invalidate();
         LargeChemicalFactoryRecipes.get();
         proxy.refreshNEIRecipes();

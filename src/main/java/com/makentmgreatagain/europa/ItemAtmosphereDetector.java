@@ -3,9 +3,11 @@ package com.makentmgreatagain.europa;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 
 import com.hbm.handler.pollution.PollutionHandler;
 import com.hbm.handler.pollution.PollutionHandler.PollutionType;
@@ -16,11 +18,14 @@ import com.makentmgreatagain.ModCreativeTabs;
 import com.makentmgreatagain.corebound.CoreboundEnvironmentManager;
 import com.makentmgreatagain.corebound.CoreboundMode;
 import com.makentmgreatagain.init.ModItems;
+import com.makentmgreatagain.init.ModNetwork;
+import com.makentmgreatagain.packet.AtmosphereLeakScanPacket;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ChatComponentText;
@@ -158,13 +163,131 @@ public class ItemAtmosphereDetector extends Item {
 		return true;
 	}
 
+	/** 服务端逐玩家气密扫描防连点冷却（20 tick = 1 秒，保护多人服免受高频 BFS 滥用）。 */
+	private static final long SCAN_COOLDOWN_TICKS = 20L;
+	/** 漏气标红高亮持续时长（10 秒，与正压空气洗涤机风格一致且便于大型厂房走位封堵）。 */
+	private static final int LEAK_HIGHLIGHT_DURATION_MS = 10000;
+	private static final Map<UUID, Long> LAST_SCAN_TICK = new HashMap<UUID, Long>();
+
 	@Override
 	public ItemStack onItemRightClick(ItemStack stack, World world, EntityPlayer player) {
 		if(!world.isRemote) {
-			world.playSoundAtEntity(player, "hbm:item.techBoop", 1.0F, 1.0F);
-			printDetailedReport(world, player);
+			if(player.isSneaking()) {
+				performAirtightScan(world, player);
+			} else {
+				world.playSoundAtEntity(player, "hbm:item.techBoop", 1.0F, 1.0F);
+				printDetailedReport(world, player);
+			}
 		}
 		return stack;
+	}
+
+	/** 潜行右键：高精度扫描玩家当前所处腔体的气密性，并定向同步至客户端穿墙标红所有检测到的漏气破口。 */
+	private static void performAirtightScan(World world, EntityPlayer player) {
+		if(world == null || player == null || world.provider == null) return;
+		long nowTick = world.getTotalWorldTime();
+		UUID uid = player.getUniqueID();
+		synchronized(LAST_SCAN_TICK) {
+			Long prev = LAST_SCAN_TICK.get(uid);
+			if(prev != null && nowTick >= prev.longValue() && (nowTick - prev.longValue()) < SCAN_COOLDOWN_TICKS) {
+				return;
+			}
+			if(LAST_SCAN_TICK.size() > 256) {
+				LAST_SCAN_TICK.clear();
+			}
+			LAST_SCAN_TICK.put(uid, Long.valueOf(nowTick));
+		}
+
+		int px = MathHelper.floor_double(player.posX);
+		int py = MathHelper.floor_double(player.posY + player.getEyeHeight());
+		int pz = MathHelper.floor_double(player.posZ);
+		int dim = world.provider.dimensionId;
+
+		EuropaCleanRoomManager.SealResult res = EuropaCleanRoomManager.scanAirtightnessDetailed(world, px, py, pz);
+
+		if(res.sealed) {
+			world.playSoundAtEntity(player, "hbm:item.techBoop", 0.95F, 1.28F);
+			sendLeakHighlightPacket(player, dim, px, py, pz, px, py, pz, null, 0);
+			EuropaCleanRoomManager.CleanCellVolume vol = res.cells;
+			sendLine(player, EnumChatFormatting.GREEN, "item.atmosphere_detector.scan.sealed",
+					Integer.valueOf(vol.size()),
+					Integer.valueOf(vol.getSizeX()),
+					Integer.valueOf(vol.getSizeY()),
+					Integer.valueOf(vol.getSizeZ()));
+			return;
+		}
+
+		if(res.isSolidBlocked()) {
+			world.playSoundAtEntity(player, "hbm:item.techBleep", 0.65F, 0.75F);
+			sendLeakHighlightPacket(player, dim, px, py, pz, px, py, pz, null, 0);
+			sendLine(player, EnumChatFormatting.YELLOW, "item.atmosphere_detector.scan.solid");
+			return;
+		}
+
+		if(res.isUnloaded()) {
+			world.playSoundAtEntity(player, "hbm:item.techBleep", 0.65F, 0.80F);
+			sendLeakHighlightPacket(player, dim, px, py, pz, px, py, pz, null, 0);
+			sendLine(player, EnumChatFormatting.YELLOW, "item.atmosphere_detector.scan.unloaded");
+			return;
+		}
+
+		if(res.isOutdoor()) {
+			world.playSoundAtEntity(player, "hbm:item.techBleep", 0.75F, 0.82F);
+			sendLeakHighlightPacket(player, dim, px, py, pz, px, py, pz, null, 0);
+			sendLine(player, EnumChatFormatting.YELLOW, "item.atmosphere_detector.scan.outdoor");
+			return;
+		}
+
+		if(res.isOversized()) {
+			world.playSoundAtEntity(player, "hbm:item.techBleep", 0.85F, 0.78F);
+			sendLeakHighlightPacket(player, dim, px, py, pz, res.leakX, res.leakY, res.leakZ,
+					res.leakBlocks, LEAK_HIGHLIGHT_DURATION_MS);
+			sendLine(player, EnumChatFormatting.GOLD, "item.atmosphere_detector.scan.oversized",
+					Integer.valueOf(res.leakX), Integer.valueOf(res.leakY), Integer.valueOf(res.leakZ));
+			return;
+		}
+
+		// FAIL_LEAK：标红破口方块并输出精确坐标、距离与破口成因诊断
+		world.playSoundAtEntity(player, "hbm:item.techBleep", 0.90F, 0.90F);
+		sendLeakHighlightPacket(player, dim, px, py, pz, res.leakX, res.leakY, res.leakZ,
+				res.leakBlocks, LEAK_HIGHLIGHT_DURATION_MS);
+
+		int dist = (int) Math.round(Math.sqrt(
+				(res.leakX - px) * (res.leakX - px)
+				+ (res.leakY - py) * (res.leakY - py)
+				+ (res.leakZ - pz) * (res.leakZ - pz)));
+		int blockCount = res.getBreachBlockCount();
+		if(res.breachSiteCount > 1) {
+			sendLine(player, EnumChatFormatting.RED, "item.atmosphere_detector.scan.leak_multi",
+					Integer.valueOf(res.breachSiteCount),
+					Integer.valueOf(res.leakX), Integer.valueOf(res.leakY), Integer.valueOf(res.leakZ),
+					Integer.valueOf(dist), Integer.valueOf(blockCount));
+		} else {
+			sendLine(player, EnumChatFormatting.RED, "item.atmosphere_detector.scan.leak",
+					Integer.valueOf(res.leakX), Integer.valueOf(res.leakY), Integer.valueOf(res.leakZ),
+					Integer.valueOf(dist), Integer.valueOf(blockCount));
+		}
+
+		int reason = EuropaCleanRoomManager.diagnoseLeakBlockReason(world, res.leakX, res.leakY, res.leakZ);
+		if(reason == EuropaCleanRoomManager.LEAK_REASON_OPEN_DOOR) {
+			sendLine(player, EnumChatFormatting.GOLD, "item.atmosphere_detector.scan.reason.open_door");
+		} else if(reason == EuropaCleanRoomManager.LEAK_REASON_LOW_PRESSURE_MAT) {
+			sendLine(player, EnumChatFormatting.GOLD, "item.atmosphere_detector.scan.reason.low_pressure");
+		} else if(reason == EuropaCleanRoomManager.LEAK_REASON_NON_AIRTIGHT) {
+			sendLine(player, EnumChatFormatting.GOLD, "item.atmosphere_detector.scan.reason.non_airtight");
+		}
+	}
+
+	private static void sendLeakHighlightPacket(EntityPlayer player, int dim,
+			int originX, int originY, int originZ,
+			int primaryX, int primaryY, int primaryZ,
+			int[] leakBlocks, int durationMs) {
+		if(player instanceof EntityPlayerMP && ModNetwork.NETWORK != null) {
+			ModNetwork.NETWORK.sendTo(
+					new AtmosphereLeakScanPacket(dim, originX, originY, originZ,
+							primaryX, primaryY, primaryZ, leakBlocks, durationMs),
+					(EntityPlayerMP) player);
+		}
 	}
 
 	private static void printDetailedReport(World world, EntityPlayer player) {
@@ -437,5 +560,6 @@ public class ItemAtmosphereDetector extends Item {
 	@SuppressWarnings({ "rawtypes", "unchecked" })
 	public void addInformation(ItemStack stack, EntityPlayer player, List list, boolean ext) {
 		list.add(EnumChatFormatting.GRAY + StatCollector.translateToLocal("item.atmosphere_detector.desc1"));
+		list.add(EnumChatFormatting.AQUA + StatCollector.translateToLocal("item.atmosphere_detector.desc2"));
 	}
 }

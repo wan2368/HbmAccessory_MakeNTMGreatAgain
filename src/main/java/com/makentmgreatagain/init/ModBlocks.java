@@ -159,6 +159,10 @@ public class ModBlocks {
 	public static Block heatex_reborn;
 	/** 流体冷却机（3×3×7 多方块，6 个电力/流体通用接口；目前只有外壳、储罐与接口，内部逻辑待实现） */
 	public static Block machine_fluid_cooler;
+	/** 气体吸收冷却塔（2×2×2 多方块，四档流体冷媒 + 三档固态应急制冷，适配落日七号热力学引擎） */
+	public static Block machine_gas_heat_exchange_cooler;
+	/** 气体收集塔（2×6×2 多方块，全星球大气高通量直采 + 湿法化学/深冷吸收） */
+	public static Block machine_gas_collection_tower;
 	/** 混合催化分馏塔（5×5×6，8 个流体口） */
 	public static Block machine_hybrid_catalytic_fraction_tower;
 	/** 大型催化化工厂（8×4×8，36 个「流体 + 物品 + 电力」通用接口） */
@@ -905,6 +909,32 @@ public class ModBlocks {
 
 		GameRegistry.registerBlock(machine_fluid_cooler, "machine_fluid_cooler");
 		GameRegistry.registerTileEntity(TileEntityFluidCooler.class, "makentmgreatagain.machine_fluid_cooler");
+
+		// 气体吸收冷却塔（2×2×2 多方块）
+		machine_gas_heat_exchange_cooler = ((Block) new com.makentmgreatagain.blocks.BlockGasHeatExchangeCooler())
+			.setBlockName("machine_gas_heat_exchange_cooler")
+			.setBlockTextureName("minecraft:iron_block")
+			.setHardness(5.0F)
+			.setResistance(15.0F)
+			.setCreativeTab(ModCreativeTabs.TAB_MACHINES);
+		machine_gas_heat_exchange_cooler.setHarvestLevel("pickaxe", 2);
+
+		GameRegistry.registerBlock(machine_gas_heat_exchange_cooler, "machine_gas_heat_exchange_cooler");
+		GameRegistry.registerTileEntity(com.makentmgreatagain.tileentity.TileEntityGasHeatExchangeCooler.class,
+				"makentmgreatagain.machine_gas_heat_exchange_cooler");
+
+		// 气体收集塔（2×6×2 多方块）
+		machine_gas_collection_tower = ((Block) new com.makentmgreatagain.blocks.BlockGasCollectionTower())
+			.setBlockName("machine_gas_collection_tower")
+			.setBlockTextureName("minecraft:iron_block")
+			.setHardness(5.0F)
+			.setResistance(15.0F)
+			.setCreativeTab(ModCreativeTabs.TAB_MACHINES);
+		machine_gas_collection_tower.setHarvestLevel("pickaxe", 2);
+
+		GameRegistry.registerBlock(machine_gas_collection_tower, "machine_gas_collection_tower");
+		GameRegistry.registerTileEntity(com.makentmgreatagain.tileentity.TileEntityGasCollectionTower.class,
+				"makentmgreatagain.machine_gas_collection_tower");
 
 		// 小型钢排液管（单方块，容量 1000 mB，四侧可接流体，顶底不可接）
 		machine_drain = ((Block) new BlockMachineDrain())

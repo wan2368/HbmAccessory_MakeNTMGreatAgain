@@ -546,6 +546,18 @@ public class CommonProxy {
 			int primaryX, int primaryY, int primaryZ, int[] leakBlocks, long durationMs) {
 	}
 
+	/** 穿墙标红高亮手持大气分析仪扫描到的漏气破口方块（空数组表示清除旧手持扫描标红；仅客户端生效）。 */
+	public void highlightHandheldAtmosphereLeaks(int dim, int originX, int originY, int originZ,
+			int primaryX, int primaryY, int primaryZ, int[] leakBlocks, long durationMs) {
+	}
+
+	/** 同步热源探测仪 3D 热成像标亮与 2D 极简热岛冷室轮廓（仅客户端生效，专用服务端空实现）。 */
+	public void applyThermalScannerOverlay(int dim, int originX, int originY, int originZ,
+			int durationMs, boolean drawGuideToFirstHot,
+			boolean hasRoomBounds, int roomMinX, int roomMinZ, int roomMaxX, int roomMaxZ, int roomTempC,
+			int[] hotBlocks, int[] weakBlocks, int[] coldBlocks) {
+	}
+
 	/** 刷新客户端 NEI 配方快照缓存（专用服务端空实现，避免加载任何 NEI 客户端类）。 */
 	public void refreshNEIRecipes() {
 	}

@@ -463,20 +463,30 @@ public class CoreboundEventHandler {
 		if(event == null || event.world == null || event.world.isRemote || event.entityPlayer == null) return;
 		if(!CoreboundMode.isCoreboundWorld(event.world)) return;
 
-		// 玩家右键处于 ≥220°C 过热锁定态的机器（含多方块哑元块）时弹出提示，但绝不取消交互，保留打开 GUI 手动拿取物品
-		if(event.action == PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK && CoreboundThermalEngine.hasAnyOverheatLocked()) {
-			net.minecraft.tileentity.TileEntity clickedTe = event.world.getTileEntity(event.x, event.y, event.z);
-			if(clickedTe == null) {
-				Block cb = event.world.getBlock(event.x, event.y, event.z);
-				if(cb instanceof com.hbm.blocks.BlockDummyable) {
+		// 玩家右键处于 ≥220°C 过热锁定态的机器或落日七号禁用的辅助/大型冷却塔（含多方块哑元块）时弹出提示，绝不取消交互
+		if(event.action == PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK) {
+			net.minecraft.tileentity.TileEntity clickedTe = null;
+			Block cb = event.world.getBlock(event.x, event.y, event.z);
+			boolean needResolve = CoreboundThermalEngine.hasAnyOverheatLocked()
+					|| cb == com.hbm.blocks.ModBlocks.machine_tower_small
+					|| cb == com.hbm.blocks.ModBlocks.machine_tower_large;
+			if(needResolve) {
+				clickedTe = event.world.getTileEntity(event.x, event.y, event.z);
+				if(clickedTe == null && cb instanceof com.hbm.blocks.BlockDummyable) {
 					int[] corePos = ((com.hbm.blocks.BlockDummyable) cb).findCore(event.world, event.x, event.y, event.z);
 					if(corePos != null) {
 						clickedTe = event.world.getTileEntity(corePos[0], corePos[1], corePos[2]);
 					}
 				}
 			}
-			if(clickedTe != null && com.makentmgreatagain.hook.CoreboundThermalHook.isTileLocked(clickedTe)) {
-				sendThrottledBlockMsg(event.entityPlayer, "mnga.corebound.machine_overheat_locked");
+			if(clickedTe != null) {
+				if((clickedTe instanceof com.hbm.tileentity.machine.TileEntityTowerSmall)
+						|| (clickedTe instanceof com.hbm.tileentity.machine.TileEntityTowerLarge)) {
+					sendThrottledBlockMsg(event.entityPlayer, "mnga.corebound.machine.cooling_tower_blocked");
+				} else if(CoreboundThermalEngine.hasAnyOverheatLocked()
+						&& com.makentmgreatagain.hook.CoreboundThermalHook.isTileLocked(clickedTe)) {
+					sendThrottledBlockMsg(event.entityPlayer, "mnga.corebound.machine_overheat_locked");
+				}
 			}
 		}
 
@@ -654,7 +664,7 @@ public class CoreboundEventHandler {
 		EuropaCleanRoomManager.RoomBoundsView view = EuropaCleanRoomManager.getRoomAndBoundsAt(player.worldObj, px, pyEye, pz);
 		if(view != null && view.atmosphere != null) {
 			CoreboundRoomPhysics.StratifiedGasSample strat = CoreboundRoomPhysics.sampleAtHeight(view.atmosphere, pyEye, view.minY, view.maxY);
-			effTemp = CoreboundRoomPhysics.sampleRoomTempAtHeight(view.atmosphere, pyEye, view.minY, view.maxY, outdoorTemp);
+			effTemp = CoreboundThermalEngine.queryRoomTempAt(player.worldObj, px, pyEye, pz, view, outdoorTemp);
 			effBar = strat.totalKpa / 100.0F;
 			if(view.atmosphere.getStatus() == com.makentmgreatagain.europa.EuropaRoomAtmosphere.STATUS_DEPRESSURIZING) {
 				shelterMode = CoreboundEnvironmentManager.SHELTER_DEPRESSURIZING;

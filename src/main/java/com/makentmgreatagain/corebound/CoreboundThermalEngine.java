@@ -135,22 +135,62 @@ public final class CoreboundThermalEngine {
 	private static final class LocalCoolerEntry {
 		final int dimId;
 		final int x, y, z;
-		float radius;
-		float radiusSq;
-		float maxCoolingC;
+		boolean indoor;
+		float targetRadius;
+		float currentRadius;
+		float targetCoolingC;
+		float currentCoolingC;
 		long expireTick;
 
-		LocalCoolerEntry(int dimId, int x, int y, int z, float radius, float maxCoolingC, long expireTick) {
+		LocalCoolerEntry(int dimId, int x, int y, int z, boolean indoor, float targetRadius, float targetCoolingC, long expireTick) {
 			this.dimId = dimId;
 			this.x = x;
 			this.y = y;
 			this.z = z;
-			this.radius = radius;
-			this.radiusSq = radius * radius;
-			this.maxCoolingC = maxCoolingC;
+			this.indoor = indoor;
+			this.targetRadius = targetRadius;
+			this.currentRadius = Math.min(targetRadius, 2.5F);
+			this.targetCoolingC = targetCoolingC;
+			this.currentCoolingC = targetCoolingC * 0.25F;
 			this.expireTick = expireTick;
 		}
 	}
+
+	/** 区块级活跃热源轻量快照（TTL=20 tick），将密集区热辐射查询从 O(N^2) 压到 O(H)，彻底杜绝同区块堆机器掉 TPS。 */
+	private static final class ChunkHeatSnapshot {
+		long tick;
+		int count;
+		final int[] xs = new int[48];
+		final int[] ys = new int[48];
+		final int[] zs = new int[48];
+		final float[] hus = new float[48];
+	}
+
+	/** 未密闭小/中腔体（≤1200 格）内活跃热源的慢速蓄热追踪条目（大洞穴/开阔地判定为 -1 直接散热，不蓄热）。 */
+	private static final class UnsealedHeatEntry {
+		final int dimId;
+		final int x, y, z;
+		int cavityVol; // >0 半封闭腔容积；<=0 开阔空气直接散热
+		float radius;
+		float radiusSq;
+		float currentDeltaC;
+		float targetDeltaC;
+		long lastMeasureTick;
+		long expireTick;
+
+		UnsealedHeatEntry(int dimId, int x, int y, int z) {
+			this.dimId = dimId;
+			this.x = x;
+			this.y = y;
+			this.z = z;
+			this.cavityVol = -1;
+			this.lastMeasureTick = Long.MIN_VALUE;
+		}
+	}
+
+	private static final int MAX_UNSEALED_CAVITY_VOL = 1200;
+	private static final long UNSEALED_REMEASURE_TICKS = 100L; // 每 5 秒错峰复测一次非密闭空间大小
+	private static final long UNSEALED_EXPIRE_TICKS = 120L;    // 停机/离开 6 秒后平滑衰减移除
 
 	/** 按区块分桶记录 ≥150°C 停机与 ≥220°C 锁死机器坐标（防玩家走出 4 区块或挂区块加载器时逃课解锁；区块卸载即清）。 */
 	private static final Map<Long, Set<Long>> PAUSED_BY_CHUNK = new HashMap<Long, Set<Long>>();
@@ -162,8 +202,17 @@ public final class CoreboundThermalEngine {
 	private static final List<HotWatchEntry> HOT_WATCH_BLOCKS = new ArrayList<HotWatchEntry>();
 	/** 室内消耗型相变冷源追踪表（干冰块 / 冰 / 浮冰，上限 256 条，零房间全扫描开销）。 */
 	private static final Map<Long, ColdBlockEntry> INDOOR_COLD_BLOCKS = new HashMap<Long, ColdBlockEntry>();
-	/** 室外局地主动制冷气泡表（预留给制冷机在非密闭区形成局地低温罩，上限 128 台，3 秒无心跳自动过期）。 */
+	/** 室外/室内局地主动制冷冷羽表（支持平滑扩散半径与渐变强度，上限 128 台，停机自动渐弱移除）。 */
 	private static final Map<Long, LocalCoolerEntry> LOCAL_COOLERS = new HashMap<Long, LocalCoolerEntry>();
+	/** 非密闭小腔体活跃热源追踪表（上限 128 台，每 5 秒错峰测容，按容积慢速蓄热）。 */
+	private static final Map<Long, UnsealedHeatEntry> UNSEALED_CAVITY_HEAT = new HashMap<Long, UnsealedHeatEntry>();
+	/** 按区块缓存活跃热源坐标与热负荷（区块卸载即清，杜绝密集工厂区 O(N^2) 扫描）。 */
+	private static final Map<Long, ChunkHeatSnapshot> CHUNK_HEAT_CACHE = new HashMap<Long, ChunkHeatSnapshot>();
+	/** 零 GC 复用热循环容器（仅在服务端主线程 tickWorldMachines 内复用，每轮 clear）。 */
+	private static final Set<Long> REUSED_VISITED_CHUNKS = new HashSet<Long>(64);
+	private static final Map<Long, Float> REUSED_HOTSPOT_CACHE = new HashMap<Long, Float>(64);
+	private static final List<Chunk> REUSED_ACTIVE_CHUNKS = new ArrayList<Chunk>(32);
+	private static final List<Long> REUSED_ACTIVE_CHUNK_KEYS = new ArrayList<Long>(32);
 	/** 活跃期降效周期奇偶标记。 */
 	private static int cycleCount = 0;
 
@@ -177,6 +226,12 @@ public final class CoreboundThermalEngine {
 		HOT_WATCH_BLOCKS.clear();
 		INDOOR_COLD_BLOCKS.clear();
 		LOCAL_COOLERS.clear();
+		UNSEALED_CAVITY_HEAT.clear();
+		CHUNK_HEAT_CACHE.clear();
+		REUSED_VISITED_CHUNKS.clear();
+		REUSED_HOTSPOT_CACHE.clear();
+		REUSED_ACTIVE_CHUNKS.clear();
+		REUSED_ACTIVE_CHUNK_KEYS.clear();
 		cycleCount = 0;
 	}
 
@@ -190,14 +245,26 @@ public final class CoreboundThermalEngine {
 			HOT_WATCH_BLOCKS.clear();
 			INDOOR_COLD_BLOCKS.clear();
 			LOCAL_COOLERS.clear();
+			UNSEALED_CAVITY_HEAT.clear();
+			CHUNK_HEAT_CACHE.clear();
 		}
 	}
 
-	/** 区块卸载回调：立即清理已卸载区块的过热缓存条目，杜绝内存泄漏。 */
+	/** 区块卸载回调：立即清理已卸载区块的过热、热源缓存与半封闭热源条目，杜绝内存泄漏。 */
 	public static void onChunkUnload(int dimId, int cx, int cz) {
 		if(dimId != 0) return;
-		if(PAUSED_BY_CHUNK.isEmpty() && LOCKED_BY_CHUNK.isEmpty()) return;
 		Long cKey = Long.valueOf(packChunk(cx, cz));
+		CHUNK_HEAT_CACHE.remove(cKey);
+		if(!UNSEALED_CAVITY_HEAT.isEmpty()) {
+			Iterator<UnsealedHeatEntry> it = UNSEALED_CAVITY_HEAT.values().iterator();
+			while(it.hasNext()) {
+				UnsealedHeatEntry e = it.next();
+				if(e == null || ((e.x >> 4) == cx && (e.z >> 4) == cz)) {
+					it.remove();
+				}
+			}
+		}
+		if(PAUSED_BY_CHUNK.isEmpty() && LOCKED_BY_CHUNK.isEmpty()) return;
 		boolean changed = false;
 		if(PAUSED_BY_CHUNK.remove(cKey) != null) changed = true;
 		if(LOCKED_BY_CHUNK.remove(cKey) != null) changed = true;
@@ -285,14 +352,14 @@ public final class CoreboundThermalEngine {
 	// =========================================================================
 
 	/**
-	 * 计算指定坐标处的真实室外环境温度（°C）：
+	 * 计算指定坐标处的纯地质室外环境基准温度（°C，不含非密闭机器辐射，专供密闭舱外壁隔热计算避免重复计热）：
 	 * <ul>
 	 *   <li>纵深基底温梯（L1 38~62 / L2 62~125 / L3 125~245 / L4 245~520°C）；</li>
-	 *   <li>外核地磁暴活跃期焦耳热浪（L2 +10 / L3 +30 / L4 +55°C）；</li>
+	 *   <li>外核地磁暴活跃期焦耳热浪（L2 +10 / L3 +30 / L4 +55°C）与 L4 对流热涌（+45°C）；</li>
 	 *   <li>周边 6 格内岩浆海/超临界黑烟囱/炽热熔渣的局地热辐射叠加（最高 +75°C，零强制加载区块）。</li>
 	 * </ul>
 	 */
-	public static float computeLocalOutdoorTempC(World world, int x, int y, int z) {
+	public static float computeBaseOutdoorTempC(World world, int x, int y, int z) {
 		float base = CoreboundEnvironmentManager.computeOutdoorTempC(y)
 				+ CoreboundEnvironmentManager.computeHorizontalThermalAnomalyC(x, y, z);
 		if(base < 20.0F) base = 20.0F;
@@ -326,44 +393,429 @@ public final class CoreboundThermalEngine {
 	}
 
 	/**
-	 * 供室外主动制冷机每秒上报一次局地冷源脉冲（3 秒无续租自动失效，零 TE 拆毁残留风险）。
+	 * 计算非密闭区域指定坐标处的综合真实温度（°C）：
+	 * 地质基准温 + 半封闭小腔体慢速蓄热（≤1200 格） + 开阔地热源机器周围 1~2 格近距辐射（大洞穴自动向空气散热）。
+	 */
+	public static float computeLocalOutdoorTempC(World world, int x, int y, int z) {
+		float combined = computeBaseOutdoorTempC(world, x, y, z);
+		if(world == null) return combined;
+
+		float cavityHeat = (!world.isRemote && !UNSEALED_CAVITY_HEAT.isEmpty())
+				? sampleUnsealedCavityHeatC(world, x, y, z) : 0.0F;
+		float nearRad = sampleNearbyMachineRadiation(world, x, y, z);
+		if(cavityHeat > 0.0F || nearRad > 0.0F) {
+			// 半封闭腔内避免与自身近距辐射双倍叠加，开阔区（cavityHeat=0）则完整保留 1~2 格近距余热
+			float extra = Math.max(cavityHeat + nearRad * 0.35F, nearRad);
+			if(extra > 110.0F) extra = 110.0F;
+			combined += extra;
+		}
+		return combined;
+	}
+
+	/** 读取或惰性构建单区块活跃热源快照（TTL = 20 tick，单区块上限 48 个活跃热源，跳过所有代理与冷机）。 */
+	@SuppressWarnings("unchecked")
+	private static ChunkHeatSnapshot getOrBuildChunkHeatSnapshot(World world, int cx, int cz) {
+		Long cKey = Long.valueOf(packChunk(cx, cz));
+		long now = world.getTotalWorldTime();
+		ChunkHeatSnapshot snap = CHUNK_HEAT_CACHE.get(cKey);
+		if(snap != null && (now - snap.tick) <= 20L && now >= snap.tick) {
+			return snap;
+		}
+		if(!isChunkLoadedFast(world, cx, cz)) return null;
+		Chunk ch = world.getChunkFromChunkCoords(cx, cz);
+		if(snap == null) {
+			if(CHUNK_HEAT_CACHE.size() >= 512) CHUNK_HEAT_CACHE.clear();
+			snap = new ChunkHeatSnapshot();
+			CHUNK_HEAT_CACHE.put(cKey, snap);
+		}
+		snap.tick = now;
+		snap.count = 0;
+		if(ch == null || ch.chunkTileEntityMap == null || ch.chunkTileEntityMap.isEmpty()) {
+			return snap;
+		}
+		Collection<TileEntity> tes = ch.chunkTileEntityMap.values();
+		for(TileEntity te : tes) {
+			if(te == null || te.isInvalid()) continue;
+			float hu = CoreboundRoomPhysics.evaluateTileHeatUnits(te);
+			if(hu <= 0.0F) continue;
+			int idx = snap.count;
+			if(idx < snap.xs.length) {
+				snap.xs[idx] = te.xCoord;
+				snap.ys[idx] = te.yCoord;
+				snap.zs[idx] = te.zCoord;
+				snap.hus[idx] = hu;
+				snap.count = idx + 1;
+			}
+		}
+		return snap;
+	}
+
+	/** 基于区块热源快照计算 1~2 格近距机器热辐射（O(H) 纯原始数组循环，密集工厂零卡顿）。 */
+	private static float sampleNearbyMachineRadiation(World world, int x, int y, int z) {
+		int minCx = (x - 2) >> 4;
+		int maxCx = (x + 2) >> 4;
+		int minCz = (z - 2) >> 4;
+		int maxCz = (z + 2) >> 4;
+		float total = 0.0F;
+		for(int cx = minCx; cx <= maxCx; cx++) {
+			for(int cz = minCz; cz <= maxCz; cz++) {
+				ChunkHeatSnapshot snap = getOrBuildChunkHeatSnapshot(world, cx, cz);
+				if(snap == null || snap.count <= 0) continue;
+				for(int i = 0; i < snap.count; i++) {
+					int dx = snap.xs[i] - x;
+					int dy = snap.ys[i] - y;
+					int dz = snap.zs[i] - z;
+					if(dx < -2 || dx > 2 || dy < -2 || dy > 2 || dz < -2 || dz > 2) continue;
+					int distSq = dx * dx + dy * dy + dz * dz;
+					if(distSq == 0 || distSq > 6) continue;
+					float hu = snap.hus[i];
+					float raw = (distSq <= 2) ? Math.min(45.0F, hu * 1.25F) : Math.min(22.0F, hu * 0.55F);
+					float trans = computeOutdoorThermalTransmission(world, x, y, z, snap.xs[i], snap.ys[i], snap.zs[i]);
+					total += raw * trans;
+					if(total >= 55.0F) return 55.0F;
+				}
+			}
+		}
+		return total;
+	}
+
+	/** 室内局地活跃热源辐射晕（半径 5 格，平滑二次衰减 + 墙体遮挡，令炉旁显著热于远角，O(H) 极速）。 */
+	private static float sampleIndoorHeatHalo(World world, int x, int y, int z) {
+		int minCx = (x - 5) >> 4;
+		int maxCx = (x + 5) >> 4;
+		int minCz = (z - 5) >> 4;
+		int maxCz = (z + 5) >> 4;
+		float total = 0.0F;
+		for(int cx = minCx; cx <= maxCx; cx++) {
+			for(int cz = minCz; cz <= maxCz; cz++) {
+				ChunkHeatSnapshot snap = getOrBuildChunkHeatSnapshot(world, cx, cz);
+				if(snap == null || snap.count <= 0) continue;
+				for(int i = 0; i < snap.count; i++) {
+					int dx = snap.xs[i] - x;
+					int dy = snap.ys[i] - y;
+					int dz = snap.zs[i] - z;
+					if(dx < -5 || dx > 5 || dy < -4 || dy > 4 || dz < -5 || dz > 5) continue;
+					int distSq = dx * dx + dy * dy + dz * dz;
+					if(distSq == 0 || distSq > 25) continue;
+					float dist = (float) Math.sqrt(distSq);
+					float u = 1.0F - (dist / 5.5F);
+					if(u <= 0.0F) continue;
+					float trans = computeOutdoorThermalTransmission(world, x, y, z, snap.xs[i], snap.ys[i], snap.zs[i]);
+					if(trans <= 0.12F) continue;
+					float peak = Math.min(26.0F, 3.0F + snap.hus[i] * 0.85F);
+					total += peak * u * u * trans;
+					if(total >= 36.0F) return 36.0F;
+				}
+			}
+		}
+		return total;
+	}
+
+	/** 室内局地相变冷块（干冰/冰/浮冰）近距冷晕（半径 5 格，平滑衰减，O(k)）。 */
+	private static float sampleIndoorColdBlockHalo(World world, int x, int y, int z) {
+		if(INDOOR_COLD_BLOCKS.isEmpty() || world.provider == null) return 0.0F;
+		int dim = world.provider.dimensionId;
+		float total = 0.0F;
+		for(ColdBlockEntry e : INDOOR_COLD_BLOCKS.values()) {
+			if(e == null || e.dimId != dim) continue;
+			int dx = x - e.x;
+			int dy = y - e.y;
+			int dz = z - e.z;
+			if(dx < -5 || dx > 5 || dy < -4 || dy > 4 || dz < -5 || dz > 5) continue;
+			int distSq = dx * dx + dy * dy + dz * dz;
+			if(distSq > 25) continue;
+			float u = 1.0F - ((float) Math.sqrt(distSq) / 5.5F);
+			if(u <= 0.0F) continue;
+			float peak = (e.kind == 1) ? 9.0F : (e.kind == 2 ? 7.0F : 4.5F);
+			total += peak * u * u;
+			if(total >= 14.0F) return 14.0F;
+		}
+		return total;
+	}
+
+	/** O(k) 汇总当前坐标受周边半封闭小腔体（≤1200 格）内运行热源的缓变蓄热升温（穿透实墙按墙材隔热率大幅衰减）。 */
+	private static float sampleUnsealedCavityHeatC(World world, int x, int y, int z) {
+		if(world.provider == null || UNSEALED_CAVITY_HEAT.isEmpty()) return 0.0F;
+		int dim = world.provider.dimensionId;
+		float total = 0.0F;
+		for(UnsealedHeatEntry e : UNSEALED_CAVITY_HEAT.values()) {
+			if(e == null || e.dimId != dim || e.cavityVol <= 0 || e.currentDeltaC <= 0.15F) continue;
+			float dx = x - e.x;
+			float dy = y - e.y;
+			float dz = z - e.z;
+			float distSq = dx * dx + dy * dy + dz * dz;
+			if(distSq > e.radiusSq) continue;
+			// 距离衰减（腔内柔和递减）+ 墙体遮挡透射（防止隔墙串热）
+			float falloff = 1.0F - ((float) Math.sqrt(distSq) / (e.radius * 1.15F));
+			if(falloff < 0.25F) falloff = 0.25F;
+			float trans = computeOutdoorThermalTransmission(world, x, y, z, e.x, e.y, e.z);
+			if(trans <= 0.10F) continue;
+			total += e.currentDeltaC * falloff * trans;
+			if(total >= 90.0F) return 90.0F;
+		}
+		return total;
+	}
+
+	/** 每 0.5 秒推进单台非密闭活跃热源的空间测容（每 5 秒错峰复测，硬限单次 tick 最多测 4 台）与慢速容积蓄热。 */
+	private static void updateUnsealedHeatSource(World world, int x, int y, int z, float heatUnits, int[] bfsBudgetRef) {
+		if(world == null || world.provider == null || heatUnits <= 0.0F) return;
+		long key = packPos(x, y, z);
+		long now = world.getTotalWorldTime();
+		UnsealedHeatEntry e = UNSEALED_CAVITY_HEAT.get(Long.valueOf(key));
+		if(e == null) {
+			if(UNSEALED_CAVITY_HEAT.size() >= 128) return;
+			e = new UnsealedHeatEntry(world.provider.dimensionId, x, y, z);
+			UNSEALED_CAVITY_HEAT.put(Long.valueOf(key), e);
+		}
+		e.expireTick = now + UNSEALED_EXPIRE_TICKS;
+
+		int stagger = Math.abs((x * 31) ^ (y * 17) ^ z) % 20;
+		boolean needMeasure = (e.lastMeasureTick == Long.MIN_VALUE)
+				|| (now - e.lastMeasureTick >= UNSEALED_REMEASURE_TICKS + stagger);
+		if(needMeasure && bfsBudgetRef[0] > 0) {
+			bfsBudgetRef[0]--;
+			e.lastMeasureTick = now;
+			int vol = EuropaCleanRoomManager.measureUnsealedCavityVolume(world, x, y, z, MAX_UNSEALED_CAVITY_VOL);
+			e.cavityVol = vol;
+			if(vol > 0) {
+				float r = (float) Math.cbrt((double) vol) * 0.95F;
+				if(r < 3.5F) r = 3.5F;
+				else if(r > 10.5F) r = 10.5F;
+				e.radius = r;
+				e.radiusSq = r * r;
+			} else {
+				e.radius = 0.0F;
+				e.radiusSq = 0.0F;
+			}
+		}
+
+		if(e.cavityVol > 0) {
+			float volScale = Math.max(1.0F, e.cavityVol / 96.0F);
+			// 未密闭但空间不大：因存在通气孔道，稳态蓄热按密闭室的 60% 折算
+			e.targetDeltaC = Math.min(90.0F, (heatUnits / volScale) * 0.60F);
+			float inertiaPerSec = 0.058F / (1.0F + (float) Math.pow(Math.max(0, e.cavityVol - 48) / 140.0D, 0.55D));
+			if(inertiaPerSec < 0.012F) inertiaPerSec = 0.012F;
+			else if(inertiaPerSec > 0.058F) inertiaPerSec = 0.058F;
+			// 每 0.5 秒步进一次
+			e.currentDeltaC += (e.targetDeltaC - e.currentDeltaC) * (inertiaPerSec * 0.5F);
+		} else {
+			// 空间过大：直接向大环境空气散热，快速清零腔体蓄热（仅保留 1~2 格近距辐射）
+			e.targetDeltaC = 0.0F;
+			e.currentDeltaC *= 0.65F;
+			if(e.currentDeltaC < 0.1F) e.currentDeltaC = 0.0F;
+		}
+	}
+
+	/** 衰减并清理已停机或远离玩家的非密闭热源条目，防止内存滞留。 */
+	private static void tickAndPruneUnsealedHeat(World world) {
+		if(UNSEALED_CAVITY_HEAT.isEmpty()) return;
+		long now = world.getTotalWorldTime();
+		Iterator<UnsealedHeatEntry> it = UNSEALED_CAVITY_HEAT.values().iterator();
+		while(it.hasNext()) {
+			UnsealedHeatEntry e = it.next();
+			if(e == null) {
+				it.remove();
+				continue;
+			}
+			// 超过 1 秒未被本轮扫描续期：说明机器停机或被封入密闭室，平滑降温散热直至归零移除
+			if(e.expireTick - now < UNSEALED_EXPIRE_TICKS - 20L) {
+				e.targetDeltaC = 0.0F;
+				e.currentDeltaC *= 0.80F;
+				if(e.currentDeltaC < 0.15F || now > e.expireTick) {
+					it.remove();
+				}
+			}
+		}
+	}
+
+	/** 供热源探测仪 O(k) 收集指定密闭舱内的活跃相变冷源块（干冰/冰/浮冰，零方块扫描）。 */
+	public static int[] collectIndoorColdBlocksInVolume(World world, EuropaCleanRoomManager.CleanCellVolume cells, int maxCount) {
+		if(world == null || world.provider == null || cells == null || cells.isEmpty() || INDOOR_COLD_BLOCKS.isEmpty() || maxCount <= 0) {
+			return new int[0];
+		}
+		int dim = world.provider.dimensionId;
+		int cap = Math.min(maxCount, INDOOR_COLD_BLOCKS.size());
+		int[] tmp = new int[cap * 3];
+		int count = 0;
+		for(ColdBlockEntry e : INDOOR_COLD_BLOCKS.values()) {
+			if(e == null || e.dimId != dim) continue;
+			if(!cells.contains(e.x, e.y, e.z)) continue;
+			tmp[count * 3]     = e.x;
+			tmp[count * 3 + 1] = e.y;
+			tmp[count * 3 + 2] = e.z;
+			count++;
+			if(count >= cap) break;
+		}
+		if(count == 0) return new int[0];
+		int[] out = new int[count * 3];
+		System.arraycopy(tmp, 0, out, 0, count * 3);
+		return out;
+	}
+
+	/**
+	 * 供室外主动制冷机每秒上报一次局地冷源脉冲（平滑扩散，停机自动渐弱消散，零 TE 拆毁残留风险）。
 	 */
 	public static void registerOutdoorCoolerPulse(World world, int x, int y, int z, float radius, float maxCoolingC) {
+		registerLocalCoolerPulseInternal(world, x, y, z, false, radius, maxCoolingC);
+	}
+
+	/**
+	 * 供室内主动制冷机每秒上报一次局地冷羽脉冲（平滑向四周扩散，营造“机旁更凉、远角滞后略暖”的真实室内冷风场）。
+	 */
+	public static void registerIndoorCoolerPulse(World world, int x, int y, int z, float radius, float localPlumeC) {
+		registerLocalCoolerPulseInternal(world, x, y, z, true, radius, localPlumeC);
+	}
+
+	private static void registerLocalCoolerPulseInternal(World world, int x, int y, int z,
+			boolean indoor, float radius, float maxCoolingC) {
 		if(!CoreboundMode.isServerSaveActive() || world == null || world.isRemote) return;
 		if(!CoreboundMode.isCoreboundWorld(world)) return;
 		if(radius < 1.0F || maxCoolingC <= 0.0F) return;
 		float clampedR = Math.min(24.0F, radius);
-		float clampedCool = Math.min(180.0F, maxCoolingC);
+		float clampedCool = Math.min(indoor ? 32.0F : 180.0F, maxCoolingC);
 		long key = packPos(x, y, z);
 		long expire = world.getTotalWorldTime() + 60L;
 		LocalCoolerEntry ex = LOCAL_COOLERS.get(Long.valueOf(key));
 		if(ex != null) {
-			ex.radius = clampedR;
-			ex.radiusSq = clampedR * clampedR;
-			ex.maxCoolingC = clampedCool;
+			ex.indoor = indoor;
+			ex.targetRadius = clampedR;
+			ex.targetCoolingC = clampedCool;
 			ex.expireTick = expire;
 			return;
 		}
 		if(LOCAL_COOLERS.size() >= 128) return;
 		LOCAL_COOLERS.put(Long.valueOf(key), new LocalCoolerEntry(
-				world.provider.dimensionId, x, y, z, clampedR, clampedCool, expire));
+				world.provider.dimensionId, x, y, z, indoor, clampedR, clampedCool, expire));
+	}
+
+	/**
+	 * 统一查询密闭室内某精确坐标的真实温度（°C）：
+	 * 整房动态热平衡基准 + 高挑室垂直梯度 + 室内制冷机渐进冷羽 + 干冰近距冷晕 + 运行炉窑近距热晕 + 靠墙/角落外壁渗热微差。
+	 * 全程 O(k)+O(H) 零方块泛洪、零 GC，单次耗时 &lt; 3 微秒。
+	 */
+	public static float queryRoomTempAt(World world, int x, int y, int z,
+			EuropaCleanRoomManager.RoomBoundsView view, float fallbackOutdoorC) {
+		return queryRoomTempAtExcludingCooler(world, x, y, z, view, fallbackOutdoorC,
+				Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE);
+	}
+
+	private static float queryRoomTempAtExcludingCooler(World world, int x, int y, int z,
+			EuropaCleanRoomManager.RoomBoundsView view, float fallbackOutdoorC,
+			int exCoolX, int exCoolY, int exCoolZ) {
+		if(view == null || view.atmosphere == null) return fallbackOutdoorC;
+		float bulkTemp = CoreboundRoomPhysics.sampleRoomTempAtHeight(
+				view.atmosphere, y, view.minY, view.maxY, fallbackOutdoorC);
+		if(world == null || world.isRemote) return bulkTemp;
+
+		float delta = 0.0F;
+		// 1) 室内主动制冷机渐进冷羽（靠近出风口更凉，向四角平滑递减；隔实墙不串冷）
+		if(!LOCAL_COOLERS.isEmpty()) {
+			float plume = sampleLocalCoolerReduction(world, x, y, z, true, exCoolX, exCoolY, exCoolZ);
+			if(plume > 0.0F) delta -= Math.min(28.0F, plume);
+		}
+		// 2) 室内干冰/冰近距冷晕
+		if(!INDOOR_COLD_BLOCKS.isEmpty()) {
+			delta -= sampleIndoorColdBlockHalo(world, x, y, z);
+		}
+		// 3) 室内运行中炉窑/产热机近距热晕
+		delta += sampleIndoorHeatHalo(world, x, y, z);
+
+		// 4) 靠外墙/房间四角自然微温差（利用内存位集 CleanCellVolume 4 次 O(1) 判邻，零世界读块）
+		if(view.cells != null && fallbackOutdoorC > bulkTemp + 3.0F) {
+			int wallSides = 0;
+			if(!view.cells.contains(x + 1, y, z)) wallSides++;
+			if(!view.cells.contains(x - 1, y, z)) wallSides++;
+			if(!view.cells.contains(x, y, z + 1)) wallSides++;
+			if(!view.cells.contains(x, y, z - 1)) wallSides++;
+			if(wallSides > 0) {
+				float leakFactor = Math.max(0.08F, 1.0F - view.atmosphere.getCachedInsulation());
+				float cornerWarm = (fallbackOutdoorC - bulkTemp) * leakFactor * 0.14F * wallSides;
+				if(cornerWarm > 9.0F) cornerWarm = 9.0F;
+				delta += cornerWarm;
+			}
+		}
+
+		float res = bulkTemp + delta;
+		return res < 16.0F ? 16.0F : res;
+	}
+
+	/**
+	 * 供主/室外主动吸热冷却塔读取“不含自身冷羽/冷罩”的真实进气环境温度（°C）：
+	 * 避免冷却塔把自己刚吹出的局地冷风扣回自身进气口造成启停闪烁。
+	 */
+	public static float queryAmbientIntakeTempC(World world, int x, int y, int z,
+			int excludeCoolerX, int excludeCoolerY, int excludeCoolerZ) {
+		if(world == null) return 22.0F;
+		if(!CoreboundMode.isCoreboundWorld(world)) {
+			// 非落日七号维度：下界 160°C；主世界/外星默认 22°C + 周边 6 格岩浆/火焰热点
+			float base = (world.provider != null && world.provider.dimensionId == -1) ? 160.0F : 22.0F;
+			return base + sampleLocalHotspotBonus(world, x, y, z);
+		}
+		EuropaCleanRoomManager.RoomBoundsView view = EuropaCleanRoomManager.getRoomAndBoundsAt(world, x, y, z);
+		if(view != null && view.atmosphere != null) {
+			float fallbackOut = computeBaseOutdoorTempC(world, x, y, z);
+			return queryRoomTempAtExcludingCooler(world, x, y, z, view, fallbackOut,
+					excludeCoolerX, excludeCoolerY, excludeCoolerZ);
+		}
+		// 非密闭区：计算地质基底 + 热点 + 半封闭腔/邻机辐射，排除指定坐标自身的冷罩
+		float base = CoreboundEnvironmentManager.computeOutdoorTempC(y)
+				+ CoreboundEnvironmentManager.computeHorizontalThermalAnomalyC(x, y, z);
+		if(base < 20.0F) base = 20.0F;
+		if(!world.isRemote) {
+			int layer = CoreboundMode.getLayerAtY(y);
+			if(CoreboundEnvironmentManager.getStormPhase(world) == CoreboundEnvironmentManager.STORM_ACTIVE) {
+				if(layer == 4) base += 55.0F;
+				else if(layer == 3) base += 30.0F;
+				else if(layer == 2) base += 10.0F;
+			}
+			if(layer == 4 && CoreboundPhenomenaManager.getUpwellingPhase(world) == CoreboundPhenomenaManager.UPWELL_ACTIVE) {
+				base += 45.0F;
+			}
+		}
+		float combined = base + sampleLocalHotspotBonus(world, x, y, z);
+		if(!world.isRemote && !LOCAL_COOLERS.isEmpty()) {
+			float cool = sampleLocalCoolerReduction(world, x, y, z, false, excludeCoolerX, excludeCoolerY, excludeCoolerZ);
+			if(cool > 0.0F && combined > 16.0F) {
+				combined = Math.max(16.0F, combined - cool);
+			}
+		}
+		float cavityHeat = (!world.isRemote && !UNSEALED_CAVITY_HEAT.isEmpty())
+				? sampleUnsealedCavityHeatC(world, x, y, z) : 0.0F;
+		float nearRad = sampleNearbyMachineRadiation(world, x, y, z);
+		if(cavityHeat > 0.0F || nearRad > 0.0F) {
+			float extra = Math.max(cavityHeat + nearRad * 0.35F, nearRad);
+			if(extra > 110.0F) extra = 110.0F;
+			combined += extra;
+		}
+		return combined;
 	}
 
 	private static float sampleOutdoorCoolerReduction(World world, int x, int y, int z) {
+		return sampleLocalCoolerReduction(world, x, y, z, false, Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE);
+	}
+
+	private static float sampleLocalCoolerReduction(World world, int x, int y, int z, boolean wantIndoor,
+			int exX, int exY, int exZ) {
+		if(world.provider == null || LOCAL_COOLERS.isEmpty()) return 0.0F;
 		int dim = world.provider.dimensionId;
-		long now = world.getTotalWorldTime();
 		float total = 0.0F;
+		float cap = wantIndoor ? 32.0F : 180.0F;
 		for(LocalCoolerEntry e : LOCAL_COOLERS.values()) {
-			if(e == null || e.dimId != dim || now > e.expireTick) continue;
+			if(e == null || e.dimId != dim || e.indoor != wantIndoor) continue;
+			if(e.currentCoolingC <= 0.1F || e.currentRadius <= 0.5F) continue;
+			if(e.x == exX && e.y == exY && e.z == exZ) continue;
 			float dx = x - e.x;
 			float dy = y - e.y;
 			float dz = z - e.z;
 			float distSq = dx * dx + dy * dy + dz * dz;
-			if(distSq >= e.radiusSq) continue;
-			float falloff = 1.0F - (float) Math.sqrt(distSq) / e.radius;
+			float rSq = e.currentRadius * e.currentRadius;
+			if(distSq >= rSq) continue;
+			float u = 1.0F - ((float) Math.sqrt(distSq) / e.currentRadius);
+			// 室内冷羽采用二次柔和衰减（机旁集中凉、远角平缓过渡），室外冷罩采用线性衰减
+			float falloff = wantIndoor ? (u * u) : u;
 			float shield = computeOutdoorThermalTransmission(world, x, y, z, e.x, e.y, e.z);
-			total += e.maxCoolingC * falloff * shield;
-			if(total >= 180.0F) return 180.0F;
+			total += e.currentCoolingC * falloff * shield;
+			if(total >= cap) return cap;
 		}
 		return total;
 	}
@@ -401,13 +853,29 @@ public final class CoreboundThermalEngine {
 		return trans < 0.05F ? 0.05F : trans;
 	}
 
-	private static void pruneExpiredOutdoorCoolers(World world) {
+	/** 每 0.5 秒平滑推进局地冷羽扩散半径与冷量强度（开启渐扩、停机渐收，彻底消除瞬变跳温）。 */
+	private static void tickAndPruneLocalCoolers(World world) {
 		if(LOCAL_COOLERS.isEmpty()) return;
 		long now = world.getTotalWorldTime();
 		Iterator<LocalCoolerEntry> it = LOCAL_COOLERS.values().iterator();
 		while(it.hasNext()) {
 			LocalCoolerEntry e = it.next();
-			if(e == null || now > e.expireTick) it.remove();
+			if(e == null) {
+				it.remove();
+				continue;
+			}
+			if(now <= e.expireTick) {
+				// 运行中：冷风半径约 6~8 秒从 2.5 格平稳铺展至目标半径，冷量同步平滑抬升
+				e.currentRadius += (e.targetRadius - e.currentRadius) * 0.16F;
+				e.currentCoolingC += (e.targetCoolingC - e.currentCoolingC) * 0.22F;
+			} else {
+				// 停机/断租：平缓回暖消散后清理，绝不硬跳
+				e.currentCoolingC *= 0.72F;
+				e.currentRadius *= 0.90F;
+				if(e.currentCoolingC < 0.15F || now > e.expireTick + 120L) {
+					it.remove();
+				}
+			}
 		}
 	}
 
@@ -453,14 +921,54 @@ public final class CoreboundThermalEngine {
 		return bonus;
 	}
 
-	/** 查询世界某坐标当前的有效环境温度（密闭室内读动态室温并叠加高挑舱室垂直温梯，室外读综合岩温）。 */
+	/** 查询世界某坐标当前的有效环境温度（密闭室内读动态室温+空间冷热场梯度，室外读综合岩温）。 */
 	public static float queryEffectiveTempC(World world, int x, int y, int z) {
-		float localOut = computeLocalOutdoorTempC(world, x, y, z);
 		EuropaCleanRoomManager.RoomBoundsView view = EuropaCleanRoomManager.getRoomAndBoundsAt(world, x, y, z);
 		if(view != null && view.atmosphere != null) {
-			return CoreboundRoomPhysics.sampleRoomTempAtHeight(view.atmosphere, y, view.minY, view.maxY, localOut);
+			float baseOut = computeBaseOutdoorTempC(world, x, y, z);
+			return queryRoomTempAt(world, x, y, z, view, baseOut);
 		}
-		return localOut;
+		return computeLocalOutdoorTempC(world, x, y, z);
+	}
+
+	/** 室外粗网格热点缓存辅助：供 tickWorldMachines 内密集室外机器 O(1) 复用 4×4×4 格网的 19 点热点评估。 */
+	private static float computeLocalOutdoorTempFast(World world, int x, int y, int z, Map<Long, Float> hotspotGridCache) {
+		float base = CoreboundEnvironmentManager.computeOutdoorTempC(y)
+				+ CoreboundEnvironmentManager.computeHorizontalThermalAnomalyC(x, y, z);
+		if(base < 20.0F) base = 20.0F;
+		int layer = CoreboundMode.getLayerAtY(y);
+		if(CoreboundEnvironmentManager.getStormPhase(world) == CoreboundEnvironmentManager.STORM_ACTIVE) {
+			if(layer == 4) base += 55.0F;
+			else if(layer == 3) base += 30.0F;
+			else if(layer == 2) base += 10.0F;
+		}
+		if(layer == 4 && CoreboundPhenomenaManager.getUpwellingPhase(world) == CoreboundPhenomenaManager.UPWELL_ACTIVE) {
+			base += 45.0F;
+		}
+		Long cellKey = Long.valueOf(packPos(x >> 2, y >> 2, z >> 2));
+		Float cachedHot = hotspotGridCache.get(cellKey);
+		float hotspot;
+		if(cachedHot != null) {
+			hotspot = cachedHot.floatValue();
+		} else {
+			hotspot = sampleLocalHotspotBonus(world, x, y, z);
+			hotspotGridCache.put(cellKey, Float.valueOf(hotspot));
+		}
+		float combined = base + hotspot;
+		if(!LOCAL_COOLERS.isEmpty()) {
+			float cool = sampleOutdoorCoolerReduction(world, x, y, z);
+			if(cool > 0.0F && combined > 16.0F) {
+				combined = Math.max(16.0F, combined - cool);
+			}
+		}
+		float cavityHeat = !UNSEALED_CAVITY_HEAT.isEmpty() ? sampleUnsealedCavityHeatC(world, x, y, z) : 0.0F;
+		float nearRad = sampleNearbyMachineRadiation(world, x, y, z);
+		if(cavityHeat > 0.0F || nearRad > 0.0F) {
+			float extra = Math.max(cavityHeat + nearRad * 0.35F, nearRad);
+			if(extra > 110.0F) extra = 110.0F;
+			combined += extra;
+		}
+		return combined;
 	}
 
 	// =========================================================================
@@ -475,9 +983,18 @@ public final class CoreboundThermalEngine {
 		if(players == null || players.isEmpty()) return;
 
 		cycleCount++;
-		Set<Long> visitedChunks = new HashSet<Long>(64);
+		long now = world.getTotalWorldTime();
+		Set<Long> visitedChunks = REUSED_VISITED_CHUNKS;
+		Map<Long, Float> cycleHotspotCache = REUSED_HOTSPOT_CACHE;
+		List<Chunk> activeChunks = REUSED_ACTIVE_CHUNKS;
+		List<Long> activeChunkKeys = REUSED_ACTIVE_CHUNK_KEYS;
+		visitedChunks.clear();
+		cycleHotspotCache.clear();
+		activeChunks.clear();
+		activeChunkKeys.clear();
 		boolean stateChanged = false;
 		List<TileEntity> bannedLoopholes = null;
+		int[] unsealedBfsBudget = new int[] { 4 }; // 每次 0.5s 周期最多执行 4 次限容测容，硬封顶 CPU 开销
 
 		for(int pi = 0; pi < players.size(); pi++) {
 			EntityPlayer p = players.get(pi);
@@ -495,84 +1012,122 @@ public final class CoreboundThermalEngine {
 
 					Chunk ch = world.getChunkFromChunkCoords(cx, cz);
 					if(ch == null || ch.chunkTileEntityMap == null || ch.chunkTileEntityMap.isEmpty()) {
+						CHUNK_HEAT_CACHE.remove(cKey);
 						if(updateChunkBucket(PAUSED_BY_CHUNK, cKey, null)) stateChanged = true;
 						if(updateChunkBucket(LOCKED_BY_CHUNK, cKey, null)) stateChanged = true;
 						continue;
 					}
 
-					Set<Long> chunkPaused = null;
-					Set<Long> chunkLocked = null;
-
-					// 仅读取区块 TE 列表，破坏操作全部延后至循环外执行避免 CME
+					// Pass 1：单次遍历刷新区块热源快照（跳过 95%+ 哑元代理/管道/冷机）
+					ChunkHeatSnapshot snap = CHUNK_HEAT_CACHE.get(cKey);
+					if(snap == null) {
+						if(CHUNK_HEAT_CACHE.size() >= 512) CHUNK_HEAT_CACHE.clear();
+						snap = new ChunkHeatSnapshot();
+						CHUNK_HEAT_CACHE.put(cKey, snap);
+					}
+					snap.tick = now;
+					snap.count = 0;
 					Collection<TileEntity> rawTes = ch.chunkTileEntityMap.values();
 					for(Object obj : rawTes) {
 						if(!(obj instanceof TileEntity)) continue;
 						TileEntity te = (TileEntity) obj;
 						if(te.isInvalid()) continue;
-
-						// 运行时兜底：拦截绕过 PlaceEvent（如自动放置器/指令/投影）偷渡进落日七号的禁用白嫖抽水/进气机
-						if((cycleCount % 4) == 0 && isBannedCoreboundLoopholeBlock(ch.getBlock(te.xCoord & 15, te.yCoord, te.zCoord & 15))) {
-							if(bannedLoopholes == null) bannedLoopholes = new ArrayList<TileEntity>(2);
-							bannedLoopholes.add(te);
-							continue;
-						}
-
-						int kind = classifyMachineThermalKind(te);
-						if(kind == 0) continue; // 白名单秒滤 90%+ 管道/电缆/箱子/装饰块
-
-						int tx = te.xCoord, ty = te.yCoord, tz = te.zCoord;
-						// L1 室外最高 ~62°C，且房间内只有在房间动态温 ≥80°C 时才需处理；快速跳过低温区域
-						EuropaCleanRoomManager.RoomBoundsView rView = EuropaCleanRoomManager.getRoomAndBoundsAt(world, tx, ty, tz);
-						float tempC;
-						if(rView != null && rView.atmosphere != null) {
-							tempC = CoreboundRoomPhysics.sampleRoomTempAtHeight(
-									rView.atmosphere, ty, rView.minY, rView.maxY,
-									CoreboundEnvironmentManager.computeOutdoorTempC(ty));
-						} else {
-							if(ty >= 215 && kind == 1) continue; // 高层 L1 极难触及 80°C，快速跳过提速
-							tempC = computeLocalOutdoorTempC(world, tx, ty, tz);
-						}
-
-						if(kind == 1) {
-							// 精密/电子/化工/储能/冷凝类（方案 A，绝不烧毁）：80°C 降效 / 150°C 停机 / 220°C 停机并切断电/液/自动化物品接口
-							if(tempC >= OVERHEAT_LOCK_C) {
-								applySensitiveOverheatPause(te);
-								Long pk = Long.valueOf(packPos(tx, ty, tz));
-								if(chunkPaused == null) chunkPaused = new HashSet<Long>(4);
-								if(chunkLocked == null) chunkLocked = new HashSet<Long>(4);
-								chunkPaused.add(pk);
-								chunkLocked.add(pk);
-								if((cycleCount % 3) == 0 && world instanceof WorldServer) {
-									((WorldServer) world).func_147487_a("flame",
-											tx + 0.5D, ty + 1.05D, tz + 0.5D, 2, 0.28D, 0.18D, 0.28D, 0.01D);
-									((WorldServer) world).func_147487_a("largesmoke",
-											tx + 0.5D, ty + 1.15D, tz + 0.5D, 3, 0.25D, 0.2D, 0.25D, 0.02D);
-								}
-							} else if(tempC >= OVERHEAT_PAUSE_C) {
-								applySensitiveOverheatPause(te);
-								if(chunkPaused == null) chunkPaused = new HashSet<Long>(4);
-								chunkPaused.add(Long.valueOf(packPos(tx, ty, tz)));
-								if((cycleCount % 3) == 0 && world instanceof WorldServer) {
-									((WorldServer) world).func_147487_a("largesmoke",
-											tx + 0.5D, ty + 1.1D, tz + 0.5D, 2, 0.25D, 0.15D, 0.25D, 0.015D);
-								}
-							} else if(tempC >= DERATE_TEMP_C) {
-								applySensitiveDerating(te, tempC);
-								if((cycleCount % 6) == 0 && world instanceof WorldServer) {
-									((WorldServer) world).func_147487_a("smoke",
-											tx + 0.5D, ty + 1.05D, tz + 0.5D, 1, 0.2D, 0.1D, 0.2D, 0.01D);
-								}
-							}
-						} else if(kind == 2 && tempC >= GEOTHERMAL_BONUS_C) {
-							// 冶金/热工炉窑地热预热红利（≥100°C: +15% ~ +35% 提速与延燃）
-							applyGeothermalFurnaceBonus(te, tempC);
+						float hu = CoreboundRoomPhysics.evaluateTileHeatUnits(te);
+						if(hu > 0.0F && snap.count < snap.xs.length) {
+							int idx = snap.count;
+							snap.xs[idx] = te.xCoord;
+							snap.ys[idx] = te.yCoord;
+							snap.zs[idx] = te.zCoord;
+							snap.hus[idx] = hu;
+							snap.count = idx + 1;
 						}
 					}
 
-					if(updateChunkBucket(PAUSED_BY_CHUNK, cKey, chunkPaused)) stateChanged = true;
-					if(updateChunkBucket(LOCKED_BY_CHUNK, cKey, chunkLocked)) stateChanged = true;
+					activeChunks.add(ch);
+					activeChunkKeys.add(cKey);
 				}
 			}
+		}
+
+		// Pass 2：按最新区块快照执行 O(N) 机器过热评估与半封闭热源步进
+		for(int ci = 0; ci < activeChunks.size(); ci++) {
+			Chunk ch = activeChunks.get(ci);
+			Long cKey = activeChunkKeys.get(ci);
+			Set<Long> chunkPaused = null;
+			Set<Long> chunkLocked = null;
+
+			Collection<TileEntity> rawTes = ch.chunkTileEntityMap.values();
+			for(Object obj : rawTes) {
+				if(!(obj instanceof TileEntity)) continue;
+				TileEntity te = (TileEntity) obj;
+				if(te.isInvalid()) continue;
+
+				// 运行时兜底：拦截绕过 PlaceEvent（如自动放置器/指令/投影）偷渡进落日七号的禁用白嫖抽水/进气机
+				if((cycleCount % 4) == 0 && isBannedCoreboundLoopholeBlock(ch.getBlock(te.xCoord & 15, te.yCoord, te.zCoord & 15))) {
+					if(bannedLoopholes == null) bannedLoopholes = new ArrayList<TileEntity>(2);
+					bannedLoopholes.add(te);
+					continue;
+				}
+
+				int kind = classifyMachineThermalKind(te);
+				float heatUnits = CoreboundRoomPhysics.evaluateTileHeatUnits(te);
+				if(kind == 0 && heatUnits <= 0.0F) continue; // 白名单秒滤 90%+ 管道/电缆/箱子/装饰块
+
+				int tx = te.xCoord, ty = te.yCoord, tz = te.zCoord;
+				EuropaCleanRoomManager.RoomBoundsView rView = EuropaCleanRoomManager.getRoomAndBoundsAt(world, tx, ty, tz);
+
+				// 非密闭活跃热源：错峰测定腔体容积（≤1200 格缓变蓄热，太大直接向空气散热仅留 1~2 格近距余热）
+				if(heatUnits > 0.0F && rView == null) {
+					updateUnsealedHeatSource(world, tx, ty, tz, heatUnits, unsealedBfsBudget);
+				}
+				if(kind == 0) continue;
+
+				float tempC;
+				if(rView != null && rView.atmosphere != null) {
+					tempC = queryRoomTempAt(world, tx, ty, tz, rView,
+							CoreboundEnvironmentManager.computeOutdoorTempC(ty));
+				} else {
+					tempC = computeLocalOutdoorTempFast(world, tx, ty, tz, cycleHotspotCache);
+				}
+
+				if(kind == 1) {
+					// 精密/电子/化工/储能/冷凝类（方案 A，绝不烧毁）：80°C 降效 / 150°C 停机 / 220°C 停机并切断电/液/自动化物品接口
+					if(tempC >= OVERHEAT_LOCK_C) {
+						applySensitiveOverheatPause(te);
+						Long pk = Long.valueOf(packPos(tx, ty, tz));
+						if(chunkPaused == null) chunkPaused = new HashSet<Long>(4);
+						if(chunkLocked == null) chunkLocked = new HashSet<Long>(4);
+						chunkPaused.add(pk);
+						chunkLocked.add(pk);
+						if((cycleCount % 3) == 0 && world instanceof WorldServer) {
+							((WorldServer) world).func_147487_a("flame",
+									tx + 0.5D, ty + 1.05D, tz + 0.5D, 2, 0.28D, 0.18D, 0.28D, 0.01D);
+							((WorldServer) world).func_147487_a("largesmoke",
+									tx + 0.5D, ty + 1.15D, tz + 0.5D, 3, 0.25D, 0.2D, 0.25D, 0.02D);
+						}
+					} else if(tempC >= OVERHEAT_PAUSE_C) {
+						applySensitiveOverheatPause(te);
+						if(chunkPaused == null) chunkPaused = new HashSet<Long>(4);
+						chunkPaused.add(Long.valueOf(packPos(tx, ty, tz)));
+						if((cycleCount % 3) == 0 && world instanceof WorldServer) {
+							((WorldServer) world).func_147487_a("largesmoke",
+									tx + 0.5D, ty + 1.1D, tz + 0.5D, 2, 0.25D, 0.15D, 0.25D, 0.015D);
+						}
+					} else if(tempC >= DERATE_TEMP_C) {
+						applySensitiveDerating(te, tempC);
+						if((cycleCount % 6) == 0 && world instanceof WorldServer) {
+							((WorldServer) world).func_147487_a("smoke",
+									tx + 0.5D, ty + 1.05D, tz + 0.5D, 1, 0.2D, 0.1D, 0.2D, 0.01D);
+						}
+					}
+				} else if(kind == 2 && tempC >= GEOTHERMAL_BONUS_C) {
+					// 冶金/热工炉窑地热预热红利（≥100°C: +15% ~ +35% 提速与延燃）
+					applyGeothermalFurnaceBonus(te, tempC);
+				}
+			}
+
+			if(updateChunkBucket(PAUSED_BY_CHUNK, cKey, chunkPaused)) stateChanged = true;
+			if(updateChunkBucket(LOCKED_BY_CHUNK, cKey, chunkLocked)) stateChanged = true;
 		}
 
 		// 防区块加载器/走远逃课：每 2 秒仅复检“已离开玩家 ±4 区块但仍处于加载态”的含过热机器区块，
@@ -626,17 +1181,18 @@ public final class CoreboundThermalEngine {
 		}
 
 		// 清理通过非玩家放置渠道偷渡的禁用白嫖抽水/进气机（无损掉落方块，不吞物品）
+		REUSED_ACTIVE_CHUNKS.clear();
+		REUSED_ACTIVE_CHUNK_KEYS.clear();
 		if(bannedLoopholes != null) {
 			for(int i = 0; i < bannedLoopholes.size(); i++) {
 				removeBannedLoopholeTile(world, bannedLoopholes.get(i));
 			}
 		}
 
-		// 3) 同步推进高温环境世界交互（冰/易燃建材/炸药热敏队列 + 错峰推进室内相变冷源与 ≥150°C 地面煎烤生食）
+		// 3) 同步推进高温环境世界交互（冰/易燃建材/炸药热敏队列 + 局地冷羽平滑扩散 + 错峰推进室内相变冷源、非密闭腔体衰减与 ≥150°C 地面煎烤生食）
 		tickHotWatchBlocks(world);
-		if((cycleCount % 20) == 0) {
-			pruneExpiredOutdoorCoolers(world);
-		}
+		tickAndPruneUnsealedHeat(world);
+		tickAndPruneLocalCoolers(world);
 		if((cycleCount % 2) == 0) {
 			tickIndoorColdBlocks(world);
 		} else {

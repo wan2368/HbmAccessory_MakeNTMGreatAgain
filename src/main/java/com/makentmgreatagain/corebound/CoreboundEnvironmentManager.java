@@ -325,7 +325,7 @@ public final class CoreboundEnvironmentManager {
 		CoreboundRoomPhysics.StratifiedGasSample strat = null;
 		if(roomAtm != null) {
 			strat = CoreboundRoomPhysics.sampleAtHeight(roomAtm, pyEye, view.minY, view.maxY);
-			effTemp = CoreboundRoomPhysics.sampleRoomTempAtHeight(roomAtm, pyEye, view.minY, view.maxY, outdoorTemp);
+			effTemp = CoreboundThermalEngine.queryRoomTempAt(world, px, pyEye, pz, view, outdoorTemp);
 			effBar  = strat.totalKpa / 100.0F;
 
 			if(roomAtm.getStatus() == EuropaRoomAtmosphere.STATUS_DEPRESSURIZING) {
@@ -430,9 +430,11 @@ public final class CoreboundEnvironmentManager {
 			}
 		}
 
-		// 4b) 室内底层重气/毒酸气危害（按眼高分层有效分压结算）
+		// 4b) 室内底层重气/毒酸气危害（按眼高分层有效分压结算；防化服、防毒滤罐或有氧 PLSS 闭路供氧均可防护吸入）
 		if(strat != null && secondTick && strat.toxicKpa >= EuropaRoomAtmosphere.TOXIN_MILD_KPA) {
-			if(!ArmorUtil.checkForHazmat(player) && !hasGasMaskFilter(player)) {
+			ItemStack plss = ItemEuropaPLSS.getInstalledPLSS(player);
+			boolean hasFueledPlss = (plss != null && ItemEuropaPLSS.getOxygen(plss) > 0);
+			if(!hasFueledPlss && !ArmorUtil.checkForHazmat(player) && !hasGasMaskFilter(player)) {
 				int amp = strat.toxicKpa >= EuropaRoomAtmosphere.TOXIN_DANGER_KPA ? 1 : 0;
 				player.addPotionEffect(new PotionEffect(Potion.poison.id, 60, amp, true));
 				if(strat.toxicKpa >= EuropaRoomAtmosphere.TOXIN_DANGER_KPA && (player.ticksExisted % 40) == 0) {

@@ -132,6 +132,18 @@ public class ModNetwork {
 				com.makentmgreatagain.packet.CoreboundStateSyncPacket.class,
 				19,
 				Side.CLIENT);
+		// 手持大气分析仪潜行右键腔体气密扫描破口标红同步（S→C，仅定向发给扫描玩家）
+		NETWORK.registerMessage(
+				com.makentmgreatagain.packet.AtmosphereLeakScanPacket.Handler.class,
+				com.makentmgreatagain.packet.AtmosphereLeakScanPacket.class,
+				20,
+				Side.CLIENT);
+		// 热源探测仪 3D 热成像标亮与 2D 热岛冷室轮廓同步（S→C，仅定向发给扫描玩家）
+		NETWORK.registerMessage(
+				com.makentmgreatagain.packet.ThermalOverlayPacket.Handler.class,
+				com.makentmgreatagain.packet.ThermalOverlayPacket.class,
+				21,
+				Side.CLIENT);
 		// 成就走 Minecraft 原生的 S37PacketStatistics，不再需要自定义包
 	}
 }

@@ -958,6 +958,32 @@ public class AddonModels {
 		return acidOreWasher;
 	}
 
+	/** 气体吸收冷却塔：2×2×2 紧凑型主动吸热制冷机 */
+	public static final ResourceLocation gas_heat_exchange_cooler_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/fluid/gas_heat_exchange_cooler.png");
+
+	private static IModelCustom gasHeatExchangeCooler = null;
+
+	public static IModelCustom gasHeatExchangeCoolerModel() {
+		if(gasHeatExchangeCooler == null) {
+			gasHeatExchangeCooler = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/gas_heat_exchange_cooler.obj"));
+		}
+		return gasHeatExchangeCooler;
+	}
+
+	/** 气体收集塔：2×6×2 全星球直采与湿法化学吸收高塔 */
+	public static final ResourceLocation gas_collection_tower_tex =
+			new ResourceLocation(MakeNTMGreatAgain.MODID, "textures/models/machines/fluid/gas_collection_tower.png");
+
+	private static IModelCustom gasCollectionTower = null;
+
+	public static IModelCustom gasCollectionTowerModel() {
+		if(gasCollectionTower == null) {
+			gasCollectionTower = FastObjModel.load(new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/gas_collection_tower.obj"));
+		}
+		return gasCollectionTower;
+	}
+
 	/** 后台线程异步预解析重型机器 OBJ 的 CPU 网格数据，消除首次打开机器创造栏时的卡顿。 */
 	public static void preparseHeavyModelsCpu() {
 		FastObjModel.preparseAsync(
@@ -996,6 +1022,8 @@ public class AddonModels {
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/selective_intake.obj"),
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/underground_drill.obj"),
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/acid_ore_washer.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/gas_heat_exchange_cooler.obj"),
+				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/machines/gas_collection_tower.obj"),
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/weapons/hero_sword_t1.obj"),
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/weapons/hero_sword_t2.obj"),
 				new ResourceLocation(MakeNTMGreatAgain.MODID, "models/weapons/hero_sword_t3.obj"),

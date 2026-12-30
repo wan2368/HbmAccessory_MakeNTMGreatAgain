@@ -1481,15 +1481,14 @@ public final class ModFluids {
             .tankTexture("tank_METHANE_HYDRATE_MIX");
 
     /**
-     * 地心岩气（Corebound Rock Gas）：「落日七号」深地高温无氧高压混气（CO2 + N2 + 含硫/瓦斯组分），
+     * 地心岩气（Corebound Rock Gas）：「落日七号」深地高温无氧高压混气（CO2 + N2 + 微量含硫/瓦斯组分），
      * 室外进气机唯一可抽气体，经两级分馏塔或重整器可得二氧化硫、液氮、二氧化碳与天然气。
+     * 仅表现为无氧窒息混气，不附带毒气/酸蚀标签，确保密闭前后与室外表现完全一致。
      */
     public static final FluidDef COREBOUND_ROCK_GAS = def("COREBOUND_ROCK_GAS", 2122, 0x9E7C52, "corebound_rock_gas")
             .gaseous()
             .temp(65)
-            .hazard(2, 0, 1, EnumSymbol.NONE)
-            .corrosive(15)
-            .trait(new FT_Poison(true, 1))
+            .hazard(1, 0, 0, EnumSymbol.NONE)
             .gasTank(0x9E7C52, 0x4A3824);
 
     /**

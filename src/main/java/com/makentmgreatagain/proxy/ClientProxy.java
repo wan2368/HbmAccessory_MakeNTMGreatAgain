@@ -409,6 +409,28 @@ public class ClientProxy extends CommonProxy {
                         fluidCoolerRenderer.getRenderer(),
                         new net.minecraft.item.ItemStack(ModBlocks.machine_fluid_cooler)));
 
+        // 气体吸收冷却塔：2×2×2 机体 + 顶置旋转风扇
+        com.makentmgreatagain.client.RenderGasHeatExchangeCooler gasCoolerRenderer =
+                new com.makentmgreatagain.client.RenderGasHeatExchangeCooler();
+        ClientRegistry.bindTileEntitySpecialRenderer(
+                com.makentmgreatagain.tileentity.TileEntityGasHeatExchangeCooler.class, gasCoolerRenderer);
+        MinecraftForgeClient.registerItemRenderer(
+                Item.getItemFromBlock(ModBlocks.machine_gas_heat_exchange_cooler),
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        gasCoolerRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.machine_gas_heat_exchange_cooler)));
+
+        // 气体收集塔：2×6×2 高塔
+        com.makentmgreatagain.client.RenderGasCollectionTower gasTowerRenderer =
+                new com.makentmgreatagain.client.RenderGasCollectionTower();
+        ClientRegistry.bindTileEntitySpecialRenderer(
+                com.makentmgreatagain.tileentity.TileEntityGasCollectionTower.class, gasTowerRenderer);
+        MinecraftForgeClient.registerItemRenderer(
+                Item.getItemFromBlock(ModBlocks.machine_gas_collection_tower),
+                com.makentmgreatagain.client.InventoryIconCache.wrap(
+                        gasTowerRenderer.getRenderer(),
+                        new net.minecraft.item.ItemStack(ModBlocks.machine_gas_collection_tower)));
+
         // 排液管：1×1×1 底座，底部内凹 2px 排口，UV 沿用原版 drain.obj
         RenderMachineDrain drainRenderer = new RenderMachineDrain();
         ClientRegistry.bindTileEntitySpecialRenderer(TileEntityMachineDrain.class, drainRenderer);
@@ -1138,6 +1160,20 @@ public class ClientProxy extends CommonProxy {
                         (com.makentmgreatagain.tileentity.TileEntityPhasedArrayLaserMiner) te);
             }
         }
+        if(id == MakeNTMGreatAgain.GUI_GAS_HEAT_EXCHANGE_COOLER) {
+            TileEntity te = world.getTileEntity(x, y, z);
+            if(te instanceof com.makentmgreatagain.tileentity.TileEntityGasHeatExchangeCooler) {
+                return new com.makentmgreatagain.gui.GUIGasHeatExchangeCooler(player.inventory,
+                        (com.makentmgreatagain.tileentity.TileEntityGasHeatExchangeCooler) te);
+            }
+        }
+        if(id == MakeNTMGreatAgain.GUI_GAS_COLLECTION_TOWER) {
+            TileEntity te = world.getTileEntity(x, y, z);
+            if(te instanceof com.makentmgreatagain.tileentity.TileEntityGasCollectionTower) {
+                return new com.makentmgreatagain.gui.GUIGasCollectionTower(player.inventory,
+                        (com.makentmgreatagain.tileentity.TileEntityGasCollectionTower) te);
+            }
+        }
 
         return null;
     }
@@ -1403,6 +1439,24 @@ public class ClientProxy extends CommonProxy {
             int primaryX, int primaryY, int primaryZ, int[] leakBlocks, long durationMs) {
         com.makentmgreatagain.europa.ScrubberRangeRenderer.highlightLeakBlocks(
                 dim, coreX, coreY, coreZ, primaryX, primaryY, primaryZ, leakBlocks, durationMs);
+    }
+
+    @Override
+    public void highlightHandheldAtmosphereLeaks(int dim, int originX, int originY, int originZ,
+            int primaryX, int primaryY, int primaryZ, int[] leakBlocks, long durationMs) {
+        com.makentmgreatagain.europa.ScrubberRangeRenderer.highlightHandheldLeakBlocks(
+                dim, originX, originY, originZ, primaryX, primaryY, primaryZ, leakBlocks, durationMs);
+    }
+
+    @Override
+    public void applyThermalScannerOverlay(int dim, int originX, int originY, int originZ,
+            int durationMs, boolean drawGuideToFirstHot,
+            boolean hasRoomBounds, int roomMinX, int roomMinZ, int roomMaxX, int roomMaxZ, int roomTempC,
+            int[] hotBlocks, int[] weakBlocks, int[] coldBlocks) {
+        com.makentmgreatagain.corebound.CoreboundThermalViewRenderer.applyServerOverlay(
+                dim, originX, originY, originZ, durationMs, drawGuideToFirstHot,
+                hasRoomBounds, roomMinX, roomMinZ, roomMaxX, roomMaxZ, roomTempC,
+                hotBlocks, weakBlocks, coldBlocks);
     }
 
     private static volatile Thread clientMainThread = null;

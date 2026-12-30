@@ -1,29 +1,69 @@
 package com.makentmgreatagain.corebound;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 
+import api.hbm.tile.IHeatSource;
 import com.hbm.blocks.ModBlocks;
 import com.hbm.blocks.generic.BlockNTMGlassCT;
+import com.hbm.inventory.UpgradeManagerNT;
 import com.hbm.inventory.fluid.FluidType;
 import com.hbm.inventory.fluid.Fluids;
 import com.hbm.inventory.fluid.trait.FT_Flammable;
+import com.hbm.items.machine.ItemMachineUpgrade;
+import com.hbm.items.machine.ItemMachineUpgrade.UpgradeType;
+import com.hbm.tileentity.TileEntityProxyBase;
+import com.hbm.tileentity.machine.TileEntityChungus;
 import com.hbm.tileentity.machine.TileEntityCrucible;
 import com.hbm.tileentity.machine.TileEntityDiFurnace;
+import com.hbm.tileentity.machine.TileEntityDiFurnaceRTG;
 import com.hbm.tileentity.machine.TileEntityElectrolyser;
+import com.hbm.tileentity.machine.TileEntityFEL;
 import com.hbm.tileentity.machine.TileEntityFireboxBase;
 import com.hbm.tileentity.machine.TileEntityFurnaceBrick;
 import com.hbm.tileentity.machine.TileEntityFurnaceCombination;
 import com.hbm.tileentity.machine.TileEntityFurnaceIron;
+import com.hbm.tileentity.machine.TileEntityFurnaceSteel;
+import com.hbm.tileentity.machine.TileEntityHeatBoiler;
+import com.hbm.tileentity.machine.TileEntityHeatBoilerIndustrial;
+import com.hbm.tileentity.machine.TileEntityHeaterElectric;
+import com.hbm.tileentity.machine.TileEntityHeaterHeatex;
 import com.hbm.tileentity.machine.TileEntityHeaterOilburner;
+import com.hbm.tileentity.machine.TileEntityHeaterOven;
+import com.hbm.tileentity.machine.TileEntityMachineAnnihilator;
 import com.hbm.tileentity.machine.TileEntityMachineArcFurnaceLarge;
-import com.hbm.tileentity.machine.TileEntityMachineChemicalFactory;
+import com.hbm.tileentity.machine.TileEntityMachineArcWelder;
+import com.hbm.tileentity.machine.TileEntityMachineBlastFurnace;
 import com.hbm.tileentity.machine.TileEntityMachineChemicalPlant;
+import com.hbm.tileentity.machine.TileEntityMachineCombustionEngine;
+import com.hbm.tileentity.machine.TileEntityMachineCrystallizer;
+import com.hbm.tileentity.machine.TileEntityMachineDiesel;
 import com.hbm.tileentity.machine.TileEntityMachineElectricFurnace;
+import com.hbm.tileentity.machine.TileEntityMachineExposureChamber;
+import com.hbm.tileentity.machine.TileEntityMachineHephaestus;
+import com.hbm.tileentity.machine.TileEntityMachinePUREX;
+import com.hbm.tileentity.machine.TileEntityMachinePress;
 import com.hbm.tileentity.machine.TileEntityMachineRTG;
+import com.hbm.tileentity.machine.TileEntityMachineRadiolysis;
 import com.hbm.tileentity.machine.TileEntityMachineRotaryFurnace;
+import com.hbm.tileentity.machine.TileEntityMachineStrandCaster;
+import com.hbm.tileentity.machine.TileEntityMachineTurbineGas;
+import com.hbm.tileentity.machine.TileEntityMachineTurbofan;
 import com.hbm.tileentity.machine.TileEntityMachineWoodBurner;
+import com.hbm.tileentity.machine.TileEntityMicrowave;
+import com.hbm.tileentity.machine.TileEntityRtgFurnace;
+import com.hbm.tileentity.machine.TileEntitySILEX;
+import com.hbm.tileentity.machine.TileEntitySteamEngine;
+import com.hbm.tileentity.machine.TileEntityStirling;
+import com.hbm.tileentity.machine.TileEntityTurbineBase;
+import com.hbm.tileentity.machine.oil.TileEntityMachineCatalyticCracker;
+import com.hbm.tileentity.machine.oil.TileEntityMachineGasFlare;
+import com.hbm.tileentity.machine.oil.TileEntityMachineLiquefactor;
+import com.hbm.tileentity.machine.oil.TileEntityMachinePyroOven;
+import com.hbm.tileentity.machine.oil.TileEntityMachineRefinery;
 import com.makentmgreatagain.blocks.BlockAlexandriteGlassPane;
 import com.makentmgreatagain.blocks.BlockErbiumGlass;
 import com.makentmgreatagain.blocks.BlockErbiumGlassPane;
@@ -31,7 +71,15 @@ import com.makentmgreatagain.europa.EuropaCleanRoomManager;
 import com.makentmgreatagain.europa.EuropaRoomAtmosphere;
 import com.makentmgreatagain.europa.EuropaSpaceCompat;
 import com.makentmgreatagain.europa.PlanetAtmosphereProfile;
+import com.makentmgreatagain.tileentity.TileEntityArcHeater;
+import com.makentmgreatagain.tileentity.TileEntityElectricBlastFurnace;
+import com.makentmgreatagain.tileentity.TileEntityElectricBoiler;
 import com.makentmgreatagain.tileentity.TileEntityElectrolyzerReborn;
+import com.makentmgreatagain.tileentity.TileEntityHeatRecoverySteamGenerator;
+import com.makentmgreatagain.tileentity.TileEntityHeatexReborn;
+import com.makentmgreatagain.tileentity.TileEntityHotGasDuct;
+import com.makentmgreatagain.tileentity.TileEntityIndustrialGasTurbine;
+import com.makentmgreatagain.tileentity.TileEntityLargeThermalPowerStation;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockGlass;
@@ -40,6 +88,7 @@ import net.minecraft.block.material.Material;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.tileentity.TileEntityFurnace;
 import net.minecraft.util.AxisAlignedBB;
@@ -354,11 +403,16 @@ public final class CoreboundRoomPhysics {
 		public final int weakestFace;
 		public final float weakestFaceInsulation;
 		public final List<HeatSourceEntry> heatSources;
+		/** 隔热最差薄弱面的代表性低隔热墙块坐标 [x0, y0, z0, ...]（最多 24 格，供 3D 热成像琥珀黄标亮）。 */
+		public final int[] weakWallBlocks;
+		/** 室内生效的相变冷源块坐标 [x0, y0, z0, ...]（供 3D 热成像冰蓝标亮）。 */
+		public final int[] coldBlocks;
 
 		RoomThermalDiagnostic(float outdoorTempC, float roomTempC, float insulation,
 				float infiltrationC, float internalHeatC, float activeCoolingC,
 				float sharedWallDeltaC, boolean vacuumShielded,
-				int weakestFace, float weakestFaceInsulation, List<HeatSourceEntry> heatSources) {
+				int weakestFace, float weakestFaceInsulation, List<HeatSourceEntry> heatSources,
+				int[] weakWallBlocks, int[] coldBlocks) {
 			this.outdoorTempC = outdoorTempC;
 			this.roomTempC = roomTempC;
 			this.insulation = insulation;
@@ -370,6 +424,8 @@ public final class CoreboundRoomPhysics {
 			this.weakestFace = weakestFace;
 			this.weakestFaceInsulation = weakestFaceInsulation;
 			this.heatSources = heatSources;
+			this.weakWallBlocks = weakWallBlocks != null ? weakWallBlocks : new int[0];
+			this.coldBlocks = coldBlocks != null ? coldBlocks : new int[0];
 		}
 	}
 
@@ -416,13 +472,13 @@ public final class CoreboundRoomPhysics {
 		int midX = cells.getMinX() + cells.getSizeX() / 2;
 		int midY = cells.getMinY() + cells.getSizeY() / 2;
 		int midZ = cells.getMinZ() + cells.getSizeZ() / 2;
-		float midLocalOutdoorC = CoreboundThermalEngine.computeLocalOutdoorTempC(world, midX, midY, midZ);
+		float midLocalOutdoorC = CoreboundThermalEngine.computeBaseOutdoorTempC(world, midX, midY, midZ);
 		float outdoorTempC = midLocalOutdoorC;
 
 		int stagger = Math.abs((cells.getMinX() * 31) ^ (cells.getMinY() * 17) ^ cells.getMinZ()) % 5;
 		boolean firstThermalInit = !room.hasThermalParamsInitialized();
 		if(!room.hasDynamicTemp() || firstThermalInit || ((tickCounter + stagger) % 5) == 0) {
-			WallEnvelopeResult env = sampleRoomWallEnvelope(world, cells, room, midLocalOutdoorC, null, null, cells.getSizeY() > 6);
+			WallEnvelopeResult env = sampleRoomWallEnvelope(world, cells, room, midLocalOutdoorC, null, null, null, null, cells.getSizeY() > 6);
 			if(cells.getSizeY() > 6 && env.weightedOutdoorTempC > 0.0F) {
 				float localBias = midLocalOutdoorC - CoreboundEnvironmentManager.computeOutdoorTempC(midY);
 				outdoorTempC = env.weightedOutdoorTempC + localBias;
@@ -489,11 +545,14 @@ public final class CoreboundRoomPhysics {
 		int midX = cells.getMinX() + cells.getSizeX() / 2;
 		int midY = cells.getMinY() + cells.getSizeY() / 2;
 		int midZ = cells.getMinZ() + cells.getSizeZ() / 2;
-		float midLocalOutdoorC = CoreboundThermalEngine.computeLocalOutdoorTempC(world, midX, midY, midZ);
+		float midLocalOutdoorC = CoreboundThermalEngine.computeBaseOutdoorTempC(world, midX, midY, midZ);
 		float outdoorTempC = midLocalOutdoorC;
 		float[] faceSums = new float[6];
 		int[] faceCounts = new int[6];
-		WallEnvelopeResult env = sampleRoomWallEnvelope(world, cells, room, midLocalOutdoorC, faceSums, faceCounts, cells.getSizeY() > 6);
+		int[][] weakFaceCoords = new int[6][24 * 3];
+		int[] weakFaceCounts = new int[6];
+		WallEnvelopeResult env = sampleRoomWallEnvelope(world, cells, room, midLocalOutdoorC,
+				faceSums, faceCounts, weakFaceCoords, weakFaceCounts, cells.getSizeY() > 6);
 		float insulation = env.insulation;
 		if(cells.getSizeY() > 6 && env.weightedOutdoorTempC > 0.0F) {
 			float localBias = midLocalOutdoorC - CoreboundEnvironmentManager.computeOutdoorTempC(midY);
@@ -517,12 +576,19 @@ public final class CoreboundRoomPhysics {
 		if(weakestVal >= 0.85F) {
 			weakestFace = -1; // 六面隔热均优秀
 		}
+		int[] weakWallBlocks = new int[0];
+		if(weakestFace >= 0 && weakFaceCounts[weakestFace] > 0) {
+			int wc = weakFaceCounts[weakestFace];
+			weakWallBlocks = new int[wc * 3];
+			System.arraycopy(weakFaceCoords[weakestFace], 0, weakWallBlocks, 0, wc * 3);
+		}
+		int[] coldBlocks = CoreboundThermalEngine.collectIndoorColdBlocksInVolume(world, cells, 24);
 		float infiltrationC = Math.max(0.0F, (outdoorTempC - 22.0F) * (1.0F - insulation));
 		return new RoomThermalDiagnostic(
 				outdoorTempC, room.getDynamicTempC(outdoorTempC), insulation,
 				infiltrationC, heatDelta, room.getActiveCoolingDeltaC(),
 				env.sharedWallDeltaC, env.vacuumShielded,
-				weakestFace, weakestVal, sources);
+				weakestFace, weakestVal, sources, weakWallBlocks, coldBlocks);
 	}
 
 	private static boolean isChunkLoadedFast(World world, int cx, int cz) {
@@ -550,7 +616,9 @@ public final class CoreboundRoomPhysics {
 	/** 轻量确定性抽样房间围护壁隔热评分 [0.15 .. 0.95] + 相邻气密舱共墙跨房传热 + 0 bar 真空保温夹层判定。 */
 	private static WallEnvelopeResult sampleRoomWallEnvelope(World world, EuropaCleanRoomManager.CleanCellVolume cells,
 			EuropaRoomAtmosphere room, float fallbackOutdoorC,
-			float[] faceSums, int[] faceCounts, boolean computeHeightWeightedOut) {
+			float[] faceSums, int[] faceCounts,
+			int[][] weakFaceCoords, int[] weakFaceCounts,
+			boolean computeHeightWeightedOut) {
 		WallEnvelopeResult res = new WallEnvelopeResult();
 		int minX = cells.getMinX(), minY = cells.getMinY(), minZ = cells.getMinZ();
 		int sx = cells.getSizeX(), sy = cells.getSizeY(), sz = cells.getSizeZ();
@@ -634,8 +702,12 @@ public final class CoreboundRoomPhysics {
 							sum += 0.95F;
 							count++;
 							if(faceSums != null) {
-								faceSums[face] += Math.max(0.10F, Math.min(0.95F, 1.0F - cond));
+								float sharedIns = Math.max(0.10F, Math.min(0.95F, 1.0F - cond));
+								faceSums[face] += sharedIns;
 								faceCounts[face]++;
+								if(sharedIns < 0.82F && weakFaceCoords != null && weakFaceCounts != null) {
+									recordWeakFaceBlock(weakFaceCoords[face], weakFaceCounts, face, bx, by, bz);
+								}
 							}
 						} else {
 							sum += rOutdoor;
@@ -643,6 +715,9 @@ public final class CoreboundRoomPhysics {
 							if(faceSums != null) {
 								faceSums[face] += rOutdoor;
 								faceCounts[face]++;
+								if(rOutdoor < 0.85F && weakFaceCoords != null && weakFaceCounts != null) {
+									recordWeakFaceBlock(weakFaceCoords[face], weakFaceCounts, face, bx, by, bz);
+								}
 							}
 							if(computeHeightWeightedOut) {
 								float lw = Math.max(0.05F, 1.0F - rOutdoor);
@@ -668,6 +743,18 @@ public final class CoreboundRoomPhysics {
 		finalizeWallEnvelope(res, sum, count, leakTempSum, leakWeightSum,
 				sharedDeltaWeightedSum, sharedKTotal, vacuumHit, computeHeightWeightedOut);
 		return res;
+	}
+
+	private static void recordWeakFaceBlock(int[] dst, int[] counts, int face, int x, int y, int z) {
+		int c = counts[face];
+		if(c >= 24) return;
+		for(int i = 0; i < c; i++) {
+			if(dst[i * 3] == x && dst[i * 3 + 1] == y && dst[i * 3 + 2] == z) return;
+		}
+		dst[c * 3]     = x;
+		dst[c * 3 + 1] = y;
+		dst[c * 3 + 2] = z;
+		counts[face]   = c + 1;
 	}
 
 	private static void finalizeWallEnvelope(WallEnvelopeResult res, float sum, int count,
@@ -729,49 +816,265 @@ public final class CoreboundRoomPhysics {
 		return 0.65F;
 	}
 
-	/** 评估单台运行中机器的等效热负荷（0 表示停机或非热源，供室内热平衡与热源探测仪复用）。 */
+	private static boolean spaceFurnaceReflInit = false;
+	private static Method mSpaceFurnaceIsBurning = null;
+	private static Field fSpaceFurnaceBurnTime = null;
+
+	private static boolean isSpaceFurnaceActive(TileEntity te) {
+		if(!spaceFurnaceReflInit) {
+			spaceFurnaceReflInit = true;
+			try {
+				Class<?> cls = te.getClass();
+				try {
+					mSpaceFurnaceIsBurning = cls.getMethod("isBurning");
+				} catch(Throwable ignored) {}
+				try {
+					fSpaceFurnaceBurnTime = cls.getField("burnTime");
+				} catch(Throwable ignored) {}
+			} catch(Throwable ignored) {}
+		}
+		try {
+			if(mSpaceFurnaceIsBurning != null) {
+				Object r = mSpaceFurnaceIsBurning.invoke(te);
+				if(r instanceof Boolean) return ((Boolean) r).booleanValue();
+			}
+			if(fSpaceFurnaceBurnTime != null) {
+				return fSpaceFurnaceBurnTime.getInt(te) > 0;
+			}
+		} catch(Throwable ignored) {}
+		return false;
+	}
+
+	private static boolean hasNonEmptySlot(ItemStack[] slots, int start, int end) {
+		if(slots == null) return false;
+		int hi = Math.min(end, slots.length - 1);
+		for(int i = Math.max(0, start); i <= hi; i++) {
+			if(slots[i] != null) return true;
+		}
+		return false;
+	}
+
+	private static float computeUpgradeMultFromManager(UpgradeManagerNT mgr) {
+		if(mgr == null) return 1.0F;
+		int speed     = Math.max(0, Math.min(3, mgr.getLevel(UpgradeType.SPEED)));
+		int overdrive = Math.max(0, Math.min(3, mgr.getLevel(UpgradeType.OVERDRIVE)));
+		int afterburn = Math.max(0, Math.min(3, mgr.getLevel(UpgradeType.AFTERBURN)));
+		int power     = Math.max(0, Math.min(3, mgr.getLevel(UpgradeType.POWER)));
+		float mult = 1.0F + speed * 0.25F + overdrive * 0.50F + afterburn * 0.35F - power * 0.15F;
+		if(mult < 0.55F) mult = 0.55F;
+		else if(mult > 3.50F) mult = 3.50F;
+		return mult;
+	}
+
+	private static float computeUpgradeMultFromSlots(ItemStack[] slots, int start, int end) {
+		if(slots == null) return 1.0F;
+		int speed = 0, overdrive = 0, afterburn = 0, power = 0;
+		int hi = Math.min(end, slots.length - 1);
+		for(int i = Math.max(0, start); i <= hi; i++) {
+			ItemStack st = slots[i];
+			if(st == null || !(st.getItem() instanceof ItemMachineUpgrade)) continue;
+			ItemMachineUpgrade up = (ItemMachineUpgrade) st.getItem();
+			int tier = Math.max(1, up.tier);
+			if(up.type == UpgradeType.SPEED) speed = Math.min(3, speed + tier);
+			else if(up.type == UpgradeType.OVERDRIVE) overdrive = Math.min(3, overdrive + tier);
+			else if(up.type == UpgradeType.AFTERBURN) afterburn = Math.min(3, afterburn + tier);
+			else if(up.type == UpgradeType.POWER) power = Math.min(3, power + tier);
+		}
+		float mult = 1.0F + speed * 0.25F + overdrive * 0.50F + afterburn * 0.35F - power * 0.15F;
+		if(mult < 0.55F) mult = 0.55F;
+		else if(mult > 3.50F) mult = 3.50F;
+		return mult;
+	}
+
+	/** 评估单台运行中机器的等效热负荷（0 表示停机或非热源；双端 NPE 安全，供室内热平衡、半封闭腔与热像仪共用）。 */
 	public static float evaluateTileHeatUnits(TileEntity te) {
-		if(te == null || te.isInvalid()) return 0.0F;
-		if(te instanceof TileEntityMachineRTG) {
-			return ((TileEntityMachineRTG) te).heat > 0 ? 4.5F : 0.0F;
-		} else if(te instanceof TileEntityFurnace) {
+		if(te == null || te.isInvalid() || te instanceof TileEntityProxyBase) return 0.0F;
+
+		// ---- 1. HBM 原版：炉窑 / 冶炼 / 直接热源 ----
+		if(te instanceof TileEntityFurnace) {
 			return ((TileEntityFurnace) te).isBurning() ? 10.0F : 0.0F;
+		} else if(te instanceof TileEntityFurnaceBrick) {
+			return ((TileEntityFurnaceBrick) te).burnTime > 0 ? 12.0F : 0.0F;
+		} else if(te instanceof TileEntityFurnaceIron) {
+			TileEntityFurnaceIron fi = (TileEntityFurnaceIron) te;
+			return fi.burnTime > 0 ? 12.0F * computeUpgradeMultFromManager(fi.upgradeManager) : 0.0F;
 		} else if(te instanceof TileEntityMachineElectricFurnace) {
-			return ((TileEntityMachineElectricFurnace) te).isProcessing() ? 8.0F : 0.0F;
+			TileEntityMachineElectricFurnace ef = (TileEntityMachineElectricFurnace) te;
+			return ef.isProcessing() ? 8.0F * computeUpgradeMultFromManager(ef.upgradeManager) : 0.0F;
+		} else if(te instanceof TileEntityMicrowave) {
+			TileEntityMicrowave mw = (TileEntityMicrowave) te;
+			return (mw.time > 0 && mw.speed > 0) ? 6.0F : 0.0F;
+		} else if(te instanceof TileEntityRtgFurnace) {
+			TileEntityRtgFurnace rf = (TileEntityRtgFurnace) te;
+			if(rf.dualCookTime > 0) return 10.0F;
+			for(int i = 1; i <= 3; i++) {
+				if(rf.getStackInSlot(i) != null) return 4.5F;
+			}
+			return 0.0F;
+		} else if(te instanceof TileEntityDiFurnaceRTG) {
+			TileEntityDiFurnaceRTG dr = (TileEntityDiFurnaceRTG) te;
+			if(dr.progress > 0) return 14.0F;
+			return hasNonEmptySlot(dr.slots, 3, 8) ? 5.0F : 0.0F;
+		} else if(te instanceof TileEntityMachineBlastFurnace) {
+			return ((TileEntityMachineBlastFurnace) te).isProgressing ? 18.0F : 0.0F;
 		} else if(te instanceof TileEntityDiFurnace) {
 			return ((TileEntityDiFurnace) te).isProcessing() ? 16.0F : 0.0F;
 		} else if(te instanceof TileEntityFurnaceCombination) {
 			return ((TileEntityFurnaceCombination) te).wasOn ? 18.0F : 0.0F;
+		} else if(te instanceof TileEntityFurnaceSteel) {
+			TileEntityFurnaceSteel fs = (TileEntityFurnaceSteel) te;
+			return fs.heat > 2000 ? 14.0F : 0.0F;
 		} else if(te instanceof TileEntityCrucible) {
 			return ((TileEntityCrucible) te).heat > 2000 ? 15.0F : 0.0F;
+		} else if(te instanceof TileEntityMachineStrandCaster) {
+			return ((TileEntityMachineStrandCaster) te).amount > 0 ? 10.0F : 0.0F;
 		} else if(te instanceof TileEntityMachineRotaryFurnace) {
-			return ((TileEntityMachineRotaryFurnace) te).isProgressing ? 20.0F : 0.0F;
-		} else if(te instanceof TileEntityFurnaceBrick) {
-			return ((TileEntityFurnaceBrick) te).burnTime > 0 ? 12.0F : 0.0F;
-		} else if(te instanceof TileEntityFurnaceIron) {
-			return ((TileEntityFurnaceIron) te).burnTime > 0 ? 12.0F : 0.0F;
+			TileEntityMachineRotaryFurnace rf = (TileEntityMachineRotaryFurnace) te;
+			return (rf.isProgressing || rf.burnTime > 0) ? 20.0F : 0.0F;
+		} else if(te instanceof TileEntityMachineArcWelder) {
+			TileEntityMachineArcWelder aw = (TileEntityMachineArcWelder) te;
+			return aw.progress > 0 ? 12.0F * computeUpgradeMultFromManager(aw.upgradeManager) : 0.0F;
+		} else if(te instanceof TileEntityMachineArcFurnaceLarge) {
+			TileEntityMachineArcFurnaceLarge af = (TileEntityMachineArcFurnaceLarge) te;
+			return af.isProgressing ? 35.0F * computeUpgradeMultFromManager(af.upgradeManager) : 0.0F;
+		} else if(te instanceof TileEntityHeaterOven) {
+			return ((TileEntityHeaterOven) te).burnTime > 0 ? 22.0F : 0.0F;
 		} else if(te instanceof TileEntityFireboxBase) {
 			return ((TileEntityFireboxBase) te).burnTime > 0 ? 18.0F : 0.0F;
 		} else if(te instanceof TileEntityHeaterOilburner) {
-			return ((TileEntityHeaterOilburner) te).isOn ? 18.0F : 0.0F;
-		} else if(te instanceof TileEntityMachineWoodBurner) {
-			return ((TileEntityMachineWoodBurner) te).isOn ? 14.0F : 0.0F;
-		} else if(te instanceof TileEntityMachineArcFurnaceLarge) {
-			return ((TileEntityMachineArcFurnaceLarge) te).isProgressing ? 35.0F : 0.0F;
+			TileEntityHeaterOilburner ob = (TileEntityHeaterOilburner) te;
+			return ob.isOn ? 18.0F * computeUpgradeMultFromManager(ob.upgradeManager) : 0.0F;
+		} else if(te instanceof TileEntityHeaterElectric) {
+			TileEntityHeaterElectric he = (TileEntityHeaterElectric) te;
+			if(!he.isOn && he.heatEnergy <= 500) return 0.0F;
+			return 10.0F + Math.min(18.0F, Math.max(0, he.getHeatGen()) * 0.018F);
+		} else if(te instanceof TileEntityHeaterHeatex) {
+			return ((TileEntityHeaterHeatex) te).heatEnergy > 500 ? 14.0F : 0.0F;
+		} else if(te instanceof TileEntityMachinePress) {
+			return ((TileEntityMachinePress) te).burnTime > 0 ? 8.0F : 0.0F;
+		} else if(te instanceof TileEntityMachineAnnihilator) {
+			return ((TileEntityMachineAnnihilator) te).timer > 0 ? 24.0F : 0.0F;
+		} else if(te instanceof TileEntityMachineGasFlare) {
+			TileEntityMachineGasFlare gf = (TileEntityMachineGasFlare) te;
+			return (gf.isOn && gf.doesBurn && gf.tank != null && gf.tank.getFill() > 0) ? 26.0F : 0.0F;
+
+		// ---- 2. HBM 原版：基础化工 / 裂化 / 激光 ----
 		} else if(te instanceof TileEntityMachineChemicalPlant) {
-			return ((TileEntityMachineChemicalPlant) te).didProcess ? 9.0F : 0.0F;
-		} else if(te instanceof TileEntityMachineChemicalFactory) {
-			TileEntityMachineChemicalFactory cf = (TileEntityMachineChemicalFactory) te;
-			if(cf.didProcess != null) {
-				int activeLines = 0;
-				for(int i = 0; i < cf.didProcess.length; i++) if(cf.didProcess[i]) activeLines++;
-				if(activeLines > 0) return activeLines * 6.0F;
-			}
+			TileEntityMachineChemicalPlant cp = (TileEntityMachineChemicalPlant) te;
+			return cp.didProcess ? 4.5F * computeUpgradeMultFromManager(cp.upgradeManager) : 0.0F;
 		} else if(te instanceof TileEntityElectrolyser) {
 			TileEntityElectrolyser el = (TileEntityElectrolyser) te;
-			return (el.progressFluid > 0 || el.progressOre > 0) ? 10.0F : 0.0F;
+			return (el.progressFluid > 0 || el.progressOre > 0)
+					? 10.0F * computeUpgradeMultFromManager(el.upgradeManager) : 0.0F;
+		} else if(te instanceof TileEntityMachinePyroOven) {
+			TileEntityMachinePyroOven po = (TileEntityMachinePyroOven) te;
+			return po.isProgressing ? 22.0F * computeUpgradeMultFromManager(po.upgradeManager) : 0.0F;
+		} else if(te instanceof TileEntityMachineRefinery) {
+			return ((TileEntityMachineRefinery) te).isOn ? 16.0F : 0.0F;
+		} else if(te instanceof TileEntityMachineCatalyticCracker) {
+			TileEntityMachineCatalyticCracker cc = (TileEntityMachineCatalyticCracker) te;
+			if(cc.tanks != null && cc.tanks.length >= 2 && cc.tanks[0] != null && cc.tanks[1] != null
+					&& cc.tanks[0].getFill() >= 100 && cc.tanks[1].getFill() >= 200) {
+				return 18.0F;
+			}
+			return 0.0F;
+		} else if(te instanceof TileEntityMachineLiquefactor) {
+			TileEntityMachineLiquefactor liq = (TileEntityMachineLiquefactor) te;
+			return liq.progress > 0 ? 10.0F * computeUpgradeMultFromManager(liq.upgradeManager) : 0.0F;
+		} else if(te instanceof TileEntityMachineCrystallizer) {
+			TileEntityMachineCrystallizer cr = (TileEntityMachineCrystallizer) te;
+			return (cr.isOn || cr.progress > 0) ? 10.0F * computeUpgradeMultFromManager(cr.upgradeManager) : 0.0F;
+		} else if(te instanceof TileEntityMachinePUREX) {
+			TileEntityMachinePUREX px = (TileEntityMachinePUREX) te;
+			return px.didProcess ? 14.0F * computeUpgradeMultFromManager(px.upgradeManager) : 0.0F;
+		} else if(te instanceof TileEntityFEL) {
+			TileEntityFEL fel = (TileEntityFEL) te;
+			return (fel.isOn && fel.mode != null && fel.mode.ordinal() > 0) ? 16.0F : 0.0F;
+		} else if(te instanceof TileEntitySILEX) {
+			TileEntitySILEX sx = (TileEntitySILEX) te;
+			return (sx.progress > 0 || sx.hasLaser) ? 8.0F : 0.0F;
+		} else if(te instanceof TileEntityMachineExposureChamber) {
+			TileEntityMachineExposureChamber ec = (TileEntityMachineExposureChamber) te;
+			return (ec.isOn || ec.progress > 0) ? 10.0F * computeUpgradeMultFromManager(ec.upgradeManager) : 0.0F;
+
+		// ---- 3. HBM 原版：常规动力 / 锅炉 / RTG ----
+		} else if(te instanceof TileEntityMachineWoodBurner) {
+			return ((TileEntityMachineWoodBurner) te).isOn ? 14.0F : 0.0F;
+		} else if(te instanceof TileEntityMachineDiesel) {
+			TileEntityMachineDiesel d = (TileEntityMachineDiesel) te;
+			return (d.wasOn || d.isOn) ? 14.0F : 0.0F;
+		} else if(te instanceof TileEntityMachineCombustionEngine) {
+			return ((TileEntityMachineCombustionEngine) te).wasOn ? 22.0F : 0.0F;
+		} else if(te instanceof TileEntityMachineTurbineGas) {
+			TileEntityMachineTurbineGas tg = (TileEntityMachineTurbineGas) te;
+			return (tg.state == 1 && tg.temp > 100) ? 28.0F : 0.0F;
+		} else if(te instanceof TileEntityMachineTurbofan) {
+			TileEntityMachineTurbofan tf = (TileEntityMachineTurbofan) te;
+			return tf.wasOn ? 26.0F * computeUpgradeMultFromManager(tf.upgradeManager) : 0.0F;
+		} else if(te instanceof TileEntityHeatBoiler) {
+			return ((TileEntityHeatBoiler) te).heat > 2000 ? 12.0F : 0.0F;
+		} else if(te instanceof TileEntityHeatBoilerIndustrial) {
+			return ((TileEntityHeatBoilerIndustrial) te).heat > 2000 ? 16.0F : 0.0F;
+		} else if(te instanceof TileEntityMachineHephaestus) {
+			return ((TileEntityMachineHephaestus) te).bufferedHeat > 0 ? 15.0F : 0.0F;
+		} else if(te instanceof TileEntityStirling) {
+			TileEntityStirling st = (TileEntityStirling) te;
+			if(!st.hasCog || st.heat <= 0) return 0.0F;
+			return st.heat > 300 ? 12.0F : 8.0F;
+		} else if(te instanceof TileEntityMachineRTG) {
+			return ((TileEntityMachineRTG) te).heat > 0 ? 4.5F : 0.0F;
+		} else if(te instanceof TileEntityMachineRadiolysis) {
+			return ((TileEntityMachineRadiolysis) te).heat > 0 ? 8.0F : 0.0F;
+		} else if(te instanceof TileEntitySteamEngine) {
+			TileEntitySteamEngine se = (TileEntitySteamEngine) te;
+			return (se.powerBuffer > 0L || Math.abs(se.rotor - se.lastRotor) > 0.05F) ? 6.0F : 0.0F;
+		} else if(te instanceof TileEntityChungus) {
+			return ((TileEntityChungus) te).operational ? 24.0F : 0.0F;
+		} else if(te instanceof TileEntityTurbineBase) {
+			return ((TileEntityTurbineBase) te).operational ? 14.0F : 0.0F;
+
+		// ---- 4. 附属 MakeNTMGreatAgain 保留热源 ----
 		} else if(te instanceof TileEntityElectrolyzerReborn) {
 			return ((TileEntityElectrolyzerReborn) te).progress > 0 ? 6.5F : 0.0F;
+		} else if(te instanceof TileEntityArcHeater) {
+			TileEntityArcHeater ah = (TileEntityArcHeater) te;
+			if(!ah.isOn && ah.heatEnergy <= 1000) return 0.0F;
+			return 8.0F + Math.min(24.0F, Math.max(0, ah.getHeatGen()) * 0.0024F);
+		} else if(te instanceof TileEntityHeatexReborn) {
+			return ((TileEntityHeatexReborn) te).heatEnergy > 500 ? 16.0F : 0.0F;
+		} else if(te instanceof TileEntityElectricBoiler) {
+			return ((TileEntityElectricBoiler) te).heat > TileEntityElectricBoiler.MIN_HEAT + 200 ? 12.0F : 0.0F;
+		} else if(te instanceof TileEntityElectricBlastFurnace) {
+			TileEntityElectricBlastFurnace ebf = (TileEntityElectricBlastFurnace) te;
+			if(!ebf.heatingUp && ebf.heat <= 5000.0F) return 0.0F;
+			int sp = Math.max(0, Math.min(3, ebf.upgradeTier(UpgradeType.SPEED)));
+			return 26.0F * (1.0F + sp * 0.25F);
+		} else if(te instanceof TileEntityLargeThermalPowerStation) {
+			TileEntityLargeThermalPowerStation ltps = (TileEntityLargeThermalPowerStation) te;
+			if(!ltps.enabled || (ltps.heat <= 0 && ltps.lastProduction <= 0L)) return 0.0F;
+			return 45.0F * computeUpgradeMultFromSlots(ltps.slots,
+					TileEntityLargeThermalPowerStation.SLOT_UPGRADE_1,
+					TileEntityLargeThermalPowerStation.SLOT_UPGRADE_2);
+		} else if(te instanceof TileEntityIndustrialGasTurbine) {
+			TileEntityIndustrialGasTurbine igt = (TileEntityIndustrialGasTurbine) te;
+			if(!igt.running || igt.temperature <= 80.0D) return 0.0F;
+			return 35.0F * computeUpgradeMultFromSlots(igt.slots,
+					TileEntityIndustrialGasTurbine.SLOT_UPGRADE_1,
+					TileEntityIndustrialGasTurbine.SLOT_UPGRADE_2);
+		} else if(te instanceof TileEntityHeatRecoverySteamGenerator) {
+			return ((TileEntityHeatRecoverySteamGenerator) te).bodyTempC > 100.0D ? 22.0F : 0.0F;
+		} else if(te instanceof TileEntityHotGasDuct) {
+			TileEntityHotGasDuct duct = (TileEntityHotGasDuct) te;
+			return (duct.wallTempC > 120.0D || duct.nodeTempC > 150.0D) ? 2.0F : 0.0F;
+
+		// ---- 5. 航天版 (NTM: Space) 零硬依赖反射与 IHeatSource 兜底 ----
+		} else if("TileEntityFurnaceSpace".equals(te.getClass().getSimpleName())) {
+			return isSpaceFurnaceActive(te) ? 10.0F : 0.0F;
+		} else if(te instanceof IHeatSource) {
+			int stored = ((IHeatSource) te).getHeatStored();
+			if(stored > 500) {
+				return Math.min(24.0F, 10.0F + (stored / 25000.0F) * 14.0F);
+			}
 		}
 		return 0.0F;
 	}
@@ -825,8 +1128,8 @@ public final class CoreboundRoomPhysics {
 			outSpaceCoolingC[0] = Math.min(120.0F, spaceCoolUnits / volumeScale);
 		}
 		if(rawHeatUnits <= 0.01F) return 0.0F;
-		// 大舱室热容更高、稀释更强；小黑屋堆满熔炉会明显发烫（上限 +65°C）
-		return Math.min(65.0F, rawHeatUnits / volumeScale);
+		// 大舱室热容更高、稀释更强；小黑屋堆满热源设备可真实烤过 150°C 乃至 220°C（上限 +150°C）
+		return Math.min(150.0F, rawHeatUnits / volumeScale);
 	}
 
 	// =========================================================================
