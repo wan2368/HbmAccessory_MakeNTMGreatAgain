@@ -25,6 +25,11 @@ import com.makentmgreatagain.tileentity.TileEntityPhasedArrayLaserMiner.Whitelis
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.registry.GameData;
 import net.minecraft.block.Block;
+import net.minecraft.block.BlockAir;
+import net.minecraft.block.BlockEndPortal;
+import net.minecraft.block.BlockFire;
+import net.minecraft.block.BlockLiquid;
+import net.minecraft.block.BlockPortal;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.audio.PositionedSoundRecord;
 import net.minecraft.client.gui.GuiScreen;
@@ -213,9 +218,19 @@ public class GUIPhasedArrayLaserMinerFilter extends GuiScreen {
 		}
 	}
 
+	private static boolean isExcludedTechnicalBlock(Block b) {
+		return b == null
+				|| b instanceof BlockAir
+				|| b instanceof BlockFire
+				|| b instanceof BlockPortal
+				|| b instanceof BlockEndPortal
+				|| b instanceof BlockLiquid;
+	}
+
 	private static void addBlockStack(List<BlockEntry> list, Set<String> seen, ItemStack st, String reg, int numId) {
 		if(st == null || !(st.getItem() instanceof ItemBlock)) return;
 		Block b = ((ItemBlock) st.getItem()).field_150939_a;
+		if(isExcludedTechnicalBlock(b)) return;
 		// 航天版 BlockOre 按星球拆出 11 个同矿变体，白名单匹配已自动兼容全星球 meta，目录只保留 1 个干净图标
 		int dmg = (b instanceof BlockOre) ? 0 : st.getItemDamage();
 		String key = numId + ":" + dmg;
@@ -225,6 +240,12 @@ public class GUIPhasedArrayLaserMinerFilter extends GuiScreen {
 		copy.stackSize = 1;
 		if(b instanceof BlockOre) {
 			copy.setItemDamage(0);
+		}
+		// 预检图标：跳过图标缺失或 getIcon 抛异常的技术/第三方异常方块，防止渲染 GUI 时 NPE 崩溃
+		try {
+			if(copy.getIconIndex() == null) return;
+		} catch(Throwable t) {
+			return;
 		}
 		String disp;
 		try {
@@ -593,11 +614,18 @@ public class GUIPhasedArrayLaserMinerFilter extends GuiScreen {
 	}
 
 	private void drawItemIcon(ItemStack stack, int x, int y) {
+		if(stack == null) return;
 		this.zLevel = 100.0F;
 		itemRender.zLevel = 100.0F;
-		itemRender.renderItemAndEffectIntoGUI(this.fontRendererObj, this.mc.getTextureManager(), stack, x, y);
-		itemRender.zLevel = 0.0F;
-		this.zLevel = 0.0F;
+		try {
+			itemRender.renderItemAndEffectIntoGUI(this.fontRendererObj, this.mc.getTextureManager(), stack, x, y);
+		} catch(Throwable t) {
+			// 兜底保护：第三方模组异常动态渲染物品失败时绘制占位框，避免崩溃踢出玩家
+			drawRect(x + 2, y + 2, x + 14, y + 14, 0x66AA3333);
+		} finally {
+			itemRender.zLevel = 0.0F;
+			this.zLevel = 0.0F;
+		}
 	}
 
 	private void appendFluidSpecTooltip(List<String> list, ItemStack stack) {

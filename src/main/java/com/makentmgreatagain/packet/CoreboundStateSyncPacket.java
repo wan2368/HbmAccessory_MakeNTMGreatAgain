@@ -21,15 +21,24 @@ public class CoreboundStateSyncPacket implements IMessage {
 	private float pressureBar;
 	private byte shelterMode;
 	private byte alertFlags;
+	private byte quakePhase;
+	private short quakeSeconds;
+	private byte quakeIntensityByte;
+	private short fissureSeconds;
+	private byte upwellingPhase;
+	private short upwellingSeconds;
 
 	public CoreboundStateSyncPacket() {}
 
 	public CoreboundStateSyncPacket(boolean inCorebound, int dimensionId) {
-		this(inCorebound, dimensionId, (byte) 0, (short) 0, (short) 24, 1.01F, (byte) 0, (byte) 0);
+		this(inCorebound, dimensionId, (byte) 0, (short) 0, (short) 24, 1.01F, (byte) 0, (byte) 0,
+				(byte) 0, (short) 0, (byte) 0, (short) 0, (byte) 0, (short) 0);
 	}
 
 	public CoreboundStateSyncPacket(boolean inCorebound, int dimensionId,
-			byte stormPhase, short stormSeconds, short tempC, float pressureBar, byte shelterMode, byte alertFlags) {
+			byte stormPhase, short stormSeconds, short tempC, float pressureBar, byte shelterMode, byte alertFlags,
+			byte quakePhase, short quakeSeconds, byte quakeIntensityByte, short fissureSeconds,
+			byte upwellingPhase, short upwellingSeconds) {
 		this.inCorebound = inCorebound;
 		this.dimensionId = dimensionId;
 		this.stormPhase = stormPhase;
@@ -38,6 +47,12 @@ public class CoreboundStateSyncPacket implements IMessage {
 		this.pressureBar = pressureBar;
 		this.shelterMode = shelterMode;
 		this.alertFlags = alertFlags;
+		this.quakePhase = quakePhase;
+		this.quakeSeconds = quakeSeconds;
+		this.quakeIntensityByte = quakeIntensityByte;
+		this.fissureSeconds = fissureSeconds;
+		this.upwellingPhase = upwellingPhase;
+		this.upwellingSeconds = upwellingSeconds;
 	}
 
 	@Override
@@ -50,6 +65,12 @@ public class CoreboundStateSyncPacket implements IMessage {
 		this.pressureBar = buf.readFloat();
 		this.shelterMode = buf.readByte();
 		this.alertFlags = buf.readByte();
+		this.quakePhase = buf.readByte();
+		this.quakeSeconds = buf.readShort();
+		this.quakeIntensityByte = buf.readByte();
+		this.fissureSeconds = buf.readShort();
+		this.upwellingPhase = buf.readByte();
+		this.upwellingSeconds = buf.readShort();
 	}
 
 	@Override
@@ -62,6 +83,12 @@ public class CoreboundStateSyncPacket implements IMessage {
 		buf.writeFloat(this.pressureBar);
 		buf.writeByte(this.shelterMode);
 		buf.writeByte(this.alertFlags);
+		buf.writeByte(this.quakePhase);
+		buf.writeShort(this.quakeSeconds);
+		buf.writeByte(this.quakeIntensityByte);
+		buf.writeShort(this.fissureSeconds);
+		buf.writeByte(this.upwellingPhase);
+		buf.writeShort(this.upwellingSeconds);
 	}
 
 	public static class Handler implements IMessageHandler<CoreboundStateSyncPacket, IMessage> {
@@ -74,8 +101,13 @@ public class CoreboundStateSyncPacket implements IMessage {
 					public void run() {
 						MakeNTMGreatAgain.proxy.setCoreboundClientState(msg.inCorebound, msg.dimensionId);
 						MakeNTMGreatAgain.proxy.setCoreboundClientTelemetry(
-								msg.stormPhase, msg.stormSeconds, msg.tempC, msg.pressureBar, msg.shelterMode, msg.alertFlags);
-						com.makentmgreatagain.corebound.CoreboundSaveRecipeController.setActive(msg.inCorebound);
+								msg.stormPhase, msg.stormSeconds, msg.tempC, msg.pressureBar, msg.shelterMode, msg.alertFlags,
+								msg.quakePhase, msg.quakeSeconds, msg.quakeIntensityByte, msg.fissureSeconds,
+								msg.upwellingPhase, msg.upwellingSeconds);
+						// 单人集成服由服务端权威持有配方层（共享 JVM），避免短暂切维包误卸集成服全局配方；多人客户端按包权威切换
+						if(!com.makentmgreatagain.corebound.CoreboundMode.isServerSaveActive()) {
+							com.makentmgreatagain.corebound.CoreboundSaveRecipeController.setActive(msg.inCorebound);
+						}
 					}
 				});
 			}

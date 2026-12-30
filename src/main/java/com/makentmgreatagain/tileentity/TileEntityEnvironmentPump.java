@@ -60,6 +60,8 @@ public class TileEntityEnvironmentPump extends TileEntityLoadedBase
 	public boolean draining;
 	public int progress;
 	public boolean onGround;
+	/** 落日七号专属外核临海校验标记（普通/欧罗巴存档恒为 true，零影响）。 */
+	public boolean coreboundSeaValid = true;
 	public int groundCheckDelay;
 	public int biomeCheckDelay;
 	public float rotor;
@@ -83,7 +85,12 @@ public class TileEntityEnvironmentPump extends TileEntityLoadedBase
 
 			if(!tanksReady) { tanksReady = true; applyTankTypes(active); }
 
-			if(groundCheckDelay > 0) groundCheckDelay--; else { groundCheckDelay = 20; onGround = checkGround(); }
+			if(groundCheckDelay > 0) groundCheckDelay--; else {
+				groundCheckDelay = 20;
+				onGround = checkGround();
+				coreboundSeaValid = !com.makentmgreatagain.corebound.CoreboundMode.isCoreboundWorld(worldObj)
+						|| EnvironmentPumpMedia.nearCoreboundMoltenSea(worldObj, xCoord, yCoord, zCoord);
+			}
 			if(biomeCheckDelay > 0) biomeCheckDelay--; else { biomeCheckDelay = BIOME_CHECK_INTERVAL; updateMedium(); }
 
 			// 切换介质时先等输出罐排空，避免旧液体凭空消失
@@ -96,7 +103,7 @@ public class TileEntityEnvironmentPump extends TileEntityLoadedBase
 			this.isOn = false;
 
 			boolean rsPaused = AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, getPorts());
-			if(active != null && onGround && !draining && !rsPaused) {
+			if(active != null && onGround && coreboundSeaValid && !draining && !rsPaused) {
 				long cost = getEffectivePower();
 
 				// 产出已被高度惩罚压到 0 时直接停机，免得白烧电
@@ -358,6 +365,7 @@ public class TileEntityEnvironmentPump extends TileEntityLoadedBase
 		buf.writeBoolean(isOn);
 		buf.writeBoolean(draining);
 		buf.writeBoolean(onGround);
+		buf.writeBoolean(coreboundSeaValid);
 		buf.writeInt(progress);
 		buf.writeInt(active == null ? 0 : active.index);
 		for(int i = 0; i < inputTanks.length; i++) inputTanks[i].serialize(buf);
@@ -371,6 +379,7 @@ public class TileEntityEnvironmentPump extends TileEntityLoadedBase
 		this.isOn = buf.readBoolean();
 		this.draining = buf.readBoolean();
 		this.onGround = buf.readBoolean();
+		this.coreboundSeaValid = buf.readBoolean();
 		this.progress = buf.readInt();
 		this.active = EnvironmentPumpMedia.byIndex(buf.readInt());
 		for(int i = 0; i < inputTanks.length; i++) inputTanks[i].deserialize(buf);

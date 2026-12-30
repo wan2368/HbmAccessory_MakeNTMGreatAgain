@@ -117,6 +117,12 @@ public class AcidOreWasherHandler extends TemplateRecipeHandler {
 		if(count <= 3) {
 			return new int[][] { { 93, 24 }, { 111, 24 }, { 129, 24 } };
 		}
+		if(count == 4) {
+			return new int[][] {
+				{  93, 15 }, { 111, 15 },
+				{  93, 33 }, { 111, 33 }
+			};
+		}
 		if(count <= 6) {
 			return new int[][] {
 				{  93, 15 }, { 111, 15 }, { 129, 15 },

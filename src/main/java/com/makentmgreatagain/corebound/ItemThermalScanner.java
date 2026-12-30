@@ -81,10 +81,11 @@ public class ItemThermalScanner extends Item {
 		int px = MathHelper.floor_double(player.posX);
 		int pyEye = MathHelper.floor_double(player.posY + player.getEyeHeight());
 		int pz = MathHelper.floor_double(player.posZ);
-		float outdoorTemp = CoreboundEnvironmentManager.computeOutdoorTempC(player.posY);
+		float outdoorTemp = CoreboundThermalEngine.computeLocalOutdoorTempC(world, px, pyEye, pz);
 		EuropaCleanRoomManager.RoomBoundsView view = EuropaCleanRoomManager.getRoomAndBoundsAt(world, px, pyEye, pz);
 		float effTemp = (view != null && view.atmosphere != null)
-				? view.atmosphere.getDynamicTempC(outdoorTemp) : outdoorTemp;
+				? CoreboundRoomPhysics.sampleRoomTempAtHeight(view.atmosphere, pyEye, view.minY, view.maxY, outdoorTemp)
+				: outdoorTemp;
 
 		if(effTemp >= 240.0F) {
 			world.playSoundAtEntity(player, "hbm:item.techBleep", 0.42F, 1.50F);
@@ -152,6 +153,16 @@ public class ItemThermalScanner extends Item {
 				"item.corebound_thermal_scanner.report.balance",
 				String.format(Locale.US, "%.1f", Float.valueOf(diag.internalHeatC)),
 				String.format(Locale.US, "%.1f", Float.valueOf(diag.activeCoolingC)));
+		if(diag.vacuumShielded) {
+			String signed = String.format(Locale.US, "%+.1f", Float.valueOf(diag.sharedWallDeltaC));
+			sendLine(player, EnumChatFormatting.AQUA, "item.corebound_thermal_scanner.report.vacuum_jacket", signed);
+		} else if(diag.sharedWallDeltaC >= 0.5F) {
+			sendLine(player, EnumChatFormatting.RED, "item.corebound_thermal_scanner.report.shared_heat",
+					String.format(Locale.US, "%.1f", Float.valueOf(diag.sharedWallDeltaC)));
+		} else if(diag.sharedWallDeltaC <= -0.5F) {
+			sendLine(player, EnumChatFormatting.AQUA, "item.corebound_thermal_scanner.report.shared_cool",
+					String.format(Locale.US, "%.1f", Float.valueOf(-diag.sharedWallDeltaC)));
+		}
 
 		if(diag.weakestFace >= 0) {
 			ChatComponentTranslation faceComp = new ChatComponentTranslation(
@@ -259,6 +270,9 @@ public class ItemThermalScanner extends Item {
 					if(b == CoreboundBlocks.supercritical_vent) {
 						prio = 4;
 						key = b.getUnlocalizedName() + ".name";
+					} else if(CoreboundBlocks.iron_nickel_fluid != null && b == CoreboundBlocks.iron_nickel_fluid) {
+						prio = 3;
+						key = b.getUnlocalizedName() + ".name";
 					} else if(b == Blocks.lava || b == Blocks.flowing_lava) {
 						prio = 3;
 						key = "item.corebound_thermal_scanner.src.lava";
@@ -279,11 +293,52 @@ public class ItemThermalScanner extends Item {
 			}
 		}
 
+		// 3) 落日七号 L4 专属：在 Y<=55 深度时精确扫描 Y=5 铁镍海底的「地核熔岩裂隙」（单层按需查找，零常驻开销）
+		if(CoreboundMode.isCoreboundWorld(world) && py <= 55
+				&& com.makentmgreatagain.init.ModBlocks.core_fissure != null) {
+			Block fissure = com.makentmgreatagain.init.ModBlocks.core_fissure;
+			String fissureKey = fissure.getUnlocalizedName() + ".name";
+			Chunk fChunk = null;
+			int fCx = Integer.MIN_VALUE, fCz = Integer.MIN_VALUE;
+			for(int x = px - SCAN_RADIUS_GEO; x <= px + SCAN_RADIUS_GEO; x++) {
+				int cx = x >> 4;
+				for(int z = pz - SCAN_RADIUS_GEO; z <= pz + SCAN_RADIUS_GEO; z++) {
+					int cz = z >> 4;
+					if(fChunk == null || fCx != cx || fCz != cz) {
+						if(!isChunkLoaded(world, cx, cz)) {
+							fChunk = null;
+							fCx = cx;
+							fCz = cz;
+							continue;
+						}
+						fChunk = world.getChunkFromChunkCoords(cx, cz);
+						fCx = cx;
+						fCz = cz;
+					}
+					if(fChunk == null) continue;
+					if(fChunk.getBlock(x & 15, 5, z & 15) == fissure) {
+						double dx = (x + 0.5D) - player.posX;
+						double dy = 5.5D - player.posY;
+						double dz = (z + 0.5D) - player.posZ;
+						addClusteredPing(pings, new ThermalPing(x, 5, z, dx * dx + dy * dy + dz * dz, 5, fissureKey));
+					}
+				}
+			}
+		}
+
 		sendLine(player, EnumChatFormatting.GOLD, "item.corebound_thermal_scanner.report.scan_header");
 		if(CoreboundMode.isCoreboundWorld(world)) {
-			int outdoorC = Math.round(CoreboundEnvironmentManager.computeOutdoorTempC(player.posY));
+			int outdoorC = Math.round(CoreboundThermalEngine.computeLocalOutdoorTempC(world, px, py, pz));
 			sendLine(player, outdoorC >= 125 ? EnumChatFormatting.RED : EnumChatFormatting.YELLOW,
 					"item.corebound_thermal_scanner.report.ambient", Integer.valueOf(outdoorC));
+			float anom = CoreboundEnvironmentManager.computeHorizontalThermalAnomalyC(px, py, pz);
+			if(anom >= 4.0F) {
+				sendLine(player, EnumChatFormatting.GOLD, "item.corebound_thermal_scanner.report.zone_hot",
+						Integer.valueOf(Math.round(anom)));
+			} else if(anom <= -4.0F) {
+				sendLine(player, EnumChatFormatting.AQUA, "item.corebound_thermal_scanner.report.zone_cold",
+						Integer.valueOf(Math.round(-anom)));
+			}
 		}
 
 		if(pings.isEmpty()) {

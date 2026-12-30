@@ -1378,9 +1378,12 @@ public class ClientProxy extends CommonProxy {
 
     @Override
     public void setCoreboundClientTelemetry(byte stormPhase, short stormSeconds, short tempC,
-            float pressureBar, byte shelterMode, byte alertFlags) {
+            float pressureBar, byte shelterMode, byte alertFlags,
+            byte quakePhase, short quakeSeconds, byte quakeIntensityByte, short fissureSeconds,
+            byte upwellingPhase, short upwellingSeconds) {
         com.makentmgreatagain.corebound.CoreboundMode.setClientTelemetry(
-                stormPhase, stormSeconds, tempC, pressureBar, shelterMode, alertFlags);
+                stormPhase, stormSeconds, tempC, pressureBar, shelterMode, alertFlags,
+                quakePhase, quakeSeconds, quakeIntensityByte, fissureSeconds, upwellingPhase, upwellingSeconds);
     }
 
     @Override
@@ -1402,16 +1405,28 @@ public class ClientProxy extends CommonProxy {
                 dim, coreX, coreY, coreZ, primaryX, primaryY, primaryZ, leakBlocks, durationMs);
     }
 
+    private static volatile Thread clientMainThread = null;
+
     @Override
     public void refreshNEIRecipes() {
-        if(cpw.mods.fml.common.Loader.isModLoaded("NotEnoughItems")) {
-            try {
-                Class.forName("com.makentmgreatagain.compat.nei.NEIRecipeRefresher")
-                        .getMethod("refreshAll")
-                        .invoke(null);
-            } catch(Throwable t) {
-                MakeNTMGreatAgain.LOG.warn("[NEI] 刷新动态配方快照失败", t);
+        if(!cpw.mods.fml.common.Loader.isModLoaded("NotEnoughItems")) return;
+        Runnable task = new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Class.forName("com.makentmgreatagain.compat.nei.NEIRecipeRefresher")
+                            .getMethod("refreshAll")
+                            .invoke(null);
+                } catch(Throwable t) {
+                    MakeNTMGreatAgain.LOG.warn("[NEI] 刷新动态配方快照失败", t);
+                }
             }
+        };
+        // 若由单人集成服服务端线程或 Netty IO 线程触发，统一投递回客户端主线程执行，杜绝并发改写 NEI 列表导致 CME
+        if(clientMainThread != null && Thread.currentThread() == clientMainThread) {
+            task.run();
+        } else {
+            scheduleClientTask(task);
         }
     }
 
@@ -1436,6 +1451,7 @@ public class ClientProxy extends CommonProxy {
         @cpw.mods.fml.common.eventhandler.SubscribeEvent
         public void onClientTick(cpw.mods.fml.common.gameevent.TickEvent.ClientTickEvent event) {
             if(event.phase != cpw.mods.fml.common.gameevent.TickEvent.Phase.START) return;
+            if(clientMainThread == null) clientMainThread = Thread.currentThread();
             Runnable task;
             while((task = CLIENT_MAIN_TASKS.poll()) != null) {
                 CLIENT_MAIN_TASK_COUNT.decrementAndGet();

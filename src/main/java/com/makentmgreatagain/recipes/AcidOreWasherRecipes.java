@@ -144,18 +144,27 @@ public final class AcidOreWasherRecipes {
 		}
 	}
 
+	private static final Object RECIPES_LOCK = new Object();
 	private static final List<WasherRecipe> RECIPES = new ArrayList<WasherRecipe>();
+	private static volatile List<WasherRecipe> recipesSnapshot = Collections.emptyList();
 
 	private AcidOreWasherRecipes() {}
+
+	private static void publishSnapshotLocked() {
+		recipesSnapshot = Collections.unmodifiableList(new ArrayList<WasherRecipe>(RECIPES));
+	}
 
 	/** 注册一条配方（按 id 幂等判重，不重复注册）。 */
 	public static void register(WasherRecipe recipe) {
 		if(recipe == null || recipe.id == null || recipe.solidInput == null || recipe.fluidInput == null) return;
 		if(recipe.fluidInput.type == null || recipe.fluidInput.type == Fluids.NONE) return;
-		for(int i = 0; i < RECIPES.size(); i++) {
-			if(recipe.id.equals(RECIPES.get(i).id)) return;
+		synchronized(RECIPES_LOCK) {
+			for(int i = 0; i < RECIPES.size(); i++) {
+				if(recipe.id.equals(RECIPES.get(i).id)) return;
+			}
+			RECIPES.add(recipe);
+			publishSnapshotLocked();
 		}
-		RECIPES.add(recipe);
 	}
 
 	/** 供后续扩展使用的便捷构造入口。 */
@@ -180,6 +189,14 @@ public final class AcidOreWasherRecipes {
 		"mnga.washer.acid_silt_phosphoric",
 		"mnga.washer.corroded_seabed_nitric",
 		"mnga.washer.eeloo_rock_fluorosulfuric"
+	};
+
+	private static final String[] COREBOUND_RECIPE_IDS = new String[] {
+		"mnga.washer.corebound.sublimate_hcl",
+		"mnga.washer.corebound.evaporite_hcl",
+		"mnga.washer.corebound.ringwoodite_lye",
+		"mnga.washer.corebound.graphite_shale_sulfuric",
+		"mnga.washer.corebound.heavy_metal_nitric"
 	};
 
 	/** 在 postInit（HBM 流体与物品全部就绪后）初始化通用酸洗配方，并按当前环境挂载/卸载欧罗巴专属酸洗配方。 */
@@ -218,21 +235,26 @@ public final class AcidOreWasherRecipes {
 		}
 
 		setEuropaRecipesEnabled(com.makentmgreatagain.europa.EuropaSaveRecipeController.isContentActive());
-		MakeNTMGreatAgain.LOG.info("AcidOreWasherRecipes: registered " + RECIPES.size() + " acid ore washing recipe(s).");
+		setCoreboundRecipesEnabled(com.makentmgreatagain.corebound.CoreboundSaveRecipeController.isActive());
+		MakeNTMGreatAgain.LOG.info("AcidOreWasherRecipes: registered " + recipesSnapshot.size() + " acid ore washing recipe(s).");
 	}
 
 	/** 动态挂载或卸载 4 条依赖欧罗巴专属矿岩的酸洗配方（仅航天版或欧罗巴失联存档显示）。 */
 	public static void setEuropaRecipesEnabled(boolean enabled) {
-		for(int i = RECIPES.size() - 1; i >= 0; i--) {
-			String id = RECIPES.get(i).id;
-			for(String euId : EUROPA_RECIPE_IDS) {
-				if(euId.equals(id)) {
-					RECIPES.remove(i);
-					break;
+		synchronized(RECIPES_LOCK) {
+			for(int i = RECIPES.size() - 1; i >= 0; i--) {
+				String id = RECIPES.get(i).id;
+				for(String euId : EUROPA_RECIPE_IDS) {
+					if(euId.equals(id)) {
+						RECIPES.remove(i);
+						break;
+					}
 				}
 			}
-		}
-		if(!enabled) return;
+			if(!enabled) {
+				publishSnapshotLocked();
+				return;
+			}
 
 		FluidType hcl = HBMCompat.hcl();
 		FluidType phosphoric = addonFluid(ModFluids.PHOSPHORIC_ACID);
@@ -297,16 +319,119 @@ public final class AcidOreWasherRecipes {
 					new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_boron), 0.25F, 1, 2),
 					new WasherOutput(new ItemStack(com.hbm.items.ModItems.chunk_ore, 1, EnumChunkType.RARE.ordinal()), 0.10F, 1, 1));
 		}
+		publishSnapshotLocked();
+		}
+	}
+
+	/** 动态挂载或卸载 7 条落日七号（Corebound）专属酸洗配方，退出落日七号存档即彻底清除。 */
+	public static void setCoreboundRecipesEnabled(boolean enabled) {
+		synchronized(RECIPES_LOCK) {
+			for(int i = RECIPES.size() - 1; i >= 0; i--) {
+				String id = RECIPES.get(i).id;
+				for(String cbId : COREBOUND_RECIPE_IDS) {
+					if(cbId.equals(id)) {
+						RECIPES.remove(i);
+						break;
+					}
+				}
+			}
+			if(!enabled) {
+				publishSnapshotLocked();
+				return;
+			}
+
+			FluidType so2 = addonFluid(ModFluids.SULFUR_DIOXIDE);
+			FluidType hcl = HBMCompat.hcl();
+			FluidType brine = addonFluid(ModFluids.SALT_WATER);
+			FluidType reformSolvent = addonFluid(ModFluids.REFORM_SOLVENT);
+
+			// W2：热蚀凝华岩 + 500 mB 盐酸 → 250 mB 氯气（接通附属 ISP 铅锌/锌粉/镉粉产线）
+			if(com.makentmgreatagain.corebound.CoreboundBlocks.sublimate_rock != null
+					&& ModItems.leadzinc_concentrate != null
+					&& hcl != null && hcl != Fluids.NONE && Fluids.CHLORINE != null) {
+				register("mnga.washer.corebound.sublimate_hcl",
+						new ComparableStack(com.makentmgreatagain.corebound.CoreboundBlocks.sublimate_rock, 1),
+						new FluidStack(hcl, 500),
+						new FluidStack(Fluids.CHLORINE, 250),
+						140, 450L,
+						new WasherOutput(new ItemStack(ModItems.leadzinc_concentrate), 0.55F, 1, 2),
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_copper), 0.60F, 1, 2),
+						new WasherOutput(new ItemStack(Items.redstone), 0.50F, 2, 3),
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.sulfur), 0.45F, 1, 2),
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_gold), 0.12F, 1, 1));
+			}
+
+			// W3：蒸发盐霜岩 + 500 mB 盐酸 → 400 mB 氯化钾溶液（专注盐/氟/硝/氯化钾溶液，避免与 W4 撞青金石/方钠石）
+			if(com.makentmgreatagain.corebound.CoreboundBlocks.evaporite_rock != null
+					&& hcl != null && hcl != Fluids.NONE && Fluids.POTASSIUM_CHLORIDE != null) {
+				register("mnga.washer.corebound.evaporite_hcl",
+						new ComparableStack(com.makentmgreatagain.corebound.CoreboundBlocks.evaporite_rock, 1),
+						new FluidStack(hcl, 500),
+						new FluidStack(Fluids.POTASSIUM_CHLORIDE, 400),
+						130, 450L,
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_limestone), 0.65F, 1, 2),
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.fluorite), 0.45F, 1, 2),
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.niter), 0.40F, 1, 2));
+			}
+
+			// W4：后钙钛矿岩 + 500 mB 碱液 → 300 mB 盐水（盘活 L2 主岩 + 稳定钛粉/青金石粉/硼粉/方钠石源）
+			if(com.makentmgreatagain.corebound.CoreboundBlocks.ringwoodite_rock != null
+					&& Fluids.LYE != null && brine != Fluids.NONE) {
+				register("mnga.washer.corebound.ringwoodite_lye",
+						new ComparableStack(com.makentmgreatagain.corebound.CoreboundBlocks.ringwoodite_rock, 1),
+						new FluidStack(Fluids.LYE, 500),
+						new FluidStack(brine, 300),
+						140, 500L,
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_titanium), 0.60F, 1, 2),
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_iron), 0.50F, 1, 2),
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_lapis), 0.45F, 1, 2),
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_boron), 0.40F, 1, 2),
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.gem_sodalite), 0.20F, 1, 1));
+			}
+
+			// W5：深地石墨页岩 + 500 mB 硫酸 → 250 mB 二氧化硫（对齐主世界石墨页岩酸洗档位）
+			if(com.makentmgreatagain.corebound.CoreboundBlocks.graphite_shale != null
+					&& ModItems.powder_graphite != null && Fluids.SULFURIC_ACID != null && so2 != Fluids.NONE) {
+				register("mnga.washer.corebound.graphite_shale_sulfuric",
+						new ComparableStack(com.makentmgreatagain.corebound.CoreboundBlocks.graphite_shale, 1),
+						new FluidStack(Fluids.SULFURIC_ACID, 500),
+						new FluidStack(so2, 250),
+						140, 500L,
+						new WasherOutput(new ItemStack(ModItems.powder_graphite), 0.60F, 1, 2),
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_lithium), 0.45F, 1, 2),
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_asbestos), 0.30F, 1, 2),
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_niobium), 0.18F, 1, 1),
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.chunk_ore, 1, EnumChunkType.RARE.ordinal()), 0.10F, 1, 1));
+			}
+
+			// W6：深地重晶脉岩 + 500 mB 精制萃矿剂 → 250 mB 水（专注钨/钴/基础稀土锆；重砂精矿与稀土精矿严格锁死 L4 火山凝晶岩独占）
+			if(com.makentmgreatagain.corebound.CoreboundBlocks.heavy_metal_vein != null
+					&& reformSolvent != Fluids.NONE && Fluids.WATER != null) {
+				register("mnga.washer.corebound.heavy_metal_nitric",
+						new ComparableStack(com.makentmgreatagain.corebound.CoreboundBlocks.heavy_metal_vein, 1),
+						new FluidStack(reformSolvent, 500),
+						new FluidStack(Fluids.WATER, 250),
+						160, 650L,
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_tungsten), 0.75F, 1, 2),
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_cobalt), 0.60F, 1, 2),
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_neodymium), 0.30F, 1, 1),
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_lanthanium), 0.30F, 1, 1),
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_zirconium), 0.25F, 1, 1));
+			}
+
+			publishSnapshotLocked();
+		}
 	}
 
 	public static List<WasherRecipe> getAll() {
-		return Collections.unmodifiableList(RECIPES);
+		return recipesSnapshot;
 	}
 
 	public static WasherRecipe match(ItemStack solid, FluidType fluid) {
 		if(solid == null || fluid == null || fluid == Fluids.NONE) return null;
-		for(int i = 0; i < RECIPES.size(); i++) {
-			WasherRecipe r = RECIPES.get(i);
+		List<WasherRecipe> list = recipesSnapshot;
+		for(int i = 0; i < list.size(); i++) {
+			WasherRecipe r = list.get(i);
 			if(r.matches(solid, fluid)) return r;
 		}
 		return null;
@@ -315,8 +440,9 @@ public final class AcidOreWasherRecipes {
 	/** 判断该固体是否是任意已注册酸洗配方的合法输入（供容器 Shift-Click 与漏斗/管道过滤）。 */
 	public static boolean isValidSolidInput(ItemStack solid) {
 		if(solid == null || solid.getItem() == null) return false;
-		for(int i = 0; i < RECIPES.size(); i++) {
-			WasherRecipe r = RECIPES.get(i);
+		List<WasherRecipe> list = recipesSnapshot;
+		for(int i = 0; i < list.size(); i++) {
+			WasherRecipe r = list.get(i);
 			if(r.solidInput != null && r.solidInput.matchesRecipe(solid, true)) return true;
 		}
 		return false;
@@ -325,8 +451,9 @@ public final class AcidOreWasherRecipes {
 	/** 判断该流体是否是任意已注册酸洗配方的合法输入流体。 */
 	public static boolean isValidFluidInput(FluidType fluid) {
 		if(fluid == null || fluid == Fluids.NONE) return false;
-		for(int i = 0; i < RECIPES.size(); i++) {
-			WasherRecipe r = RECIPES.get(i);
+		List<WasherRecipe> list = recipesSnapshot;
+		for(int i = 0; i < list.size(); i++) {
+			WasherRecipe r = list.get(i);
 			if(r.fluidInput != null && r.fluidInput.type == fluid) return true;
 		}
 		return false;
@@ -335,8 +462,9 @@ public final class AcidOreWasherRecipes {
 	/** 根据输入流体推导默认的输出流体类型（便于储罐与管道在未放入矿石时提前锁定输出类型）。 */
 	public static FluidType getDefaultOutputFluid(FluidType inputFluid) {
 		if(inputFluid == null || inputFluid == Fluids.NONE) return Fluids.NONE;
-		for(int i = 0; i < RECIPES.size(); i++) {
-			WasherRecipe r = RECIPES.get(i);
+		List<WasherRecipe> list = recipesSnapshot;
+		for(int i = 0; i < list.size(); i++) {
+			WasherRecipe r = list.get(i);
 			if(r.fluidInput != null && r.fluidInput.type == inputFluid) {
 				return (r.fluidOutput != null && r.fluidOutput.type != null) ? r.fluidOutput.type : Fluids.NONE;
 			}
@@ -351,8 +479,9 @@ public final class AcidOreWasherRecipes {
 			if(hcl != null && hcl != Fluids.NONE) return hcl;
 		}
 		if(Fluids.SULFURIC_ACID != null && Fluids.SULFURIC_ACID != Fluids.NONE) return Fluids.SULFURIC_ACID;
-		if(!RECIPES.isEmpty() && RECIPES.get(0).fluidInput != null) {
-			return RECIPES.get(0).fluidInput.type;
+		List<WasherRecipe> list = recipesSnapshot;
+		if(!list.isEmpty() && list.get(0).fluidInput != null) {
+			return list.get(0).fluidInput.type;
 		}
 		return Fluids.WATER;
 	}

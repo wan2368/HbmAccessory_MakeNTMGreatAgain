@@ -72,9 +72,16 @@ public final class CoreboundEnvironmentManager {
 		final int pressureCentiBar;
 		final byte shelterMode;
 		final byte alertFlags;
+		final byte quakePhase;
+		final short quakeSec;
+		final byte quakeIntByte;
+		final short fissureSec;
+		final byte upwellPhase;
+		final short upwellSec;
 
 		TelemetrySnapshot(int dimId, byte stormPhase, short stormSec, short tempC,
-				int pressureCentiBar, byte shelterMode, byte alertFlags) {
+				int pressureCentiBar, byte shelterMode, byte alertFlags,
+				byte quakePhase, short quakeSec, byte quakeIntByte, short fissureSec, byte upwellPhase, short upwellSec) {
 			this.dimId = dimId;
 			this.stormPhase = stormPhase;
 			this.stormSec = stormSec;
@@ -82,12 +89,21 @@ public final class CoreboundEnvironmentManager {
 			this.pressureCentiBar = pressureCentiBar;
 			this.shelterMode = shelterMode;
 			this.alertFlags = alertFlags;
+			this.quakePhase = quakePhase;
+			this.quakeSec = quakeSec;
+			this.quakeIntByte = quakeIntByte;
+			this.fissureSec = fissureSec;
+			this.upwellPhase = upwellPhase;
+			this.upwellSec = upwellSec;
 		}
 
 		boolean matches(TelemetrySnapshot o) {
 			return o != null && dimId == o.dimId && stormPhase == o.stormPhase && stormSec == o.stormSec
 					&& tempC == o.tempC && pressureCentiBar == o.pressureCentiBar
-					&& shelterMode == o.shelterMode && alertFlags == o.alertFlags;
+					&& shelterMode == o.shelterMode && alertFlags == o.alertFlags
+					&& quakePhase == o.quakePhase && quakeSec == o.quakeSec && quakeIntByte == o.quakeIntByte
+					&& fissureSec == o.fissureSec
+					&& upwellPhase == o.upwellPhase && upwellSec == o.upwellSec;
 		}
 	}
 
@@ -141,6 +157,63 @@ public final class CoreboundEnvironmentManager {
 			float t = (float) MathHelper.clamp_double((48.0D - y) / 43.0D, 0.0D, 1.0D);
 			return 245.0F + t * 275.0F;
 		}
+	}
+
+	/**
+	 * 同高度水平地热异常区（确定性 2D 双八度平滑值噪声，固定空间盐值，双端零发包严格一致）：
+	 * <ul>
+	 *   <li>落日七号起始区（距 (0,0) 48 格内）自动平滑归零，保证开局室温公平稳定；</li>
+	 *   <li>L1: -8 ~ +12°C；L2: -15 ~ +32°C；L3: -20 ~ +40°C；L4: -25 ~ +50°C；</li>
+	 *   <li>同高度下形成「地热热脉」（吃 ≥100°C 炉窑红利）与「冷岩静区」（省精密机房冷量）。</li>
+	 * </ul>
+	 */
+	public static float computeHorizontalThermalAnomalyC(double x, double y, double z) {
+		double distSq = x * x + z * z;
+		if(distSq <= 48.0D * 48.0D) return 0.0F;
+		float originFade = 1.0F;
+		if(distSq < 96.0D * 96.0D) {
+			float t = (float) ((Math.sqrt(distSq) - 48.0D) / 48.0D);
+			originFade = t * t * (3.0F - 2.0F * t);
+		}
+		float nPrimary = sampleSmoothNoise2D(x / 96.0D, z / 96.0D, 0x51A7F3C9L);
+		float nDetail  = sampleSmoothNoise2D(x / 40.0D, z / 40.0D, 0x2B9E44D1L);
+		// 归一化到 [-1, +1]
+		float field = (nPrimary * 0.72F + nDetail * 0.28F) * 2.0F - 1.0F;
+		float posMax, negMax;
+		if(y >= 175.0D) {
+			posMax = 12.0F; negMax = 8.0F;
+		} else if(y >= 110.0D) {
+			posMax = 32.0F; negMax = 15.0F;
+		} else if(y >= 48.0D) {
+			posMax = 40.0F; negMax = 20.0F;
+		} else {
+			posMax = 50.0F; negMax = 25.0F;
+		}
+		float raw = field >= 0.0F ? (field * posMax) : (field * negMax);
+		return raw * originFade;
+	}
+
+	private static float sampleSmoothNoise2D(double gx, double gz, long salt) {
+		int x0 = MathHelper.floor_double(gx);
+		int z0 = MathHelper.floor_double(gz);
+		float fx = (float) (gx - x0);
+		float fz = (float) (gz - z0);
+		float ux = fx * fx * (3.0F - 2.0F * fx);
+		float uz = fz * fz * (3.0F - 2.0F * fz);
+		float v00 = hash2Unit(x0,     z0,     salt);
+		float v10 = hash2Unit(x0 + 1, z0,     salt);
+		float v01 = hash2Unit(x0,     z0 + 1, salt);
+		float v11 = hash2Unit(x0 + 1, z0 + 1, salt);
+		float a = v00 + (v10 - v00) * ux;
+		float b = v01 + (v11 - v01) * ux;
+		return a + (b - a) * uz;
+	}
+
+	private static float hash2Unit(int x, int z, long salt) {
+		long h = (x * 374761393L) ^ (z * 668265263L) ^ salt;
+		h = (h ^ (h >>> 13)) * 1274126177L;
+		h ^= (h >>> 16);
+		return ((int) (h & 0xFFFFL)) / 65535.0F;
 	}
 
 	/** 计算野外腔室静压（bar）：L1 1.4~3.5 / L2 3.5~12 / L3 12~45 / L4 45~180 bar。 */
@@ -206,6 +279,11 @@ public final class CoreboundEnvironmentManager {
 		if(st.ticksLeft > 0) return;
 
 		if(st.phase == STORM_CALM) {
+			// 与深地构造地震强制错峰：地震前兆/主震期顺延地磁暴 60 秒
+			if(CoreboundPhenomenaManager.isQuakeActiveOrWarning(world)) {
+				st.ticksLeft = 20 * 60;
+				return;
+			}
 			st.phase = STORM_WARN;
 			st.ticksLeft = STORM_WARN_TICKS;
 		} else if(st.phase == STORM_WARN) {
@@ -247,7 +325,7 @@ public final class CoreboundEnvironmentManager {
 		CoreboundRoomPhysics.StratifiedGasSample strat = null;
 		if(roomAtm != null) {
 			strat = CoreboundRoomPhysics.sampleAtHeight(roomAtm, pyEye, view.minY, view.maxY);
-			effTemp = roomAtm.getDynamicTempC(outdoorTemp);
+			effTemp = CoreboundRoomPhysics.sampleRoomTempAtHeight(roomAtm, pyEye, view.minY, view.maxY, outdoorTemp);
 			effBar  = strat.totalKpa / 100.0F;
 
 			if(roomAtm.getStatus() == EuropaRoomAtmosphere.STATUS_DEPRESSURIZING) {
@@ -282,9 +360,17 @@ public final class CoreboundEnvironmentManager {
 			alertFlags |= ALERT_ANOXIC;
 		}
 
-		// 地磁暴状态（平静期倒计时置 0，便于网络包高效去重，避免无意义每秒发包）
+		// 地磁暴、构造地震、震后裂隙红利与 L4 外核对流热涌状态（平静期倒计时置 0，便于包去重）
 		byte stormPhase = getStormPhase(world);
 		short stormSec  = (stormPhase == STORM_CALM) ? (short) 0 : (short) Math.min(Short.MAX_VALUE, getStormSecondsLeft(world));
+		byte quakePhase = CoreboundPhenomenaManager.getQuakePhase(world);
+		short quakeSec  = (quakePhase == CoreboundPhenomenaManager.QUAKE_CALM) ? (short) 0
+				: (short) Math.min(Short.MAX_VALUE, CoreboundPhenomenaManager.getQuakeSecondsLeft(world));
+		byte quakeIntByte = CoreboundPhenomenaManager.getQuakeIntensityByte(world);
+		short fissureSec = (short) Math.min(Short.MAX_VALUE, CoreboundPhenomenaManager.getFissureBonusSecondsLeft(world));
+		byte upwellPhase = CoreboundPhenomenaManager.getUpwellingPhase(world);
+		short upwellSec = (upwellPhase == CoreboundPhenomenaManager.UPWELL_CALM) ? (short) 0
+				: (short) Math.min(Short.MAX_VALUE, CoreboundPhenomenaManager.getUpwellingSecondsLeft(world));
 
 		// 温度告警位
 		if(effTemp >= 240.0F) {
@@ -293,16 +379,18 @@ public final class CoreboundEnvironmentManager {
 			alertFlags |= ALERT_HEAT_WARN;
 		}
 
-		// 3) 状态变化或 60 tick 心跳时下发 17 字节权威遥测包（含创造模式，消除挂机/静止冗余带宽）
+		// 3) 状态变化或 60 tick 心跳时下发 26 字节权威遥测包（含创造模式，消除挂机/静止冗余带宽）
 		short tempRounded = (short) Math.round(effTemp);
 		int centiBar = Math.round(effBar * 100.0F);
 		TelemetrySnapshot curSnap = new TelemetrySnapshot(
-				world.provider.dimensionId, stormPhase, stormSec, tempRounded, centiBar, shelterMode, (byte) alertFlags);
+				world.provider.dimensionId, stormPhase, stormSec, tempRounded, centiBar, shelterMode, (byte) alertFlags,
+				quakePhase, quakeSec, quakeIntByte, fissureSec, upwellPhase, upwellSec);
 		TelemetrySnapshot prevSnap = LAST_TELEMETRY.get(player.getUniqueID());
 		if(prevSnap == null || !curSnap.matches(prevSnap) || (player.ticksExisted % 60) == 0) {
 			LAST_TELEMETRY.put(player.getUniqueID(), curSnap);
 			sendTelemetryPacket(player, true, world.provider.dimensionId,
-					stormPhase, stormSec, tempRounded, centiBar / 100.0F, shelterMode, (byte) alertFlags);
+					stormPhase, stormSec, tempRounded, centiBar / 100.0F, shelterMode, (byte) alertFlags,
+					quakePhase, quakeSec, quakeIntByte, fissureSec, upwellPhase, upwellSec);
 		}
 
 		// 创造/无敌模式免除一切生存伤害与消耗
@@ -425,10 +513,12 @@ public final class CoreboundEnvironmentManager {
 	}
 
 	public static void sendTelemetryPacket(EntityPlayerMP player, boolean active, int dimId,
-			byte stormPhase, short stormSec, short tempC, float pressureBar, byte shelterMode, byte alertFlags) {
+			byte stormPhase, short stormSec, short tempC, float pressureBar, byte shelterMode, byte alertFlags,
+			byte quakePhase, short quakeSec, byte quakeIntByte, short fissureSec, byte upwellPhase, short upwellSec) {
 		if(player == null || ModNetwork.NETWORK == null) return;
 		ModNetwork.NETWORK.sendTo(new CoreboundStateSyncPacket(
-				active, dimId, stormPhase, stormSec, tempC, pressureBar, shelterMode, alertFlags), player);
+				active, dimId, stormPhase, stormSec, tempC, pressureBar, shelterMode, alertFlags,
+				quakePhase, quakeSec, quakeIntByte, fissureSec, upwellPhase, upwellSec), player);
 	}
 
 	private static boolean hasBreathingSupply(EntityPlayer player, boolean deductTick) {

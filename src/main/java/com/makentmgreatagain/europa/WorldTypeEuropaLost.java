@@ -20,6 +20,12 @@ public class WorldTypeEuropaLost extends WorldType {
 	}
 
 	@Override
+	public boolean getCanBeCreated() {
+		// 仅在加载 HBM 航天版（NTM: Space）时开放「欧罗巴失联」世界类型；原版 HBM 下隐藏不开放，仅保留落日七号
+		return EuropaSpaceCompat.isSpaceModLoaded();
+	}
+
+	@Override
 	public WorldChunkManager getChunkManager(World world) {
 		// 航天版模式下主世界保留为正常 Kerbin（供后期造火箭返航），酸海世界位于 Sarnus 卫星 Eeloo 独立维度
 		if(EuropaSpaceCompat.isEelooModeActive()) {

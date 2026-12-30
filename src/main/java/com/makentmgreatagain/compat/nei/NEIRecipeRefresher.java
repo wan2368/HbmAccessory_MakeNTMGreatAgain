@@ -6,23 +6,34 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.hbm.handler.nei.ArcFurnaceFluidHandler;
 import com.hbm.handler.nei.ArcFurnaceSolidHandler;
 import com.hbm.handler.nei.CentrifugeRecipeHandler;
+import com.hbm.handler.nei.CombinationHandler;
 import com.hbm.handler.nei.CrystallizerRecipeHandler;
 import com.hbm.handler.nei.ElectrolyserFluidHandler;
 import com.hbm.handler.nei.FractioningHandler;
+import com.hbm.handler.nei.HydrotreatingHandler;
+import com.hbm.handler.nei.LiquefactionHandler;
 import com.hbm.handler.nei.MixerHandler;
 import com.hbm.handler.nei.NEIUniversalHandler;
 import com.hbm.handler.nei.PyroHandler;
+import com.hbm.handler.nei.ReformingHandler;
 import com.hbm.handler.nei.RotaryFurnaceHandler;
+import com.hbm.handler.nei.SolidificationHandler;
 import com.hbm.inventory.recipes.ArcFurnaceRecipes;
 import com.hbm.inventory.recipes.CentrifugeRecipes;
+import com.hbm.inventory.recipes.CombinationRecipes;
 import com.hbm.inventory.recipes.CrystallizerRecipes;
 import com.hbm.inventory.recipes.ElectrolyserFluidRecipes;
 import com.hbm.inventory.recipes.FractionRecipes;
+import com.hbm.inventory.recipes.HydrotreatingRecipes;
+import com.hbm.inventory.recipes.LiquefactionRecipes;
 import com.hbm.inventory.recipes.MixerRecipes;
 import com.hbm.inventory.recipes.PyroOvenRecipes;
+import com.hbm.inventory.recipes.ReformingRecipes;
 import com.hbm.inventory.recipes.RotaryFurnaceRecipes;
+import com.hbm.inventory.recipes.SolidificationRecipes;
 import com.hbm.main.NEIRegistry;
 import com.hbm.util.Tuple.Pair;
 
@@ -82,8 +93,14 @@ public final class NEIRecipeRefresher {
 		if(handler instanceof ArcFurnaceSolidHandler) {
 			return ArcFurnaceRecipes.getSolidRecipes();
 		}
+		if(handler instanceof ArcFurnaceFluidHandler) {
+			return ArcFurnaceRecipes.getFluidRecipes();
+		}
 		if(handler instanceof CentrifugeRecipeHandler) {
 			return CentrifugeRecipes.getRecipes();
+		}
+		if(handler instanceof CombinationHandler) {
+			return CombinationRecipes.getRecipes();
 		}
 		if(handler instanceof CrystallizerRecipeHandler) {
 			return CrystallizerRecipes.getRecipes();
@@ -94,14 +111,26 @@ public final class NEIRecipeRefresher {
 		if(handler instanceof FractioningHandler) {
 			return FractionRecipes.getFractionRecipesForNEI();
 		}
+		if(handler instanceof HydrotreatingHandler) {
+			return HydrotreatingRecipes.getRecipes();
+		}
+		if(handler instanceof LiquefactionHandler) {
+			return LiquefactionRecipes.getRecipes();
+		}
 		if(handler instanceof MixerHandler) {
 			return MixerRecipes.getRecipes();
 		}
 		if(handler instanceof PyroHandler) {
 			return PyroOvenRecipes.getRecipes();
 		}
+		if(handler instanceof ReformingHandler) {
+			return ReformingRecipes.getRecipes();
+		}
 		if(handler instanceof RotaryFurnaceHandler) {
 			return RotaryFurnaceRecipes.getRecipes();
+		}
+		if(handler instanceof SolidificationHandler) {
+			return SolidificationRecipes.getRecipes();
 		}
 		return null;
 	}

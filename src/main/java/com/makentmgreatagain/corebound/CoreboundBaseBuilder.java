@@ -4,9 +4,9 @@ import java.util.Random;
 
 import com.hbm.blocks.BlockDummyable;
 import com.hbm.blocks.ModBlocks;
+import com.hbm.blocks.generic.BlockNTMFlower;
 import com.hbm.blocks.machine.MachineEPress;
 import com.hbm.blocks.machine.MachineFluidTank;
-import com.hbm.blocks.machine.MachineLiquefactor;
 import com.hbm.blocks.machine.Spotlight;
 import com.hbm.blocks.network.MachineBatterySocket;
 import com.hbm.handler.MultiblockHandlerXR;
@@ -1060,21 +1060,11 @@ public final class CoreboundBaseBuilder {
 		placeDummyableDoor(w, 4, 200, -1, ModBlocks.qe_sliding_door, ForgeDirection.EAST);
 		placeDummyableDoor(w, 4, 205, -1, ModBlocks.qe_sliding_door, ForgeDirection.EAST);
 
-		// ---- B. 下层前舱：双 256,000 mB 大储罐（各占 5×3×3: X=8..12, Z=±4..±2，不含氧气转轮）+ 紧邻的「小型电解机」(X=5..7, Z=-4..-2) + 散落钢桶 ----
+		// ---- B. 下层前舱：双 256,000 mB 大储罐（各占 5×3×3: X=8..12, Z=±4..±2，不含氧气转轮与小型电解机，倒逼玩家自建制氧产线）+ 散落钢桶 ----
 		if(ModBlocks.machine_fluidtank instanceof MachineFluidTank) {
 			MachineFluidTank tankBlock = (MachineFluidTank) ModBlocks.machine_fluidtank;
 			placeFluidTankWithFill(w, tankBlock, 10, 200, -3, ForgeDirection.SOUTH, Fluids.WATER, 218_400, null);
 			placeFluidTankWithFill(w, tankBlock, 10, 200,  3, ForgeDirection.NORTH, Fluids.OXYGEN, 229_600, null);
-		}
-		// 紧邻北侧水罐安装附属「小型电解机」(6, 200, -3, 3×4×3 占据 X=5..7, Y=200..203, Z=-4..-2)，与 X=8..12 水罐零重叠
-		if(com.makentmgreatagain.init.ModBlocks.electrolyzer_reborn instanceof BlockElectrolyzerReborn) {
-			BlockElectrolyzerReborn elecBlock = (BlockElectrolyzerReborn) com.makentmgreatagain.init.ModBlocks.electrolyzer_reborn;
-			placeDummyableMachine(w, 6, 200, -3, elecBlock, ForgeDirection.SOUTH);
-			TileEntity ete = w.getTileEntity(6, 200, -3);
-			if(ete instanceof TileEntityElectrolyzerReborn) {
-				((TileEntityElectrolyzerReborn) ete).setInputType(Fluids.WATER);
-				ete.markDirty();
-			}
 		}
 		if(ModBlocks.barrel_steel != null) {
 			set(w, 13, 200, -4, ModBlocks.barrel_steel, 0);
@@ -1083,6 +1073,38 @@ public final class CoreboundBaseBuilder {
 			set(w,  6, 200,  4, ModBlocks.barrel_steel, 0);
 			set(w,  6, 201,  4, ModBlocks.barrel_steel, 0);
 			set(w,  5, 200,  3, ModBlocks.barrel_steel, 0);
+		}
+		// 下层前舱南侧储物角（红圈区）：再补 4 个安全桶（barrel_plastic）
+		if(ModBlocks.barrel_plastic != null) {
+			set(w, 6, 200, 2, ModBlocks.barrel_plastic, 0);
+			set(w, 6, 200, 3, ModBlocks.barrel_plastic, 0);
+			set(w, 6, 201, 3, ModBlocks.barrel_plastic, 0);
+			set(w, 5, 200, 4, ModBlocks.barrel_plastic, 0);
+		}
+		// 下层前舱北侧储物角（黄圈区，X=5..7, Z=-5..-2）：3 层共堆放 25 个罐头补给箱（避开 (5,y,-5) 立柱与 Y=203 顶管）
+		if(ModBlocks.crate_can != null) {
+			// 第 1 层（Y = 200）：11 箱
+			set(w, 6, 200, -5, ModBlocks.crate_can, 0);
+			set(w, 7, 200, -5, ModBlocks.crate_can, 0);
+			for(int cx = 5; cx <= 7; cx++) {
+				set(w, cx, 200, -4, ModBlocks.crate_can, 0);
+				set(w, cx, 200, -3, ModBlocks.crate_can, 0);
+				set(w, cx, 200, -2, ModBlocks.crate_can, 0);
+			}
+			// 第 2 层（Y = 201）：9 箱
+			set(w, 6, 201, -5, ModBlocks.crate_can, 0);
+			set(w, 7, 201, -5, ModBlocks.crate_can, 0);
+			for(int cx = 5; cx <= 7; cx++) {
+				set(w, cx, 201, -4, ModBlocks.crate_can, 0);
+				set(w, cx, 201, -3, ModBlocks.crate_can, 0);
+			}
+			set(w, 6, 201, -2, ModBlocks.crate_can, 0);
+			// 第 3 层（Y = 202）：5 箱
+			set(w, 6, 202, -5, ModBlocks.crate_can, 0);
+			set(w, 7, 202, -5, ModBlocks.crate_can, 0);
+			for(int cx = 5; cx <= 7; cx++) {
+				set(w, cx, 202, -4, ModBlocks.crate_can, 0);
+			}
 		}
 
 		// ---- B2. 下层预装起步机器（留存船员紧急抢修中止时的使用痕迹与半成品） ----
@@ -1118,11 +1140,7 @@ public final class CoreboundBaseBuilder {
 		if(ModBlocks.machine_armor_table != null) {
 			set(w, -6, 200, -5, ModBlocks.machine_armor_table, 0);
 		}
-		// 4) 工业液化机 (1, 200, -4, 3×4×3 占据 X=0..2, Y=200..203, Z=-5..-3，朝南面向过道，走底线供电)
-		if(ModBlocks.machine_liquefactor instanceof MachineLiquefactor) {
-			placeDummyableMachine(w, 1, 200, -4, (MachineLiquefactor) ModBlocks.machine_liquefactor, ForgeDirection.SOUTH);
-		}
-		// 5) 电动锻压机 (3, 200, -4, 1×3×1 紧邻液化机东侧，走底线供电，槽内留存一枚用过的铁平板印模)
+		// 4) 电动锻压机 (3, 200, -4, 1×3×1，走底线供电，槽内留存一枚用过的铁平板印模；开局不再赠送工业液化机)
 		if(ModBlocks.machine_epress instanceof MachineEPress) {
 			placeDummyableMachine(w, 3, 200, -4, (MachineEPress) ModBlocks.machine_epress, ForgeDirection.SOUTH);
 			TileEntity epTe = w.getTileEntity(3, 200, -4);
@@ -1164,217 +1182,203 @@ public final class CoreboundBaseBuilder {
 			set(w, -9, 200, 5, ModBlocks.red_cable, 0);
 			set(w, -9, 200, 4, ModBlocks.red_cable, 0);
 			set(w, -9, 200, 3, ModBlocks.red_cable, 0);
-			// 从 (-9, 200, 3) 垂直下穿地板至 Y=198 暗线主干道（北向供粉碎机/电炉，东向供液化机/电动锻压机）
+			// 从 (-9, 200, 3) 垂直下穿地板至 Y=198 暗线主干道（北向供粉碎机/电炉，东向供电动锻压机）
 			set(w, -9, 199, 3, ModBlocks.red_cable, 0);
 			for(int cz = -3; cz <= 3; cz++) set(w, -9, 198, cz, ModBlocks.red_cable, 0);
 			set(w, -9, 199, -2, ModBlocks.red_cable, 0);
 			set(w, -9, 199, -3, ModBlocks.red_cable, 0);
-			// Y=198, Z=-3 东西向暗线支路，北拐一格上穿至工业液化机 (1, 200, -4) 与电动锻压机 (3, 200, -4) 底部接口
+			// Y=198, Z=-3 东西向暗线支路，北拐一格上穿至电动锻压机 (3, 200, -4) 底部接口
 			for(int cx = -8; cx <= 3; cx++) set(w, cx, 198, -3, ModBlocks.red_cable, 0);
-			set(w, 1, 198, -4, ModBlocks.red_cable, 0);
-			set(w, 1, 199, -4, ModBlocks.red_cable, 0);
 			set(w, 3, 198, -4, ModBlocks.red_cable, 0);
 			set(w, 3, 199, -4, ModBlocks.red_cable, 0);
 			// 船底暗线正下方补一层隔热砖防外观露线
 			set(w, -9, 197,  3, bThermal(), 0);
-			set(w,  1, 197, -4, bThermal(), 0);
 			set(w,  3, 197, -4, bThermal(), 0);
 		}
 
-		// ---- D. 国家重器级地航母舰远征物资库（12 只分区箱 + 真随机乱序洗牌 + 16 颗备用钚-238燃料粒 + 随地抢修杂物） ----
-		ItemStack pcbStack = ModItems.circuit != null ? new ItemStack(ModItems.circuit, 6, ItemCircuit.EnumCircuitType.PCB.ordinal()) : null;
-		ItemStack vacTubeStack = ModItems.circuit != null ? new ItemStack(ModItems.circuit, 6, ItemCircuit.EnumCircuitType.VACUUM_TUBE.ordinal()) : null;
+		// ---- D. 单程紧巴配置远征物资库（零额外建材，基础金属精简 ~60%，保留 16 颗备用钚-238 与全套防软锁核心器具 + 9 本档案成书） ----
+		ItemStack pcbStack = ModItems.circuit != null ? new ItemStack(ModItems.circuit, 4, ItemCircuit.EnumCircuitType.PCB.ordinal()) : null;
+		ItemStack vacTubeStack = ModItems.circuit != null ? new ItemStack(ModItems.circuit, 4, ItemCircuit.EnumCircuitType.VACUUM_TUBE.ordinal()) : null;
 
 		// 1) 舰桥科考仪器与医疗防护柜 (11, 205, -3)
 		set(w, 11, 205, -3, crateSt, 0);
 		fillCrateRandom(w, 11, 205, -3, rng, new ItemStack[] {
 			CoreboundBlocks.telemetry_meter != null ? new ItemStack(CoreboundBlocks.telemetry_meter, 1) : null,
-			CoreboundBlocks.telemetry_meter != null ? new ItemStack(CoreboundBlocks.telemetry_meter, 1) : null,
-			CoreboundBlocks.thermal_scanner != null ? new ItemStack(CoreboundBlocks.thermal_scanner, 1) : null,
 			CoreboundBlocks.thermal_scanner != null ? new ItemStack(CoreboundBlocks.thermal_scanner, 1) : null,
 			com.makentmgreatagain.init.ModItems.atmosphere_detector != null
-					? new ItemStack(com.makentmgreatagain.init.ModItems.atmosphere_detector, 2) : null,
+					? new ItemStack(com.makentmgreatagain.init.ModItems.atmosphere_detector, 1) : null,
 			ModItems.geiger_counter != null ? new ItemStack(ModItems.geiger_counter, 1) : null,
 			ModItems.fluid_identifier_multi != null ? new ItemStack(ModItems.fluid_identifier_multi, 1) : null,
-			ModItems.fluid_identifier_multi != null ? new ItemStack(ModItems.fluid_identifier_multi, 1) : null,
-			ModItems.radaway != null ? new ItemStack(ModItems.radaway, 9) : null,
-			ModItems.radx != null ? new ItemStack(ModItems.radx, 6) : null,
-			ModItems.pill_iodine != null ? new ItemStack(ModItems.pill_iodine, 8) : null,
-			ModItems.med_bag != null ? new ItemStack(ModItems.med_bag, 3) : null,
-			ModItems.syringe_metal_stimpak != null ? new ItemStack(ModItems.syringe_metal_stimpak, 5) : null,
+			ModItems.radaway != null ? new ItemStack(ModItems.radaway, 4) : null,
+			ModItems.radx != null ? new ItemStack(ModItems.radx, 3) : null,
+			ModItems.pill_iodine != null ? new ItemStack(ModItems.pill_iodine, 4) : null,
+			ModItems.med_bag != null ? new ItemStack(ModItems.med_bag, 2) : null,
+			ModItems.syringe_metal_stimpak != null ? new ItemStack(ModItems.syringe_metal_stimpak, 3) : null,
 			ItemEuropaPLSS.createPreferredPlssStack(6_400),
-			ItemEuropaPLSS.createPreferredPlssStack(11_800),
-			ItemEuropaPLSS.createPreferredPlssStack(15_100),
-			ModItems.gas_mask_m65 != null ? withUsedDurability(new ItemStack(ModItems.gas_mask_m65, 1), 0.32F) : null,
+			ItemEuropaPLSS.createPreferredPlssStack(13_200),
+			ModItems.gas_mask_m65 != null ? withUsedDurability(new ItemStack(ModItems.gas_mask_m65, 1), 0.38F) : null,
 			ModItems.gas_mask_filter != null ? withUsedDurability(new ItemStack(ModItems.gas_mask_filter, 1), 0.55F) : null,
-			ModItems.gas_mask_filter != null ? new ItemStack(ModItems.gas_mask_filter, 5) : null,
-			ModItems.hev_battery != null ? new ItemStack(ModItems.hev_battery, 3) : null,
-			new ItemStack(Blocks.torch, 37),
-			new ItemStack(Blocks.torch, 19)
+			ModItems.gas_mask_filter != null ? new ItemStack(ModItems.gas_mask_filter, 2) : null,
+			ModItems.hev_battery != null ? new ItemStack(ModItems.hev_battery, 2) : null,
+			new ItemStack(Blocks.torch, 24)
 		});
 
-		// 2) 舰桥应急维修、口粮与提神饮料箱 (11, 205, 3)
+		// 2) 舰桥应急维修、口粮与地面慰问函箱 (11, 205, 3) —— 内含《地面指挥中心节假日慰问函》附 1 个空罐头
 		set(w, 11, 205, 3, crateIr, 0);
 		fillCrateRandom(w, 11, 205, 3, rng, new ItemStack[] {
-			conserveStack(ItemConserve.EnumFoodType.BEEF, 16),
-			conserveStack(ItemConserve.EnumFoodType.CHINESE, 14),
-			conserveStack(ItemConserve.EnumFoodType.SPAM, 11),
-			ModItems.coffee != null ? new ItemStack(ModItems.coffee, 6) : null,
-			ModItems.chocolate != null ? new ItemStack(ModItems.chocolate, 9) : null,
-			ModItems.bottle_nuka != null ? new ItemStack(ModItems.bottle_nuka, 4) : null,
-			ModItems.can_empty != null ? new ItemStack(ModItems.can_empty, 6) : null,
+			createHolidayGreetingBook(),
+			ModItems.can_empty != null ? new ItemStack(ModItems.can_empty, 1) : null,
+			conserveStack(ItemConserve.EnumFoodType.BEEF, 8),
+			conserveStack(ItemConserve.EnumFoodType.CHINESE, 6),
+			conserveStack(ItemConserve.EnumFoodType.SPAM, 5),
+			ModItems.coffee != null ? new ItemStack(ModItems.coffee, 3) : null,
+			ModItems.chocolate != null ? new ItemStack(ModItems.chocolate, 4) : null,
+			ModItems.bottle_nuka != null ? new ItemStack(ModItems.bottle_nuka, 2) : null,
 			vacTubeStack,
 			pcbStack,
-			ModItems.coil_copper != null ? new ItemStack(ModItems.coil_copper, 8) : null,
-			ModItems.motor != null ? new ItemStack(ModItems.motor, 3) : null,
-			ModItems.plate_polymer != null ? new ItemStack(ModItems.plate_polymer, 16) : null,
-			ModItems.plate_iron != null ? new ItemStack(ModItems.plate_iron, 15) : null,
-			new ItemStack(Blocks.torch, 28)
+			ModItems.circuit != null ? new ItemStack(ModItems.circuit, 1, ItemCircuit.EnumCircuitType.CAPACITOR_BOARD.ordinal()) : null,
+			ModItems.coil_copper != null ? new ItemStack(ModItems.coil_copper, 5) : null,
+			ModItems.motor != null ? new ItemStack(ModItems.motor, 2) : null,
+			ModItems.plate_polymer != null ? new ItemStack(ModItems.plate_polymer, 8) : null,
+			ModItems.plate_iron != null ? new ItemStack(ModItems.plate_iron, 8) : null,
+			new ItemStack(Blocks.torch, 16)
 		});
 
-		// 2b) 船员宿舍私人物品与茶水补给柜 (6, 205, -6)
+		// 2b) 船员宿舍私人物品与体检单柜 (6, 205, -6) —— 内含《年度职业健康体检反馈单》
 		set(w, 6, 205, -6, crateIr, 0);
 		fillCrateRandom(w, 6, 205, -6, rng, new ItemStack[] {
-			ModItems.coffee != null ? new ItemStack(ModItems.coffee, 8) : null,
-			ModItems.coffee_radium != null ? new ItemStack(ModItems.coffee_radium, 2) : null,
-			ModItems.chocolate != null ? new ItemStack(ModItems.chocolate, 12) : null,
-			ModItems.chocolate_milk != null ? new ItemStack(ModItems.chocolate_milk, 6) : null,
-			ModItems.bottle_nuka != null ? new ItemStack(ModItems.bottle_nuka, 5) : null,
+			createHealthReportBook(),
+			ModItems.coffee != null ? new ItemStack(ModItems.coffee, 4) : null,
+			ModItems.coffee_radium != null ? new ItemStack(ModItems.coffee_radium, 1) : null,
+			ModItems.chocolate != null ? new ItemStack(ModItems.chocolate, 5) : null,
+			ModItems.chocolate_milk != null ? new ItemStack(ModItems.chocolate_milk, 3) : null,
+			ModItems.bottle_nuka != null ? new ItemStack(ModItems.bottle_nuka, 2) : null,
 			ModItems.canteen_vodka != null ? new ItemStack(ModItems.canteen_vodka, 1) : null,
-			conserveStack(ItemConserve.EnumFoodType.PIZZA, 7),
-			conserveStack(ItemConserve.EnumFoodType.STEW, 9),
-			conserveStack(ItemConserve.EnumFoodType.YOGURT, 6),
-			conserveStack(ItemConserve.EnumFoodType.FRIED, 5),
+			conserveStack(ItemConserve.EnumFoodType.PIZZA, 4),
+			conserveStack(ItemConserve.EnumFoodType.STEW, 4),
+			conserveStack(ItemConserve.EnumFoodType.YOGURT, 3),
 			new ItemStack(Items.record_cat, 1),
 			new ItemStack(Items.record_mellohi, 1),
-			new ItemStack(Items.record_13, 1),
 			new ItemStack(Items.clock, 1),
 			new ItemStack(Items.compass, 1),
-			new ItemStack(Items.book, 5),
-			new ItemStack(Items.paper, 17),
-			withUsedDurability(new ItemStack(Items.leather_chestplate, 1), 0.35F),
-			withUsedDurability(new ItemStack(Items.leather_boots, 1), 0.42F),
-			ModItems.med_bag != null ? new ItemStack(ModItems.med_bag, 2) : null,
-			ModItems.can_empty != null ? new ItemStack(ModItems.can_empty, 4) : null
+			new ItemStack(Items.paper, 9),
+			withUsedDurability(new ItemStack(Items.leather_chestplate, 1), 0.42F),
+			withUsedDurability(new ItemStack(Items.leather_boots, 1), 0.48F),
+			ModItems.can_empty != null ? new ItemStack(ModItems.can_empty, 3) : null
 		});
+
+		// 将额外 32 块泥土按种子随机拆成 5 批（每批 4~9 块，总和恒为 32），分散塞进不同舱室补给箱
+		int[] extraDirtBatches = splitRandomBatches(rng, 32, 5, 4, 9);
 
 		// 3) 中层水培冷库主箱 (-8, 205, 5)
 		set(w, -8, 205, 5, crateSt, 0);
 		fillCrateRandom(w, -8, 205, 5, rng, new ItemStack[] {
-			new ItemStack(Blocks.dirt, 38),
-			new ItemStack(Blocks.sapling, 7, 0),
-			new ItemStack(Blocks.sapling, 9, 3), // 丛林树苗
-			new ItemStack(Blocks.brown_mushroom, 8),
-			new ItemStack(Blocks.red_mushroom, 7),
-			new ItemStack(Items.wheat_seeds, 19),
-			new ItemStack(Items.potato, 17),
-			new ItemStack(Items.dye, 23, 15),
-			withUsedDurability(new ItemStack(Items.iron_hoe, 1), 0.54F),
-			new ItemStack(Items.bucket, 3),
-			conserveStack(ItemConserve.EnumFoodType.TOMATO, 15),
-			conserveStack(ItemConserve.EnumFoodType.TUNA, 16)
+			new ItemStack(Blocks.dirt, 18),
+			new ItemStack(Blocks.sapling, 4, 0),
+			new ItemStack(Blocks.sapling, 5, 3), // 丛林树苗（橡胶树脂必需）
+			ModBlocks.plant_flower != null ? new ItemStack(ModBlocks.plant_flower, 10, BlockNTMFlower.EnumFlowerType.WEED.ordinal()) : null, // 大麻（纤维/羊毛/防火布可再生）
+			com.makentmgreatagain.init.ModItems.nuclear_chili != null ? new ItemStack(com.makentmgreatagain.init.ModItems.nuclear_chili, 3) : null, // 3 个核子魔鬼椒
+			ModBlocks.plant_flower != null ? new ItemStack(ModBlocks.plant_flower, 3, BlockNTMFlower.EnumFlowerType.TOBACCO.ordinal()) : null, // 烟草（与副箱合计 5 个）
+			new ItemStack(Blocks.brown_mushroom, 4),
+			new ItemStack(Blocks.red_mushroom, 4),
+			new ItemStack(Items.wheat_seeds, 10),
+			new ItemStack(Items.potato, 8),
+			new ItemStack(Items.dye, 10, 15),
+			withUsedDurability(new ItemStack(Items.iron_hoe, 1), 0.58F),
+			new ItemStack(Items.bucket, 2),
+			conserveStack(ItemConserve.EnumFoodType.TOMATO, 7),
+			conserveStack(ItemConserve.EnumFoodType.TUNA, 7)
 		});
 
 		// 4) 中层水培冷库副箱 (-7, 205, 5)
 		set(w, -7, 205, 5, crateIr, 0);
 		fillCrateRandom(w, -7, 205, 5, rng, new ItemStack[] {
-			new ItemStack(Blocks.dirt, 26),
-			new ItemStack(Blocks.sapling, 5, 0),
-			new ItemStack(Blocks.sapling, 4, 3),
-			new ItemStack(Items.wheat_seeds, 13),
-			new ItemStack(Items.potato, 15),
-			new ItemStack(Items.dye, 11, 15),
-			conserveStack(ItemConserve.EnumFoodType.CHEESE, 12),
-			conserveStack(ItemConserve.EnumFoodType.HOTDOGS, 14),
-			conserveStack(ItemConserve.EnumFoodType.PASHTET, 11),
-			ModItems.chocolate_milk != null ? new ItemStack(ModItems.chocolate_milk, 4) : null,
-			ModItems.can_empty != null ? new ItemStack(ModItems.can_empty, 9) : null,
-			new ItemStack(Blocks.log, 29, 0),
-			new ItemStack(Blocks.log, 18, 0)
+			new ItemStack(Blocks.dirt, extraDirtBatches[0]),
+			new ItemStack(Blocks.sapling, 3, 0),
+			new ItemStack(Blocks.sapling, 3, 3),
+			ModBlocks.plant_flower != null ? new ItemStack(ModBlocks.plant_flower, 6, BlockNTMFlower.EnumFlowerType.WEED.ordinal()) : null, // 与主箱合计 16 株大麻
+			ModBlocks.plant_flower != null ? new ItemStack(ModBlocks.plant_flower, 2, BlockNTMFlower.EnumFlowerType.TOBACCO.ordinal()) : null, // 与主箱合计 5 个烟草
+			new ItemStack(Items.wheat_seeds, 7),
+			new ItemStack(Items.potato, 6),
+			conserveStack(ItemConserve.EnumFoodType.CHEESE, 6),
+			conserveStack(ItemConserve.EnumFoodType.HOTDOGS, 6),
+			ModItems.chocolate_milk != null ? new ItemStack(ModItems.chocolate_milk, 2) : null,
+			ModItems.can_empty != null ? new ItemStack(ModItems.can_empty, 4) : null,
+			new ItemStack(Blocks.log, 14, 0)
 		});
 
-		// 5) 中层地质实验室样本与备件箱 (-2, 205, 5) —— 含 5 颗备用钚-238燃料粒
+		// 5) 中层地质实验室样本与备件箱 (-2, 205, 5) —— 含 5 颗备用钚-238燃料粒（不配免费建材）
 		set(w, -2, 205, 5, crateSt, 0);
 		fillCrateRandom(w, -2, 205, 5, rng, new ItemStack[] {
+			new ItemStack(Blocks.dirt, extraDirtBatches[1]),
 			createPu238Pellet(rng, 0.88D, 1.00D),
 			createPu238Pellet(rng, 0.90D, 1.00D),
 			createPu238Pellet(rng, 0.85D, 1.00D),
 			createPu238Pellet(rng, 0.92D, 1.00D),
 			createPu238Pellet(rng, 0.95D, 1.00D),
-			ModItems.ingot_firebrick != null ? new ItemStack(ModItems.ingot_firebrick, 36) : null,
-			new ItemStack(Blocks.glass, 41),
-			new ItemStack(Items.brick, 37),
-			new ItemStack(Blocks.clay, 44),
-			CoreboundBlocks.thermal_brick != null ? new ItemStack(CoreboundBlocks.thermal_brick, 22) : null,
-			ModItems.scrap != null ? new ItemStack(ModItems.scrap, 11) : null,
-			ModItems.ingot_aluminium != null ? new ItemStack(ModItems.ingot_aluminium, 29) : null
+			ModItems.ingot_firebrick != null ? new ItemStack(ModItems.ingot_firebrick, 14) : null,
+			ModItems.scrap != null ? new ItemStack(ModItems.scrap, 7) : null,
+			ModItems.circuit != null ? new ItemStack(ModItems.circuit, 1, ItemCircuit.EnumCircuitType.CAPACITOR_BOARD.ordinal()) : null,
+			ModItems.ingot_aluminium != null ? new ItemStack(ModItems.ingot_aluminium, 11) : null
 		});
 
-		// 6) 上层管廊抢修暂存箱 (-7, 210, 2) —— 船员搬上顶层补洞时留下的抢修箱
+		// 6) 上层管廊抢修暂存箱 (-7, 210, 2) —— 仅剩半截导线管件与用旧铁镐（单程船不配建材储备）
 		set(w, -7, 210, 2, crateIr, 0);
 		fillCrateRandom(w, -7, 210, 2, rng, new ItemStack[] {
-			CoreboundBlocks.thermal_brick != null ? new ItemStack(CoreboundBlocks.thermal_brick, 28) : null,
-			new ItemStack(Blocks.glass, 23),
-			ModItems.plate_steel != null ? new ItemStack(ModItems.plate_steel, 18) : null,
-			ModItems.plate_iron != null ? new ItemStack(ModItems.plate_iron, 17) : null,
-			ModBlocks.steel_scaffold != null ? new ItemStack(ModBlocks.steel_scaffold, 16) : null,
-			ModBlocks.fluid_duct_neo != null ? new ItemStack(ModBlocks.fluid_duct_neo, 36) : null,
-			ModBlocks.red_cable != null ? new ItemStack(ModBlocks.red_cable, 42) : null,
-			new ItemStack(Blocks.torch, 31),
-			withUsedDurability(new ItemStack(Items.iron_pickaxe, 1), 0.63F)
+			new ItemStack(Blocks.dirt, extraDirtBatches[2]),
+			ModItems.plate_steel != null ? new ItemStack(ModItems.plate_steel, 8) : null,
+			ModItems.plate_iron != null ? new ItemStack(ModItems.plate_iron, 9) : null,
+			ModBlocks.fluid_duct_neo != null ? new ItemStack(ModBlocks.fluid_duct_neo, 18) : null,
+			ModBlocks.red_cable != null ? new ItemStack(ModBlocks.red_cable, 20) : null,
+			ModItems.circuit != null ? new ItemStack(ModItems.circuit, 1, ItemCircuit.EnumCircuitType.CAPACITOR_BOARD.ordinal()) : null,
+			new ItemStack(Blocks.torch, 12),
+			withUsedDurability(new ItemStack(Items.iron_pickaxe, 1), 0.68F)
 		});
 
-		// 7) 下层大宗金属库 A (-8, 200, -5)
+		// 7) 下层金属备料箱 A (-8, 200, -5) —— 内含《严禁私拆船体蒙皮通报》
 		set(w, -8, 200, -5, crateSt, 0);
 		fillCrateRandom(w, -8, 200, -5, rng, new ItemStack[] {
-			new ItemStack(Items.iron_ingot, 53),
-			new ItemStack(Items.iron_ingot, 48),
-			ModItems.ingot_copper != null ? new ItemStack(ModItems.ingot_copper, 57) : null,
-			ModItems.ingot_copper != null ? new ItemStack(ModItems.ingot_copper, 36) : null,
-			ModItems.ingot_steel != null ? new ItemStack(ModItems.ingot_steel, 41) : null,
-			ModItems.ingot_steel != null ? new ItemStack(ModItems.ingot_steel, 27) : null,
-			ModItems.ingot_lead != null ? new ItemStack(ModItems.ingot_lead, 39) : null,
-			ModItems.ingot_lead != null ? new ItemStack(ModItems.ingot_lead, 24) : null,
-			ModItems.ingot_aluminium != null ? new ItemStack(ModItems.ingot_aluminium, 23) : null,
-			ModItems.ingot_aluminium != null ? new ItemStack(ModItems.ingot_aluminium, 19) : null
+			new ItemStack(Blocks.dirt, extraDirtBatches[3]),
+			createHullStripNoticeBook(),
+			new ItemStack(Items.iron_ingot, 29),
+			ModItems.ingot_copper != null ? new ItemStack(ModItems.ingot_copper, 26) : null,
+			ModItems.ingot_steel != null ? new ItemStack(ModItems.ingot_steel, 19) : null,
+			ModItems.ingot_lead != null ? new ItemStack(ModItems.ingot_lead, 21) : null,
+			ModItems.ingot_aluminium != null ? new ItemStack(ModItems.ingot_aluminium, 11) : null
 		});
 
-		// 8) 下层大宗金属与建材燃料库 B (-8, 200, -4)
+		// 8) 下层金属与燃料箱 B (-8, 200, -4)
 		set(w, -8, 200, -4, crateIr, 0);
 		fillCrateRandom(w, -8, 200, -4, rng, new ItemStack[] {
-			new ItemStack(Items.iron_ingot, 59),
-			ModItems.ingot_copper != null ? new ItemStack(ModItems.ingot_copper, 47) : null,
-			ModItems.ingot_steel != null ? new ItemStack(ModItems.ingot_steel, 28) : null,
-			ModItems.ingot_lead != null ? new ItemStack(ModItems.ingot_lead, 33) : null,
-			new ItemStack(Blocks.log, 31, 0),
-			new ItemStack(Blocks.log, 19, 0),
-			new ItemStack(Items.coal, 54, 1),
-			new ItemStack(Items.coal, 41, 1),
-			new ItemStack(Items.coal, 33, 1),
-			new ItemStack(Blocks.clay, 52),
-			new ItemStack(Items.brick, 27),
-			CoreboundBlocks.thermal_brick != null ? new ItemStack(CoreboundBlocks.thermal_brick, 18) : null
+			new ItemStack(Items.iron_ingot, 21),
+			ModItems.ingot_copper != null ? new ItemStack(ModItems.ingot_copper, 16) : null,
+			ModItems.ingot_steel != null ? new ItemStack(ModItems.ingot_steel, 11) : null,
+			ModItems.ingot_lead != null ? new ItemStack(ModItems.ingot_lead, 13) : null,
+			new ItemStack(Blocks.log, 12, 0),
+			new ItemStack(Items.coal, 26, 1),
+			new ItemStack(Items.coal, 19, 1)
 		});
 
-		// 9) 下层盾构工程工具与印模箱 (-5, 200, -5)
+		// 9) 下层盾构工程工具与印模箱 (-5, 200, -5) —— 内含《落日七号启航前验收放行单（编号 S7-QA-04）》
 		set(w, -5, 200, -5, crateSt, 0);
 		fillCrateRandom(w, -5, 200, -5, rng, new ItemStack[] {
-			ModItems.steel_pickaxe != null ? withUsedDurability(new ItemStack(ModItems.steel_pickaxe, 1), 0.44F)
-					: withUsedDurability(new ItemStack(Items.iron_pickaxe, 1), 0.44F),
-			ModItems.titanium_pickaxe != null ? withUsedDurability(new ItemStack(ModItems.titanium_pickaxe, 1), 0.36F) : null,
-			ModItems.steel_shovel != null ? withUsedDurability(new ItemStack(ModItems.steel_shovel, 1), 0.51F)
-					: withUsedDurability(new ItemStack(Items.iron_shovel, 1), 0.51F),
-			ModItems.wrench != null ? withUsedDurability(new ItemStack(ModItems.wrench, 1), 0.48F) : null,
-			ModItems.wrench != null ? new ItemStack(ModItems.wrench, 1) : null,
-			ModItems.crowbar != null ? withUsedDurability(new ItemStack(ModItems.crowbar, 1), 0.43F) : null,
-			ModItems.stamp_iron_plate != null ? withUsedDurability(new ItemStack(ModItems.stamp_iron_plate, 1), 0.35F) : null,
-			ModItems.stamp_iron_wire != null ? withUsedDurability(new ItemStack(ModItems.stamp_iron_wire, 1), 0.42F) : null,
-			ModItems.blades_steel != null ? new ItemStack(ModItems.blades_steel, 1) : null,
-			ModItems.blades_steel != null ? new ItemStack(ModItems.blades_steel, 1) : null,
-			ModItems.plate_copper != null ? new ItemStack(ModItems.plate_copper, 24) : null,
-			ModItems.plate_steel != null ? new ItemStack(ModItems.plate_steel, 14) : null,
-			ModItems.motor != null ? new ItemStack(ModItems.motor, 2) : null,
-			ModItems.scrap != null ? new ItemStack(ModItems.scrap, 14) : null
+			createSunset7AcceptanceBook(),
+			ModItems.steel_pickaxe != null ? withUsedDurability(new ItemStack(ModItems.steel_pickaxe, 1), 0.56F)
+					: withUsedDurability(new ItemStack(Items.iron_pickaxe, 1), 0.56F),
+			ModItems.titanium_pickaxe != null ? withUsedDurability(new ItemStack(ModItems.titanium_pickaxe, 1), 0.54F) : null,
+			ModItems.steel_shovel != null ? withUsedDurability(new ItemStack(ModItems.steel_shovel, 1), 0.58F)
+					: withUsedDurability(new ItemStack(Items.iron_shovel, 1), 0.58F),
+			ModItems.wrench != null ? withUsedDurability(new ItemStack(ModItems.wrench, 1), 0.58F) : null,
+			ModItems.crowbar != null ? withUsedDurability(new ItemStack(ModItems.crowbar, 1), 0.52F) : null,
+			ModItems.stamp_iron_plate != null ? withUsedDurability(new ItemStack(ModItems.stamp_iron_plate, 1), 0.58F) : null,
+			ModItems.stamp_iron_wire != null ? withUsedDurability(new ItemStack(ModItems.stamp_iron_wire, 1), 0.62F) : null,
+			ModItems.blades_steel != null ? withUsedDurability(new ItemStack(ModItems.blades_steel, 1), 0.55F) : null,
+			ModItems.blades_steel != null ? withUsedDurability(new ItemStack(ModItems.blades_steel, 1), 0.60F) : null,
+			ModItems.plate_copper != null ? new ItemStack(ModItems.plate_copper, 12) : null,
+			ModItems.plate_steel != null ? new ItemStack(ModItems.plate_steel, 8) : null,
+			ModItems.motor != null ? new ItemStack(ModItems.motor, 1) : null,
+			ModItems.circuit != null ? new ItemStack(ModItems.circuit, 1, ItemCircuit.EnumCircuitType.CAPACITOR_BOARD.ordinal()) : null,
+			ModItems.scrap != null ? new ItemStack(ModItems.scrap, 8) : null
 		});
 
 		// 10) 下层核动力备件柜 (-3, 200, 5，紧邻 4 台 RTG) —— 含 6 颗备用钚-238燃料粒
@@ -1386,63 +1390,61 @@ public final class CoreboundBaseBuilder {
 			createPu238Pellet(rng, 0.94D, 1.00D),
 			createPu238Pellet(rng, 0.96D, 1.00D),
 			createPu238Pellet(rng, 1.00D, 1.00D),
-			ModBlocks.red_cable != null ? new ItemStack(ModBlocks.red_cable, 49) : null,
-			ModBlocks.red_cable != null ? new ItemStack(ModBlocks.red_cable, 37) : null,
-			ModItems.ingot_lead != null ? new ItemStack(ModItems.ingot_lead, 22) : null,
-			ModItems.hev_battery != null ? new ItemStack(ModItems.hev_battery, 2) : null,
-			ModItems.fluid_tank_empty != null ? new ItemStack(ModItems.fluid_tank_empty, 8) : null
+			ModBlocks.red_cable != null ? new ItemStack(ModBlocks.red_cable, 32) : null,
+			ModItems.hev_battery != null ? new ItemStack(ModItems.hev_battery, 1) : null,
+			ModItems.circuit != null ? new ItemStack(ModItems.circuit, 1, ItemCircuit.EnumCircuitType.CAPACITOR_BOARD.ordinal()) : null,
+			ModItems.fluid_tank_empty != null ? new ItemStack(ModItems.fluid_tank_empty, 4) : null
 		});
 
 		// 11) 前舱维生与管网工程箱 (13, 200, -2，避开 X=8..12 双储罐占地) —— 含 5 颗备用钚-238燃料粒（全船箱内共计 16 颗）
 		set(w, 13, 200, -2, crateSt, 0);
 		fillCrateRandom(w, 13, 200, -2, rng, new ItemStack[] {
+			new ItemStack(Blocks.dirt, extraDirtBatches[4]),
 			createPu238Pellet(rng, 0.87D, 1.00D),
 			createPu238Pellet(rng, 0.90D, 1.00D),
 			createPu238Pellet(rng, 0.93D, 1.00D),
 			createPu238Pellet(rng, 0.98D, 1.00D),
 			createPu238Pellet(rng, 1.00D, 1.00D),
-			ModBlocks.fluid_duct_neo != null ? new ItemStack(ModBlocks.fluid_duct_neo, 52) : null,
 			ModBlocks.fluid_duct_neo != null ? new ItemStack(ModBlocks.fluid_duct_neo, 40) : null,
 			com.makentmgreatagain.init.ModBlocks.machine_adjustable_vent != null
-					? new ItemStack(com.makentmgreatagain.init.ModBlocks.machine_adjustable_vent, 3) : null,
+					? new ItemStack(com.makentmgreatagain.init.ModBlocks.machine_adjustable_vent, 2) : null,
 			com.makentmgreatagain.init.ModBlocks.machine_selective_intake != null
 					? new ItemStack(com.makentmgreatagain.init.ModBlocks.machine_selective_intake, 2)
 					: (ModBlocks.machine_intake != null ? new ItemStack(ModBlocks.machine_intake, 2) : null),
-			ModBlocks.machine_drain != null ? new ItemStack(ModBlocks.machine_drain, 4) : null,
-			ModBlocks.sliding_seal_door != null ? new ItemStack(ModBlocks.sliding_seal_door, 4) : null,
-			ModItems.fluid_tank_empty != null ? new ItemStack(ModItems.fluid_tank_empty, 10) : null,
-			ModBlocks.barrel_steel != null ? new ItemStack(ModBlocks.barrel_steel, 4) : null,
+			ModBlocks.machine_drain != null ? new ItemStack(ModBlocks.machine_drain, 2) : null,
+			ModBlocks.sliding_seal_door != null ? new ItemStack(ModBlocks.sliding_seal_door, 2) : null,
+			ModItems.fluid_tank_empty != null ? new ItemStack(ModItems.fluid_tank_empty, 4) : null,
+			ModBlocks.barrel_steel != null ? new ItemStack(ModBlocks.barrel_steel, 2) : null,
+			ModItems.circuit != null ? new ItemStack(ModItems.circuit, 1, ItemCircuit.EnumCircuitType.CAPACITOR_BOARD.ordinal()) : null,
 			ModItems.fluid_identifier_multi != null ? new ItemStack(ModItems.fluid_identifier_multi, 1) : null
 		});
 
-		// ---- D1.5. 舰桥与实验室文件柜（内置 3 本原创成书日志与地航技术档案） ----
+		// ---- D1.5. 舰桥与实验室文件柜（内置原创日志、结案摘要与考勤申诉等成书档案） ----
 		Block cabinet = ModBlocks.filing_cabinet != null ? ModBlocks.filing_cabinet : crateIr;
-		// 舰桥北翼档案柜 (12, 205, -5)
+		// 舰桥北翼档案柜 (12, 205, -5) —— 含《值班记录》《通联残页》《深地考勤打卡异常申诉单》
 		set(w, 12, 205, -5, cabinet, CABINET_FACE_SOUTH);
 		fillCrateRandom(w, 12, 205, -5, rng, new ItemStack[] {
 			createCrewDutyLogBook(),
 			createSunset6TranscriptBook(),
-			new ItemStack(Items.paper, 11),
-			new ItemStack(Items.book, 4),
+			createAttendanceAppealBook(),
+			new ItemStack(Items.paper, 6),
 			new ItemStack(Items.writable_book, 1),
-			ModItems.coffee != null ? new ItemStack(ModItems.coffee, 2) : null,
-			new ItemStack(Items.compass, 1),
-			new ItemStack(Items.clock, 1)
+			ModItems.coffee != null ? new ItemStack(ModItems.coffee, 1) : null,
+			new ItemStack(Items.compass, 1)
 		});
-		// 中层地质实验室档案柜 (0, 205, -5)
+		// 中层地质实验室档案柜 (0, 205, -5) —— 含《机舱速记》《落日六号事故结案摘要》
 		set(w, 0, 205, -5, cabinet, CABINET_FACE_SOUTH);
 		fillCrateRandom(w, 0, 205, -5, rng, new ItemStack[] {
 			createFieldManualBook(),
-			new ItemStack(Items.paper, 14),
-			new ItemStack(Items.book, 3),
+			createSunset6ClosureBook(),
+			new ItemStack(Items.paper, 8),
 			new ItemStack(Items.writable_book, 1),
 			ModItems.coffee_radium != null ? new ItemStack(ModItems.coffee_radium, 1) : null,
-			ModItems.chocolate != null ? new ItemStack(ModItems.chocolate, 4) : null,
-			ModItems.pill_iodine != null ? new ItemStack(ModItems.pill_iodine, 6) : null,
-			ModItems.radx != null ? new ItemStack(ModItems.radx, 3) : null
+			ModItems.chocolate != null ? new ItemStack(ModItems.chocolate, 2) : null,
+			ModItems.pill_iodine != null ? new ItemStack(ModItems.pill_iodine, 3) : null
 		});
 
-		// ---- D2. 符合事故与远征设定的舱内随地杂物摆件（打破整齐感，不堵走道，强化生活与抢修痕迹） ----
+		// ---- D2. 符合事故与远征设定的舱内随地杂物摆件（不摆免费建材块，保留破损生活痕迹） ----
 		// 舰桥操作台旁的盆栽、歪斜钢桶与翻倒的补给角
 		set(w, 11, 206, -4, Blocks.flower_pot, 8);
 		set(w, 11, 206,  4, Blocks.flower_pot, 7);
@@ -1456,58 +1458,51 @@ public final class CoreboundBaseBuilder {
 		// 中层南侧临时堆放的杂物箱 (1, 205, 5)
 		set(w, 1, 205, 5, crateIr, 0);
 		fillCrateRandom(w, 1, 205, 5, rng, new ItemStack[] {
-			ModItems.scrap != null ? new ItemStack(ModItems.scrap, 11) : null,
-			ModItems.can_empty != null ? new ItemStack(ModItems.can_empty, 7) : null,
-			ModItems.coffee != null ? new ItemStack(ModItems.coffee, 3) : null,
-			conserveStack(ItemConserve.EnumFoodType.STEW, 5),
-			ModBlocks.red_cable != null ? new ItemStack(ModBlocks.red_cable, 14) : null,
-			new ItemStack(Items.paper, 9),
-			new ItemStack(Blocks.torch, 16)
+			ModItems.scrap != null ? new ItemStack(ModItems.scrap, 6) : null,
+			ModItems.can_empty != null ? new ItemStack(ModItems.can_empty, 4) : null,
+			ModItems.coffee != null ? new ItemStack(ModItems.coffee, 2) : null,
+			conserveStack(ItemConserve.EnumFoodType.STEW, 3),
+			ModBlocks.red_cable != null ? new ItemStack(ModBlocks.red_cable, 10) : null,
+			ModItems.circuit != null ? new ItemStack(ModItems.circuit, 1, ItemCircuit.EnumCircuitType.CAPACITOR_BOARD.ordinal()) : null,
+			new ItemStack(Items.paper, 5),
+			new ItemStack(Blocks.torch, 8)
 		});
-		// 中层与上层破洞旁随手堆放的绝热耐火砖与钢脚手架
-		if(CoreboundBlocks.thermal_brick != null) {
-			set(w,  3, 205, 5, CoreboundBlocks.thermal_brick, 0);
-			set(w,  3, 206, 5, CoreboundBlocks.thermal_brick, 0);
-			set(w,  3, 206, 2, CoreboundBlocks.thermal_brick, 0);
-			set(w, -4, 210, 2, CoreboundBlocks.thermal_brick, 0);
-			set(w, -4, 211, 2, CoreboundBlocks.thermal_brick, 0);
-			set(w,  5, 210, -2, CoreboundBlocks.thermal_brick, 0);
-		}
-		if(ModBlocks.steel_scaffold != null) {
-			set(w, 5, 210, -1, ModBlocks.steel_scaffold, 0);
-			set(w, -3, 200, -5, ModBlocks.steel_scaffold, 0);
-			set(w, -7, 200, -3, ModBlocks.steel_scaffold, 0);
-		}
 		// 12) 下层角落零散杂物铁箱 (13, 200, 2，避开 X=8..12 氧气储罐占地)
 		set(w, 13, 200, 2, crateIr, 0);
 		fillCrateRandom(w, 13, 200, 2, rng, new ItemStack[] {
-			ModItems.scrap != null ? new ItemStack(ModItems.scrap, 13) : null,
-			ModItems.can_empty != null ? new ItemStack(ModItems.can_empty, 5) : null,
-			ModItems.coffee != null ? new ItemStack(ModItems.coffee, 3) : null,
-			ModItems.syringe_metal_stimpak != null ? new ItemStack(ModItems.syringe_metal_stimpak, 2) : null,
-			new ItemStack(Blocks.cobblestone, 19),
-			ModItems.plate_iron != null ? new ItemStack(ModItems.plate_iron, 9) : null,
-			new ItemStack(Blocks.torch, 14)
+			ModItems.scrap != null ? new ItemStack(ModItems.scrap, 7) : null,
+			ModItems.can_empty != null ? new ItemStack(ModItems.can_empty, 3) : null,
+			ModItems.coffee != null ? new ItemStack(ModItems.coffee, 2) : null,
+			ModItems.syringe_metal_stimpak != null ? new ItemStack(ModItems.syringe_metal_stimpak, 1) : null,
+			ModItems.plate_iron != null ? new ItemStack(ModItems.plate_iron, 5) : null,
+			ModItems.circuit != null ? new ItemStack(ModItems.circuit, 1, ItemCircuit.EnumCircuitType.CAPACITOR_BOARD.ordinal()) : null,
+			new ItemStack(Blocks.torch, 8)
 		});
 
-		// ---- D3. 彩蛋暗格：下层中轴地板格栅 (0, 199, 0) 正下方的隐藏板条箱 (0, 198, 0) ----
-		// 周边五面以实心船壳严密封底，无论开箱前后绝不破坏全船气密性；内置长篇《带上她的眼镜》致敬手稿、两副中微子眼镜与一朵野花
-		set(w,  0, 197,  0, bThermal(), 0);
+		// ---- D3. 彩蛋暗格：下层中轴双层装甲底板 (0, 199, 0) + (0, 198, 0) 正下方的隐蔽深舱暗格 (0, 197, 0) ----
+		// 彻底告别透明格栅与显眼红箱：改用暗色钢箱深埋于双层不透明底板之下，周边与底部以实心耐压壳严密封底，撬开取物也不破坏全船气密性
+		set(w,  0, 195,  0, bThermal(), 0);
 		set(w,  0, 196,  0, bTungsten(), 0);
+		set(w, -1, 197,  0, bDarkPlate(), 0);
+		set(w,  1, 197,  0, bDarkPlate(), 0);
+		set(w,  0, 197, -1, bDarkPlate(), 0);
+		set(w,  0, 197,  1, bDarkPlate(), 0);
 		set(w, -1, 198,  0, bDarkPlate(), 0);
 		set(w,  1, 198,  0, bDarkPlate(), 0);
 		set(w,  0, 198, -1, bDarkPlate(), 0);
 		set(w,  0, 198,  1, bDarkPlate(), 0);
-		set(w,  0, LOWER_FLOOR_Y, 0, bGrate(), GRATE_TOP_FLUSH);
-		Block hiddenCrate = ModBlocks.crate_desh != null ? ModBlocks.crate_desh : crateIr;
-		set(w, 0, 198, 0, hiddenCrate, 0);
-		fillCrateRandom(w, 0, 198, 0, rng, new ItemStack[] {
+		set(w,  0, 198,  0, bDarkPlate(), 0);
+		set(w,  0, LOWER_FLOOR_Y, 0, bDarkPlate(), 0);
+		Block hiddenCrate = ModBlocks.crate_steel != null ? ModBlocks.crate_steel : crateIr;
+		set(w, 0, 197, 0, hiddenCrate, 0);
+		fillCrateRandom(w, 0, 197, 0, rng, new ItemStack[] {
 			createHerEyesEasterEggBook(),
 			com.makentmgreatagain.init.ModItems.neutrino_goggles != null
 					? new ItemStack(com.makentmgreatagain.init.ModItems.neutrino_goggles, 1) : null,
 			com.makentmgreatagain.init.ModItems.neutrino_goggles != null
 					? new ItemStack(com.makentmgreatagain.init.ModItems.neutrino_goggles, 1) : null,
-			new ItemStack(Blocks.red_flower, 1, 0)
+			CoreboundBlocks.sunset_rose != null
+					? new ItemStack(CoreboundBlocks.sunset_rose, 1) : new ItemStack(Blocks.red_flower, 1, 0)
 		});
 
 		// ---- E. 叙事标牌 ----
@@ -1603,6 +1598,30 @@ public final class CoreboundBaseBuilder {
 		return createLocalizedBook("mnga.corebound.book.her_eyes", 8);
 	}
 
+	private static ItemStack createSunset6ClosureBook() {
+		return createLocalizedBook("mnga.corebound.book.s6_closure", 2);
+	}
+
+	private static ItemStack createSunset7AcceptanceBook() {
+		return createLocalizedBook("mnga.corebound.book.s7_acceptance", 3);
+	}
+
+	private static ItemStack createHealthReportBook() {
+		return createLocalizedBook("mnga.corebound.book.health_report", 1);
+	}
+
+	private static ItemStack createHolidayGreetingBook() {
+		return createLocalizedBook("mnga.corebound.book.holiday_greeting", 1);
+	}
+
+	private static ItemStack createHullStripNoticeBook() {
+		return createLocalizedBook("mnga.corebound.book.hull_strip_notice", 1);
+	}
+
+	private static ItemStack createAttendanceAppealBook() {
+		return createLocalizedBook("mnga.corebound.book.attendance_appeal", 1);
+	}
+
 	/** 按磨损比例 [0..1] 给可损耗工具/面具/滤毒罐/粉碎刀片打上真实使用痕迹（永不把物品扣到损坏消失）。 */
 	private static ItemStack withUsedDurability(ItemStack stack, float usedFraction) {
 		if(stack == null || stack.getItem() == null) return null;
@@ -1667,6 +1686,21 @@ public final class CoreboundBaseBuilder {
 	}
 
 	/** Fisher-Yates 真随机洗牌塞箱：彻底打破等距排兵感，呈现自然翻找与抢修杂乱分布。 */
+	/** 将总量 {@code total} 按确定性随机拆分成 {@code parts} 份，每份落在 {@code [minEach, maxEach]} 之间且总和精确等于 {@code total}。 */
+	private static int[] splitRandomBatches(Random rng, int total, int parts, int minEach, int maxEach) {
+		int[] out = new int[parts];
+		int remaining = total;
+		for(int i = 0; i < parts; i++) {
+			int left = parts - 1 - i;
+			int lo = Math.max(minEach, remaining - left * maxEach);
+			int hi = Math.min(maxEach, remaining - left * minEach);
+			int val = (hi > lo) ? (lo + rng.nextInt(hi - lo + 1)) : lo;
+			out[i] = val;
+			remaining -= val;
+		}
+		return out;
+	}
+
 	private static void fillCrateRandom(World w, int x, int y, int z, Random rng, ItemStack[] items) {
 		TileEntity te = w.getTileEntity(x, y, z);
 		if(!(te instanceof IInventory)) return;
@@ -1706,13 +1740,7 @@ public final class CoreboundBaseBuilder {
 		try {
 			w.setBlock(mx, my, mz, machine, dir.ordinal() + BlockDummyable.offset, 3);
 			MultiblockHandlerXR.fillSpace(w, mx, my, mz, machine.getDimensions(), machine, dir);
-			if(machine instanceof MachineLiquefactor) {
-				MachineLiquefactor liq = (MachineLiquefactor) machine;
-				int[][] ports = liq.getAllPorts(dir);
-				for(int[] p : ports) {
-					liq.makeExtra(w, mx + p[0], my + p[1], mz + p[2]);
-				}
-			} else if(machine instanceof BlockElectrolyzerReborn) {
+			if(machine instanceof BlockElectrolyzerReborn) {
 				BlockElectrolyzerReborn elec = (BlockElectrolyzerReborn) machine;
 				int[][] ports = elec.getAllPorts(dir);
 				for(int[] p : ports) {

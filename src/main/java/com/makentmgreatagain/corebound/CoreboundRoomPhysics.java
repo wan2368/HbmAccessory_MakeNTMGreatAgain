@@ -348,6 +348,8 @@ public final class CoreboundRoomPhysics {
 		public final float infiltrationC;
 		public final float internalHeatC;
 		public final float activeCoolingC;
+		public final float sharedWallDeltaC;
+		public final boolean vacuumShielded;
 		/** 0=地板(-Y), 1=顶板(+Y), 2=北(-Z), 3=南(+Z), 4=西(-X), 5=东(+X), -1=均匀无薄弱面 */
 		public final int weakestFace;
 		public final float weakestFaceInsulation;
@@ -355,6 +357,7 @@ public final class CoreboundRoomPhysics {
 
 		RoomThermalDiagnostic(float outdoorTempC, float roomTempC, float insulation,
 				float infiltrationC, float internalHeatC, float activeCoolingC,
+				float sharedWallDeltaC, boolean vacuumShielded,
 				int weakestFace, float weakestFaceInsulation, List<HeatSourceEntry> heatSources) {
 			this.outdoorTempC = outdoorTempC;
 			this.roomTempC = roomTempC;
@@ -362,10 +365,45 @@ public final class CoreboundRoomPhysics {
 			this.infiltrationC = infiltrationC;
 			this.internalHeatC = internalHeatC;
 			this.activeCoolingC = activeCoolingC;
+			this.sharedWallDeltaC = sharedWallDeltaC;
+			this.vacuumShielded = vacuumShielded;
 			this.weakestFace = weakestFace;
 			this.weakestFaceInsulation = weakestFaceInsulation;
 			this.heatSources = heatSources;
 		}
+	}
+
+	/** 围护壁联合抽样结果（隔热率 + 跨房共墙净传热 + 真空保温夹层命中 + 高挑室加权室外温）。 */
+	private static final class WallEnvelopeResult {
+		float insulation;
+		float weightedOutdoorTempC;
+		float sharedWallDeltaC;
+		boolean vacuumShielded;
+	}
+
+	/**
+	 * O(1) 高挑密闭室/深井垂直温度微梯度采样：
+	 * <ul>
+	 *   <li>常规高度舱室（净高 ≤ 6 格）：直接返回房间均匀动态室温，零偏差；</li>
+	 *   <li>跨多层竖井/高挑厂房（净高 > 6 格）：按当前采样高度相对舱室中线的深浅，叠加平滑地热传导梯度
+	 *       （底部更近深层围岩略热、顶部略凉，随围护壁隔热率衰减，避免 40 格深井上下一刀切同温）。</li>
+	 * </ul>
+	 */
+	public static float sampleRoomTempAtHeight(EuropaRoomAtmosphere room, int sampleY,
+			int roomMinY, int roomMaxY, float fallbackOutdoorTempC) {
+		if(room == null) return fallbackOutdoorTempC;
+		float base = room.getDynamicTempC(fallbackOutdoorTempC);
+		int span = roomMaxY - roomMinY;
+		if(span <= 6) return base;
+		float midY = (roomMinY + roomMaxY) * 0.5F;
+		float localOut = CoreboundEnvironmentManager.computeOutdoorTempC(sampleY);
+		float midOut = CoreboundEnvironmentManager.computeOutdoorTempC(midY);
+		float leakFactor = 1.0F - room.getCachedInsulation() * 0.65F;
+		float delta = (localOut - midOut) * 0.35F * leakFactor;
+		if(delta < -25.0F) delta = -25.0F;
+		else if(delta > 35.0F) delta = 35.0F;
+		float res = base + delta;
+		return res < 16.0F ? 16.0F : res;
 	}
 
 	/**
@@ -378,17 +416,34 @@ public final class CoreboundRoomPhysics {
 		int midX = cells.getMinX() + cells.getSizeX() / 2;
 		int midY = cells.getMinY() + cells.getSizeY() / 2;
 		int midZ = cells.getMinZ() + cells.getSizeZ() / 2;
-		float outdoorTempC = CoreboundThermalEngine.computeLocalOutdoorTempC(world, midX, midY, midZ);
+		float midLocalOutdoorC = CoreboundThermalEngine.computeLocalOutdoorTempC(world, midX, midY, midZ);
+		float outdoorTempC = midLocalOutdoorC;
 
 		int stagger = Math.abs((cells.getMinX() * 31) ^ (cells.getMinY() * 17) ^ cells.getMinZ()) % 5;
-		if(!room.hasDynamicTemp() || !room.hasThermalParamsInitialized() || ((tickCounter + stagger) % 5) == 0) {
-			float insulation = sampleRoomWallInsulation(world, cells, null, null);
+		boolean firstThermalInit = !room.hasThermalParamsInitialized();
+		if(!room.hasDynamicTemp() || firstThermalInit || ((tickCounter + stagger) % 5) == 0) {
+			WallEnvelopeResult env = sampleRoomWallEnvelope(world, cells, room, midLocalOutdoorC, null, null, cells.getSizeY() > 6);
+			if(cells.getSizeY() > 6 && env.weightedOutdoorTempC > 0.0F) {
+				float localBias = midLocalOutdoorC - CoreboundEnvironmentManager.computeOutdoorTempC(midY);
+				outdoorTempC = env.weightedOutdoorTempC + localBias;
+			}
 			float[] spaceCoolingOut = new float[1];
 			float heatDelta  = computeInternalMachineHeatDelta(world, cells, null, spaceCoolingOut);
-			room.setCachedThermalParams(insulation, heatDelta);
+			room.setCachedThermalParams(env.insulation, heatDelta);
+			room.setCachedSharedWallDeltaC(env.sharedWallDeltaC);
 			if(spaceCoolingOut[0] > 0.0F) {
 				room.applyActiveCoolingDelta(spaceCoolingOut[0]);
 			}
+			// 存档重载后首次热初始化时，对常规尺寸房间做一次轻量冷源块重挂，确保之前摆好的干冰/冰立即恢复工作
+			if(firstThermalInit && cells.size() <= 4096) {
+				rediscoverExistingColdBlocksOnce(world, cells);
+			}
+		} else if(cells.getSizeY() > 6) {
+			// 非重采样秒也按首尾端高度做一次 O(1) 均温衔接，防止跨层竖井每 5 秒跳变
+			float topOut = CoreboundEnvironmentManager.computeOutdoorTempC(cells.getMinY() + cells.getSizeY() - 1);
+			float botOut = CoreboundEnvironmentManager.computeOutdoorTempC(cells.getMinY());
+			float localBias = midLocalOutdoorC - CoreboundEnvironmentManager.computeOutdoorTempC(midY);
+			outdoorTempC = (topOut + botOut + CoreboundEnvironmentManager.computeOutdoorTempC(midY)) / 3.0F + localBias;
 		}
 		room.stepDynamicTempSecond(outdoorTempC);
 
@@ -406,19 +461,48 @@ public final class CoreboundRoomPhysics {
 		}
 	}
 
+	/** 存档重载后首次热平衡初始化时的一次性冷源重挂（仅限 ≤4096 格常规舱室，单区块缓存读块）。 */
+	private static void rediscoverExistingColdBlocksOnce(World world, EuropaCleanRoomManager.CleanCellVolume cells) {
+		int minX = cells.getMinX(), minY = cells.getMinY(), minZ = cells.getMinZ();
+		int sx = cells.getSizeX(), sy = cells.getSizeY(), sz = cells.getSizeZ();
+		Chunk[] chunkRef = new Chunk[1];
+		int[] chunkPos = new int[] { Integer.MIN_VALUE, Integer.MIN_VALUE };
+		for(int dy = 0; dy < sy; dy++) {
+			int wy = minY + dy;
+			for(int dz = 0; dz < sz; dz++) {
+				int wz = minZ + dz;
+				for(int dx = 0; dx < sx; dx++) {
+					if(!cells.containsLocal(dx, dy, dz)) continue;
+					int wx = minX + dx;
+					Block b = getBlockCached(world, wx, wy, wz, chunkRef, chunkPos);
+					if(b == CoreboundBlocks.dry_ice || b == net.minecraft.init.Blocks.ice || b == net.minecraft.init.Blocks.packed_ice) {
+						CoreboundThermalEngine.registerColdBlock(world, wx, wy, wz, b);
+					}
+				}
+			}
+		}
+	}
+
 	/** 供「热源探测仪」按需执行一次精准室内热诊断（含六个方向漏热薄弱面评估与具体产热机器清单）。 */
 	public static RoomThermalDiagnostic diagnoseRoomThermal(World world,
 			EuropaCleanRoomManager.CleanCellVolume cells, EuropaRoomAtmosphere room) {
 		int midX = cells.getMinX() + cells.getSizeX() / 2;
 		int midY = cells.getMinY() + cells.getSizeY() / 2;
 		int midZ = cells.getMinZ() + cells.getSizeZ() / 2;
-		float outdoorTempC = CoreboundThermalEngine.computeLocalOutdoorTempC(world, midX, midY, midZ);
+		float midLocalOutdoorC = CoreboundThermalEngine.computeLocalOutdoorTempC(world, midX, midY, midZ);
+		float outdoorTempC = midLocalOutdoorC;
 		float[] faceSums = new float[6];
 		int[] faceCounts = new int[6];
-		float insulation = sampleRoomWallInsulation(world, cells, faceSums, faceCounts);
+		WallEnvelopeResult env = sampleRoomWallEnvelope(world, cells, room, midLocalOutdoorC, faceSums, faceCounts, cells.getSizeY() > 6);
+		float insulation = env.insulation;
+		if(cells.getSizeY() > 6 && env.weightedOutdoorTempC > 0.0F) {
+			float localBias = midLocalOutdoorC - CoreboundEnvironmentManager.computeOutdoorTempC(midY);
+			outdoorTempC = env.weightedOutdoorTempC + localBias;
+		}
 		List<HeatSourceEntry> sources = new ArrayList<HeatSourceEntry>(8);
 		float heatDelta = computeInternalMachineHeatDelta(world, cells, sources, null);
 		room.setCachedThermalParams(insulation, heatDelta);
+		room.setCachedSharedWallDeltaC(env.sharedWallDeltaC);
 
 		int weakestFace = -1;
 		float weakestVal = 1.0F;
@@ -437,6 +521,7 @@ public final class CoreboundRoomPhysics {
 		return new RoomThermalDiagnostic(
 				outdoorTempC, room.getDynamicTempC(outdoorTempC), insulation,
 				infiltrationC, heatDelta, room.getActiveCoolingDeltaC(),
+				env.sharedWallDeltaC, env.vacuumShielded,
 				weakestFace, weakestVal, sources);
 	}
 
@@ -462,22 +547,34 @@ public final class CoreboundRoomPhysics {
 		return ch != null ? ch.getBlock(x & 15, y, z & 15) : null;
 	}
 
-	/** 轻量确定性抽样房间围护壁隔热评分 [0.15 .. 0.92]（覆盖六面含末尾边界，单区块缓存读块，最多采 ~180 格边界）。 */
-	private static float sampleRoomWallInsulation(World world, EuropaCleanRoomManager.CleanCellVolume cells,
-			float[] faceSums, int[] faceCounts) {
+	/** 轻量确定性抽样房间围护壁隔热评分 [0.15 .. 0.95] + 相邻气密舱共墙跨房传热 + 0 bar 真空保温夹层判定。 */
+	private static WallEnvelopeResult sampleRoomWallEnvelope(World world, EuropaCleanRoomManager.CleanCellVolume cells,
+			EuropaRoomAtmosphere room, float fallbackOutdoorC,
+			float[] faceSums, int[] faceCounts, boolean computeHeightWeightedOut) {
+		WallEnvelopeResult res = new WallEnvelopeResult();
 		int minX = cells.getMinX(), minY = cells.getMinY(), minZ = cells.getMinZ();
 		int sx = cells.getSizeX(), sy = cells.getSizeY(), sz = cells.getSizeZ();
 		int stepX = Math.max(1, sx / 5);
 		int stepY = Math.max(1, sy / 4);
 		int stepZ = Math.max(1, sz / 5);
 
+		float myTempC = room.getDynamicTempC(fallbackOutdoorC);
+		boolean myVacuum = isRoomVacuum(room);
 		Chunk[] chunkRef = new Chunk[1];
 		int[] chunkPos = new int[] { Integer.MIN_VALUE, Integer.MIN_VALUE };
 		float sum = 0.0F;
 		int count = 0;
+		float leakTempSum = 0.0F;
+		float leakWeightSum = 0.0F;
+		float sharedDeltaWeightedSum = 0.0F;
+		float sharedKTotal = 0.0F;
+		boolean vacuumHit = false;
 
 		for(int yi = 0; yi <= sy; yi += stepY) {
 			int dy = Math.min(sy - 1, yi);
+			int wyLayer = minY + dy;
+			float layerOutTemp = computeHeightWeightedOut
+					? CoreboundEnvironmentManager.computeOutdoorTempC(wyLayer) : 0.0F;
 			for(int zi = 0; zi <= sz; zi += stepZ) {
 				int dz = Math.min(sz - 1, zi);
 				for(int xi = 0; xi <= sx; xi += stepX) {
@@ -486,39 +583,81 @@ public final class CoreboundRoomPhysics {
 						if(dx == sx - 1) break;
 						continue;
 					}
-					int wx = minX + dx, wy = minY + dy, wz = minZ + dz;
-					if(cells.isFloorLocal(dx, dy, dz)) {
-						float r = rateBlockInsulationCached(world, wx, wy - 1, wz, chunkRef, chunkPos);
-						sum += r; count++;
-						if(faceSums != null) { faceSums[0] += r; faceCounts[0]++; }
-					}
-					if(cells.isCeilingLocal(dx, dy, dz)) {
-						float r = rateBlockInsulationCached(world, wx, wy + 1, wz, chunkRef, chunkPos);
-						sum += r; count++;
-						if(faceSums != null) { faceSums[1] += r; faceCounts[1]++; }
-					}
-					if(!cells.containsLocal(dx, dy, dz - 1)) {
-						float r = rateBlockInsulationCached(world, wx, wy, wz - 1, chunkRef, chunkPos);
-						sum += r; count++;
-						if(faceSums != null) { faceSums[2] += r; faceCounts[2]++; }
-					}
-					if(!cells.containsLocal(dx, dy, dz + 1)) {
-						float r = rateBlockInsulationCached(world, wx, wy, wz + 1, chunkRef, chunkPos);
-						sum += r; count++;
-						if(faceSums != null) { faceSums[3] += r; faceCounts[3]++; }
-					}
-					if(!cells.containsLocal(dx - 1, dy, dz)) {
-						float r = rateBlockInsulationCached(world, wx - 1, wy, wz, chunkRef, chunkPos);
-						sum += r; count++;
-						if(faceSums != null) { faceSums[4] += r; faceCounts[4]++; }
-					}
-					if(!cells.containsLocal(dx + 1, dy, dz)) {
-						float r = rateBlockInsulationCached(world, wx + 1, wy, wz, chunkRef, chunkPos);
-						sum += r; count++;
-						if(faceSums != null) { faceSums[5] += r; faceCounts[5]++; }
-					}
-					if(count >= 180) {
-						return sum / count;
+					int wx = minX + dx, wy = wyLayer, wz = minZ + dz;
+					// 6 方向：0=底(-Y), 1=顶(+Y), 2=北(-Z), 3=南(+Z), 4=西(-X), 5=东(+X)
+					for(int face = 0; face < 6; face++) {
+						int nx = 0, ny = 0, nz = 0;
+						boolean isBoundary;
+						if(face == 0)      { ny = -1; isBoundary = cells.isFloorLocal(dx, dy, dz); }
+						else if(face == 1) { ny =  1; isBoundary = cells.isCeilingLocal(dx, dy, dz); }
+						else if(face == 2) { nz = -1; isBoundary = !cells.containsLocal(dx, dy, dz - 1); }
+						else if(face == 3) { nz =  1; isBoundary = !cells.containsLocal(dx, dy, dz + 1); }
+						else if(face == 4) { nx = -1; isBoundary = !cells.containsLocal(dx - 1, dy, dz); }
+						else               { nx =  1; isBoundary = !cells.containsLocal(dx + 1, dy, dz); }
+						if(!isBoundary) continue;
+
+						int bx = wx + nx, by = wy + ny, bz = wz + nz;
+						Block wall1 = getBlockCached(world, bx, by, bz, chunkRef, chunkPos);
+						float rOutdoor = evaluateBlockInsulation(wall1);
+
+						// O(1) 检查墙背侧是否为相邻气密舱（支持 1 格单墙与 2 格双厚墙）
+						int ox1 = bx + nx, oy1 = by + ny, oz1 = bz + nz;
+						EuropaRoomAtmosphere neighbor = EuropaCleanRoomManager.getRoomAtmosphereExactCell(world, ox1, oy1, oz1);
+						boolean doubleWall = false;
+						Block wall2 = null;
+						if(neighbor == null) {
+							int ox2 = ox1 + nx, oy2 = oy1 + ny, oz2 = oz1 + nz;
+							EuropaRoomAtmosphere farNb = EuropaCleanRoomManager.getRoomAtmosphereExactCell(world, ox2, oy2, oz2);
+							if(farNb != null && farNb != room) {
+								neighbor = farNb;
+								doubleWall = true;
+								wall2 = getBlockCached(world, ox1, oy1, oz1, chunkRef, chunkPos);
+							}
+						}
+
+						if(neighbor != null && neighbor != room && neighbor.getStatus() == EuropaRoomAtmosphere.STATUS_SEALED) {
+							// 共墙面对相邻密闭舱：屏蔽室外岩温渗入，转而按墙材导热率与真空态进行双向热传导
+							float cond = evaluateSharedWallConductance(wall1);
+							if(doubleWall) {
+								cond = cond * evaluateSharedWallConductance(wall2) * 0.75F;
+							}
+							boolean nbVacuum = isRoomVacuum(neighbor);
+							if(myVacuum || nbVacuum) {
+								cond *= 0.08F; // 0 bar 人工真空夹层：现实杜瓦保温杯效应，阻断 92% 共墙热传导
+								vacuumHit = true;
+							}
+							float nbTempC = neighbor.getDynamicTempC(fallbackOutdoorC);
+							sharedDeltaWeightedSum += (nbTempC - myTempC) * cond;
+							sharedKTotal += cond;
+
+							// 共墙对室外岩温绝缘（0.95F），但在薄弱面诊断中反映实际共墙隔热表现（1 - cond）
+							sum += 0.95F;
+							count++;
+							if(faceSums != null) {
+								faceSums[face] += Math.max(0.10F, Math.min(0.95F, 1.0F - cond));
+								faceCounts[face]++;
+							}
+						} else {
+							sum += rOutdoor;
+							count++;
+							if(faceSums != null) {
+								faceSums[face] += rOutdoor;
+								faceCounts[face]++;
+							}
+							if(computeHeightWeightedOut) {
+								float lw = Math.max(0.05F, 1.0F - rOutdoor);
+								float faceOutTemp = (face == 0 || face == 1)
+										? CoreboundEnvironmentManager.computeOutdoorTempC(by) : layerOutTemp;
+								leakTempSum += faceOutTemp * lw;
+								leakWeightSum += lw;
+							}
+						}
+
+						if(count >= 180) {
+							finalizeWallEnvelope(res, sum, count, leakTempSum, leakWeightSum,
+									sharedDeltaWeightedSum, sharedKTotal, vacuumHit, computeHeightWeightedOut);
+							return res;
+						}
 					}
 					if(dx == sx - 1) break;
 				}
@@ -526,11 +665,39 @@ public final class CoreboundRoomPhysics {
 			}
 			if(dy == sy - 1) break;
 		}
-		return count > 0 ? (sum / count) : 0.45F;
+		finalizeWallEnvelope(res, sum, count, leakTempSum, leakWeightSum,
+				sharedDeltaWeightedSum, sharedKTotal, vacuumHit, computeHeightWeightedOut);
+		return res;
 	}
 
-	private static float rateBlockInsulationCached(World world, int x, int y, int z, Chunk[] chunkRef, int[] chunkPos) {
-		Block b = getBlockCached(world, x, y, z, chunkRef, chunkPos);
+	private static void finalizeWallEnvelope(WallEnvelopeResult res, float sum, int count,
+			float leakTempSum, float leakWeightSum, float sharedDeltaWeightedSum, float sharedKTotal,
+			boolean vacuumHit, boolean computeHeightWeightedOut) {
+		res.insulation = count > 0 ? Math.min(0.95F, sum / count) : 0.45F;
+		if(computeHeightWeightedOut && leakWeightSum > 0.001F) {
+			res.weightedOutdoorTempC = leakTempSum / leakWeightSum;
+		}
+		if(count > 0 && sharedKTotal > 0.0001F) {
+			// 单面满金属共墙放大系数 1.8，但总耦合系数严格封顶 1.25 保证两房迭代特征值恒 > 0（绝不振荡）
+			float rawK = (sharedKTotal / count) * 1.8F;
+			float scale = rawK > 1.25F ? (1.25F / rawK) : 1.0F;
+			float delta = (sharedDeltaWeightedSum / count) * 1.8F * scale;
+			res.sharedWallDeltaC = Math.max(-120.0F, Math.min(120.0F, delta));
+		} else {
+			res.sharedWallDeltaC = 0.0F;
+		}
+		res.vacuumShielded = vacuumHit;
+	}
+
+	private static boolean isRoomVacuum(EuropaRoomAtmosphere room) {
+		if(room == null || room.getStatus() != EuropaRoomAtmosphere.STATUS_SEALED) return false;
+		float baseCap = Math.max(1000.0F, room.getBaseCapacity());
+		float totalKpa = (room.getTotalGasMb() / baseCap) * EuropaRoomAtmosphere.STD_ATM_KPA;
+		return totalKpa < ARTIFICIAL_VACUUM_MAX_KPA;
+	}
+
+	/** 供室外墙体挡热与室内围护壁共用的单方块隔热评分 [0.22 .. 0.92]。 */
+	public static float evaluateBlockInsulation(Block b) {
 		if(b == null) return 0.50F;
 		// 绝热耐火砖 & 石棉隔热块：顶级绝热（隔绝 92% 室外岩温）
 		if(b == CoreboundBlocks.thermal_brick || b == ModBlocks.deco_asbestos) return 0.92F;
@@ -549,6 +716,17 @@ public final class CoreboundRoomPhysics {
 		// 致密岩石/混凝土：中等绝热（45%）
 		if(mat == Material.rock) return 0.45F;
 		return 0.22F;
+	}
+
+	/** 相邻气密舱共墙导热率 [0.08 .. 0.72]：金属薄墙高导热会猛烈串热，绝热耐火砖/石棉阻热 92%。 */
+	public static float evaluateSharedWallConductance(Block b) {
+		if(b == null) return 0.50F;
+		if(b == CoreboundBlocks.thermal_brick || b == ModBlocks.deco_asbestos) return 0.08F;
+		if(b instanceof BlockErbiumGlass || b instanceof BlockNTMGlassCT) return 0.36F;
+		Material mat = b.getMaterial();
+		if(mat == Material.iron || mat == Material.anvil) return 0.72F;
+		if(mat == Material.rock) return 0.38F;
+		return 0.65F;
 	}
 
 	/** 评估单台运行中机器的等效热负荷（0 表示停机或非热源，供室内热平衡与热源探测仪复用）。 */

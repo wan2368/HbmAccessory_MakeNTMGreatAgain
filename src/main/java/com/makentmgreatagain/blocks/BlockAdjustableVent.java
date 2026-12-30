@@ -82,7 +82,7 @@ public class BlockAdjustableVent extends BlockContainer implements ILookOverlay,
 			TileEntityAdjustableVent vent = (TileEntityAdjustableVent) te;
 			FluidType selected = ((IItemFluidIdentifier) held.getItem()).getType(world, x, y, z, held);
 			if(selected != null && selected != Fluids.NONE) {
-				if(!com.makentmgreatagain.europa.EuropaRoomAtmosphere.isAtmosphericGasFluid(selected)) {
+				if(!TileEntityAdjustableVent.isAllowedFluidInWorld(world, selected)) {
 					ChatComponentTranslation err = new ChatComponentTranslation(
 							"mnga.vent.gas_only",
 							new ChatComponentTranslation(selected.getConditionalName()));
@@ -145,7 +145,7 @@ public class BlockAdjustableVent extends BlockContainer implements ILookOverlay,
 		if(vent.tank != null) {
 			text.add(EnumChatFormatting.GREEN + "-> " + EnumChatFormatting.RESET
 					+ ft.getLocalizedName() + ": " + vent.tank.getFill() + "/" + vent.tank.getMaxFill() + "mB");
-			if(ft != null && ft != Fluids.NONE && !com.makentmgreatagain.europa.EuropaRoomAtmosphere.isAtmosphericGasFluid(ft)) {
+			if(ft != null && ft != Fluids.NONE && !TileEntityAdjustableVent.isAllowedFluidInWorld(world, ft)) {
 				text.add(EnumChatFormatting.RED + I18nUtil.resolveKey("mnga.vent.hud.gas_only"));
 			} else if(com.makentmgreatagain.hook.LongProcessFluidHook.isDisposalBlocked(ft)) {
 				text.add(EnumChatFormatting.RED + I18nUtil.resolveKey("mnga.longprocess.hud.disposal_blocked"));

@@ -1,6 +1,5 @@
 package com.makentmgreatagain.corebound;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -17,77 +16,86 @@ import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.IChunkProvider;
 
 /**
- * 「地心失联：落日七号（Corebound）」全封闭四层纵深区块生成器（Y=0..255）。
+ * 「地心失联：落日七号（Corebound）」宏观地质四层纵深区块生成器（Y=0..255）。
  *
- * <p>核心地质与视觉特性：
+ * <p>核心宏观地质架构（纯天然地心奇观、零人造废墟、零原版水潭、零孤立圆蛋壳气泡）：
  * <ul>
- *   <li>97.6% 致密高压实心岩层 + 约 2.4%（每 5×5×5 子区块约 3 个子区块体量）稀疏多态空腔；</li>
- *   <li><b>3D 邻域泊松互斥</b>：彻底杜绝相邻两个空腔撞车重叠或把前一个空腔的黑烟囱挖成悬空柱；</li>
- *   <li><b>两阶段雕刻与地标塑形</b>：先完成全部空腔雕刻（断层/峡谷/刺状腔/气囊），再基于真实实心地板与顶板构筑每层专属 3D 地质奇观：
- *     L1 坍塌碎石堆与承压岩柱 / L2 单座宽底收尖黑烟囱塔与水平晶带 / L3 阶梯撕裂壁与斜拉断层岩桥 / L4 熔岩孤岛柱与顶板细熔岩帘；</li>
- *   <li>四层差异化低密度微地貌装饰（贴地盐屑与垂锥 / 聚簇幽蓝斜晶 / 斜裂页岩断片 / 炽裂熔渣泡），不再满地铺草。</li>
+ *   <li><b>L1 上地壳（Y=175..250，~12–18% 开放空间）</b>：数百格连绵蜿蜒的倾斜构造断层峡谷网（2D 域扭曲脊线噪声 + 垂直剪切倾角）、
+ *       非对称阶梯断崖、谷底崩塌碎石斜坡、天然卡楔岩桥与成块吊挂的蒸发盐/凝华钟乳石柱；原点周围严密保留落日七号全实心嵌岩壳，
+ *       并在气闸南侧约 15 格处确定性贯通一条宏大断层主裂谷，赋予玩家破壁而出的震撼初见；</li>
+ *   <li><b>L2 中地壳（Y=110..174，~30–38% 开放空间）</b>：4–8 区块宽、30–46 格高的连片奈卡巨晶穹厅与连通长廊，
+ *       内部斜插 3–5 格粗、25–45 格长的发光含水林伍德石贯通巨晶梁，以及阶梯状炽热硅盐熔渣台地与 8–16 格高收尖黑烟囱塔群；</li>
+ *   <li><b>L3 下地壳（Y=48..109，~35–42% 开放空间）</b>：38–52 格垂直高差的深渊裂谷与六角/棱柱玄武岩·石墨石柱林大厅，
+ *       谷底蜿蜒暗红岩浆暗河（静止 {@link Blocks#lava} 零流淌卡顿）、高悬约 20 格的倾斜断层石桥与崖壁斜贯重晶/沥青铀钍矿带；</li>
+ *   <li><b>L4 核幔边界（Y=5..47，~60–68% 开放空间）</b>：Y=6..26 静止高温熔融铁镍外核海 + Y=5 海底地核裂隙，
+ *       顶板改造为起伏剧烈的地幔穹窿（Y=39..50）与 10–18 格倒悬玄武岩钟乳石柱，海面耸立阶梯火山黑曜石岛链与顶生稳定X晶体簇/星辉凝核矿的结晶山岛；</li>
+ *   <li><b>跨层构造天坑（约 180–240 格间距）</b>：直径 14–22 格的螺旋阶梯深井直穿 L1↔L2 或 L2↔L3，俯瞰深渊幽蓝晶光或赤红岩浆微光。</li>
  * </ul></p>
  */
 public class ChunkProviderCorebound implements IChunkProvider {
 
-	private static final int GRID_XZ = 5;  // 0, 4, 8, 12, 16
-	private static final int GRID_Y  = 65; // 0, 4, 8, ..., 256
+	// 4×4×4 粗网格三线性插值尺寸（5×65×5 = 1625 顶点/区块，兼顾流畅跨区块连续性与毫秒级生成性能）
+	private static final int GRID_XZ   = 5;
+	private static final int GRID_Y    = 65;
 	private static final int GRID_SIZE = GRID_XZ * GRID_Y * GRID_XZ;
 
-	private static final int L4_LAVA_LEVEL = 12;
-	/** 方案 B：L4 液态铁镍外核海平面（Y=6..38 为静止高温液态铁镍海，Y=39..46 为顶盖热气拱腔与露头晶岛）。 */
-	private static final int OUTER_CORE_SEA_LEVEL = 38;
-	/** L3 液固过渡带底部岩浆渗涌高度阈值。 */
-	private static final int L3_MAGMA_PRELUDE_Y = 58;
-	private static final int GEODE_CELL = 40;
-	private static final int TUBE_CELL = 48;
-	private static final int LAYER_BLEND_HALF = 6;
-	private static final float CAVITY_RAW_PROB = 0.046F;
+	/** L4 液态铁镍外核海平面（Y=6..26 静止熔融铁镍海，Y=5 偶嵌地核裂隙）。 */
+	private static final int OUTER_CORE_SEA_LEVEL = 26;
+	/** L3 谷底岩浆暗河液面高度（严格内嵌于实心河槽，与 L4 穹顶之间保留 ≥4 格实心岩板）。 */
+	private static final int L3_RIVER_LAVA_Y = 54;
+	private static final int LAYER_BLEND_HALF = 5;
 
-	private static final int SHAPE_POCKET       = 0; // 受压扁平气囊 / 热液穹顶
-	private static final int SHAPE_FAULT        = 1; // 倾斜断层滑移裂隙
-	private static final int SHAPE_CANYON       = 2; // 狭深构造峡谷槽（带水平页岩阶梯）
-	private static final int SHAPE_SPIKY        = 3; // 刺状放射晶腔（含尖刺岩柱与锯齿轮廓）
-	private static final int SHAPE_MEGACRYSTAL  = 4; // 奈卡巨型晶洞（斜插多根 2×2 贯通巨晶梁）
-	private static final int SHAPE_COLUMNS      = 5; // 柱状节理六角石柱厅（错层柱阵神殿）
-	private static final int SHAPE_VENT_BASIN   = 6; // 热液黑烟囱群盆地（波纹熔渣台地 + 3~5 座喷口塔群）
-	private static final int SHAPE_THRUST_FAULT = 7; // 叠瓦逆冲断层阶梯（错断矿脉 + 陡崖阶梯）
-	private static final int SHAPE_ROCKBURST    = 8; // 岩爆塌方穹窿（倒漏斗顶裂 + 巨型塌方碎石山）
-
-	private static final class CavitySpec {
-		int cx, cy, cz;
-		int shape;
-		int layer;
-		int subZone; // 每层 3 大水平地质亚区（0 / 1 / 2），驱动不同岩相、空腔形态与 3D 地标
-		float px, py, pz;
-		float rx, ry, rz;
-		float cosA, sinA;
-		float faultTilt, faultHalfThick;
-		int spikeArms;
-		float spikePhase;
-		int x0, x1, y0, y1, z0, z1;
-	}
-
-	/** 采样约 90~130 格宽度的水平地质亚区宏噪声（各层错开偏移，避免四层垂直完全重合）。 */
-	private float sampleMacroZone(double wx, double wz, int layer) {
-		double ox = layer * 137.0D;
-		double oz = layer * -91.0D;
-		float low  = noise2D((wx + ox) * 0.011D, (wz + oz) * 0.011D, 0x6A01L + layer * 17L);
-		float med  = noise2D((wx - oz) * 0.026D, (wz + ox) * 0.026D, 0x6A02L + layer * 31L);
-		return low * 0.72F + med * 0.28F;
-	}
-
-	private static int classifySubZone(float macroVal) {
-		if(macroVal < 0.37F) return 0;
-		if(macroVal > 0.63F) return 2;
-		return 1;
-	}
+	// 确定性跨区块宏观特征单元尺寸
+	private static final int BEAM_CELL     = 56;  // L2 奈卡巨晶梁单元
+	private static final int VENT_CELL     = 36;  // L2 黑烟囱塔群单元
+	private static final int STAL_L4_CELL  = 18;  // L4 倒悬地幔玄武岩巨型钟乳石单元
+	private static final int GEODE_CELL    = 40;  // L4 水面结晶山岛单元
+	private static final int SINKHOLE_CELL = 208; // 跨层构造螺旋天坑单元（~180-240 格间距）
 
 	private final World worldObj;
 	private final long seed;
 
-	private final float[] coarseWarp = new float[GRID_SIZE];
-	private final float[] coarseOre  = new float[GRID_SIZE];
+	// 区块级复用缓冲区（IChunkProvider 在单线程世界生成中按区块串行调用）
+	private final float[] coarseWarp   = new float[GRID_SIZE];
+	private final float[] coarseOre    = new float[GRID_SIZE];
+	private final float[] coarseCavern = new float[GRID_SIZE];
+
+	// 每列（16×16 = 256）预采样 2D 地质场，避免在 Y=0..255 内循环中重复算 2D 噪声
+	private final int[]   colBnd12        = new int[256];
+	private final int[]   colBnd23        = new int[256];
+	private final int[]   colBnd34        = new int[256];
+	private final float[] colZone1        = new float[256];
+	private final float[] colZone2        = new float[256];
+	private final float[] colZone3        = new float[256];
+	private final float[] colZone4        = new float[256];
+	private final float[] colStrataPhase  = new float[256];
+	private final float[] colDikeBase     = new float[256];
+
+	// L1 断层峡谷 2D 预采样场
+	private final float[] colL1SignedA    = new float[256];
+	private final float[] colL1SignedB    = new float[256];
+	private final float[] colL1Floor      = new float[256];
+	private final float[] colL1Ceil       = new float[256];
+	private final float[] colL1Tilt       = new float[256];
+	private final float[] colL1Bridge     = new float[256];
+
+	// L2 巨晶穹厅 2D 预采样场
+	private final float[] colL2HallMask   = new float[256];
+	private final float[] colL2Gallery    = new float[256];
+	private final float[] colL2Floor      = new float[256];
+	private final float[] colL2Ceil       = new float[256];
+
+	// L3 深渊峡谷/石柱厅/岩浆暗河 2D 预采样场
+	private final float[] colL3SignedA    = new float[256];
+	private final float[] colL3SignedB    = new float[256];
+	private final float[] colL3HallMask   = new float[256];
+	private final float[] colL3Floor      = new float[256];
+	private final float[] colL3Ceil       = new float[256];
+	private final float[] colL3Bridge     = new float[256];
+
+	// L4 地幔穹顶与岛链 2D 预采样场
+	private final int[]   colL4VaultCeil  = new int[256];
+	private final float[] colL4IslandMac  = new float[256];
 
 	public ChunkProviderCorebound(World world, long seed) {
 		this.worldObj = world;
@@ -167,8 +175,32 @@ public class ChunkProviderCorebound implements IChunkProvider {
 		return v < i ? i - 1 : i;
 	}
 
+	private static float clamp01(float v) {
+		return v < 0.0F ? 0.0F : (v > 1.0F ? 1.0F : v);
+	}
+
+	private static float smoothstep(float edge0, float edge1, float x) {
+		float t = clamp01((x - edge0) / (edge1 - edge0));
+		return t * t * (3.0F - 2.0F * t);
+	}
+
 	private static int gridIndex(int gx, int gy, int gz) {
 		return (gx * GRID_XZ + gz) * GRID_Y + gy;
+	}
+
+	/** 采样约 110~150 格宽度的水平地质亚区宏噪声（各层错开偏移，避免四层垂直完全重合）。 */
+	private float sampleMacroZone(double wx, double wz, int layer) {
+		double ox = layer * 137.0D;
+		double oz = layer * -91.0D;
+		float low = noise2D((wx + ox) * 0.010D, (wz + oz) * 0.010D, 0x6A01L + layer * 17L);
+		float med = noise2D((wx - oz) * 0.024D, (wz + ox) * 0.024D, 0x6A02L + layer * 31L);
+		return low * 0.72F + med * 0.28F;
+	}
+
+	private static int classifySubZone(float macroVal) {
+		if(macroVal < 0.37F) return 0;
+		if(macroVal > 0.63F) return 2;
+		return 1;
 	}
 
 	private void sampleCoarseGrids(int baseX, int baseZ) {
@@ -178,11 +210,15 @@ public class ChunkProviderCorebound implements IChunkProvider {
 				double wz = baseZ + (gz << 2);
 				for(int gy = 0; gy < GRID_Y; gy++) {
 					int wy = gy << 2;
-					float warp = noise3D(wx * 0.105D, wy * 0.125D, wz * 0.105D, 0x2291L);
-					float ore  = noise3D(wx * 0.110D, wy * 0.110D, wz * 0.110D, 0x77C3L);
+					float warp = noise3D(wx * 0.085D, wy * 0.105D, wz * 0.085D, 0x2291L);
+					float ore  = noise3D(wx * 0.100D, wy * 0.100D, wz * 0.100D, 0x77C3L);
+					// 长波长双八度 3D 溶洞/巨厅场，专供 L2 巨晶穹厅与 L3 拱穹平滑雕刻
+					float cLow  = noise3D(wx * 0.017D, wy * 0.026D, wz * 0.017D, 0x44A1L);
+					float cHigh = noise3D(wx * 0.041D, wy * 0.055D, wz * 0.041D, 0x44A2L);
 					int idx = gridIndex(gx, gy, gz);
-					coarseWarp[idx] = warp;
-					coarseOre[idx]  = ore;
+					coarseWarp[idx]   = warp;
+					coarseOre[idx]    = ore;
+					coarseCavern[idx] = cLow * 0.68F + cHigh * 0.32F;
 				}
 			}
 		}
@@ -207,6 +243,81 @@ public class ChunkProviderCorebound implements IChunkProvider {
 		float y0 = x00 + (x10 - x00) * fy;
 		float y1 = x01 + (x11 - x01) * fy;
 		return y0 + (y1 - y0) * fz;
+	}
+
+	/** 预采样本区块 16×16 列的全部 2D 宏观地质场。 */
+	private void sampleColumnFields(int baseX, int baseZ) {
+		for(int lx = 0; lx < 16; lx++) {
+			int wx = baseX + lx;
+			for(int lz = 0; lz < 16; lz++) {
+				int wz = baseZ + lz;
+				int c = (lx << 4) | lz;
+
+				// 四层起伏界线
+				int u12 = (int) Math.round((noise2D(wx * 0.018D, wz * 0.018D, 0x5112L) - 0.5F) * 10.0F);
+				int u23 = (int) Math.round((noise2D(wx * 0.018D, wz * 0.018D, 0x5223L) - 0.5F) * 10.0F);
+				int u34 = (int) Math.round((noise2D(wx * 0.018D, wz * 0.018D, 0x5334L) - 0.5F) * 6.0F);
+				colBnd12[c] = 175 + u12;
+				colBnd23[c] = 110 + u23;
+				colBnd34[c] = 48  + u34;
+
+				// 四层各自独立水平地质亚区、倾斜层理相位、贯穿侵入岩墙
+				colZone1[c]       = sampleMacroZone(wx, wz, 1);
+				colZone2[c]       = sampleMacroZone(wx, wz, 2);
+				colZone3[c]       = sampleMacroZone(wx, wz, 3);
+				colZone4[c]       = sampleMacroZone(wx, wz, 4);
+				colStrataPhase[c] = (noise2D(wx * 0.030D, wz * 0.030D, 0x6C01L) - 0.5F) * 14.0F + wx * 0.11F + wz * 0.08F;
+				colDikeBase[c]    = noise2D(wx * 0.019D, wz * 0.019D, 0x6B01L) - 0.50F;
+
+				// ---- L1：双网域扭曲构造断层裂谷场（数百格连绵蜿蜒） ----
+				double l1DwX = (noise2D(wx * 0.011D, wz * 0.011D, 0x1A01L) - 0.5D) * 44.0D;
+				double l1DwZ = (noise2D(wx * 0.011D, wz * 0.011D, 0x1A02L) - 0.5D) * 44.0D;
+				float n1A = noise2D((wx + l1DwX) * 0.0088D, (wz + l1DwZ) * 0.0088D, 0x1A03L);
+				float n1B = noise2D((wx - l1DwZ * 0.85D) * 0.0128D + 71.0D, (wz + l1DwX * 0.85D) * 0.0128D - 37.0D, 0x1A04L);
+				colL1SignedA[c] = n1A * 2.0F - 1.0F;
+				colL1SignedB[c] = n1B * 2.0F - 1.0F;
+				float l1Elev = noise2D(wx * 0.012D, wz * 0.012D, 0x1A05L);
+				float l1Span = noise2D(wx * 0.022D, wz * 0.022D, 0x1A06L);
+				float f1 = 184.0F + l1Elev * 22.0F; // Y = 184..206 起伏谷底
+				float c1 = Math.min(245.0F, f1 + 24.0F + l1Span * 15.0F); // 24~39 格高差陡崖
+				colL1Floor[c]  = f1;
+				colL1Ceil[c]   = c1;
+				colL1Tilt[c]   = (noise2D(wx * 0.015D, wz * 0.015D, 0x1A07L) - 0.5F) * 0.014F;
+				colL1Bridge[c] = noise2D(wx * 0.055D, wz * 0.055D, 0x1A08L);
+
+				// ---- L2：连片巨晶穹厅 + 连通长廊场（4-8 区块宽、30-46 格高） ----
+				double l2DwX = (noise2D(wx * 0.009D, wz * 0.009D, 0x2B01L) - 0.5D) * 38.0D;
+				double l2DwZ = (noise2D(wx * 0.009D, wz * 0.009D, 0x2B02L) - 0.5D) * 38.0D;
+				float hallL2 = noise2D((wx + l2DwX) * 0.0095D, (wz + l2DwZ) * 0.0095D, 0x2B03L) * 0.70F
+						+ noise2D(wx * 0.023D, wz * 0.023D, 0x2B04L) * 0.30F;
+				float galL2  = noise2D((wx - l2DwZ * 0.7D) * 0.0105D, (wz + l2DwX * 0.7D) * 0.0105D, 0x2B05L);
+				colL2HallMask[c] = hallL2;
+				colL2Gallery[c]  = galL2 * 2.0F - 1.0F;
+				colL2Floor[c]    = 114.0F + noise2D(wx * 0.020D, wz * 0.020D, 0x2B06L) * 11.0F;
+				colL2Ceil[c]     = 157.0F + noise2D(wx * 0.019D, wz * 0.019D, 0x2B07L) * 12.0F;
+
+				// ---- L3：38-52 格高差深渊裂谷 + 六角石柱林大厅 + 谷底岩浆暗河 ----
+				double l3DwX = (noise2D(wx * 0.010D, wz * 0.010D, 0x3C01L) - 0.5D) * 42.0D;
+				double l3DwZ = (noise2D(wx * 0.010D, wz * 0.010D, 0x3C02L) - 0.5D) * 42.0D;
+				float n3A = noise2D((wx + l3DwX) * 0.0082D, (wz + l3DwZ) * 0.0082D, 0x3C03L);
+				float n3B = noise2D((wx - l3DwZ * 0.8D) * 0.0115D + 43.0D, (wz + l3DwX * 0.8D) * 0.0115D - 61.0D, 0x3C04L);
+				float hallL3 = noise2D((wx + l3DwX * 0.6D) * 0.0115D, (wz + l3DwZ * 0.6D) * 0.0115D, 0x3C05L) * 0.72F
+						+ noise2D(wx * 0.028D, wz * 0.028D, 0x3C06L) * 0.28F;
+				colL3SignedA[c]  = n3A * 2.0F - 1.0F;
+				colL3SignedB[c]  = n3B * 2.0F - 1.0F;
+				colL3HallMask[c] = hallL3;
+				colL3Floor[c]    = 53.0F + noise2D(wx * 0.024D, wz * 0.024D, 0x3C07L) * 5.0F;
+				colL3Ceil[c]     = 95.0F + noise2D(wx * 0.020D, wz * 0.020D, 0x3C08L) * 11.0F;
+				colL3Bridge[c]   = noise2D(wx * 0.048D, wz * 0.048D, 0x3C09L);
+
+				// ---- L4：起伏地幔穹顶（Y=39..47，留足 ≥3 格实心岩板承托 L3 岩浆河） + 火山黑曜石岛链 ----
+				float domeLow  = noise2D(wx * 0.015D, wz * 0.015D, 0xC052L);
+				float domeHigh = noise2D(wx * 0.042D, wz * 0.042D, 0xC053L);
+				colL4VaultCeil[c] = 39 + Math.round((domeLow * 0.70F + domeHigh * 0.30F) * 8.5F);
+				colL4IslandMac[c] = noise2D(wx * 0.021D, wz * 0.021D, 0xC050L) * 0.66F
+						+ noise2D(wx * 0.055D, wz * 0.055D, 0xC051L) * 0.34F;
+			}
+		}
 	}
 
 	private int resolveBlendedLayer(int wx, int y, int wz, int bndL1L2, int bndL2L3, int bndL3L4, float oreVal) {
@@ -235,32 +346,27 @@ public class ChunkProviderCorebound implements IChunkProvider {
 	}
 
 	/**
-	 * 3D 邻域泊松互斥判定：保证任意 3×3×3 相邻子区块中最多只激活 1 个空腔中心，彻底杜绝两腔重叠与黑烟囱悬空。
+	 * 落日七号全实心嵌岩保护包络：
+	 * 返回 0.0F 表示处于母舰/钻头/尾锥核心实心护壳内（严禁雕刻）；
+	 * 返回 0..1 表示向外 6 格平滑过渡衰减，避免断层切出直愣愣的方块盒面。
 	 */
-	private boolean isIsolatedCavityCell(int cx, int cy, int cz) {
-		// L4 (cy <= 2) 已改造为连续「液态铁镍外核海 + 悬浮结晶岩岛」，不再与零散空腔冲突
-		if(cy < 3 || cy > 14) return false;
-		// 为原点 L1 落日七号母舰（含加长大型盾构钻头）预留完整实心嵌岩区，防止野生空腔切破钻头岩壁
-		if(cx >= -2 && cx <= 3 && cz >= -1 && cz <= 1 && cy >= 11 && cy <= 14) return false;
-		if(hash3(cx, cy, cz, 0xD001L) >= CAVITY_RAW_PROB) return false;
-		float myPrio = hash3(cx, cy, cz, 0xD099L);
-		for(int ox = -1; ox <= 1; ox++) {
-			for(int oz = -1; oz <= 1; oz++) {
-				for(int oy = -1; oy <= 1; oy++) {
-					if(ox == 0 && oy == 0 && oz == 0) continue;
-					int nx = cx + ox, ny = cy + oy, nz = cz + oz;
-					if(ny < 3 || ny > 14) continue;
-					if(hash3(nx, ny, nz, 0xD001L) < CAVITY_RAW_PROB) {
-						float nPrio = hash3(nx, ny, nz, 0xD099L);
-						if(nPrio > myPrio) return false;
-						if(nPrio == myPrio && (nx < cx || (nx == cx && (ny < cy || (ny == cy && nz < cz))))) {
-							return false;
-						}
-					}
-				}
-			}
-		}
-		return true;
+	private static float sunset7CarveFactor(int wx, int y, int wz) {
+		int dx = 0;
+		if(wx < -32) dx = -32 - wx;
+		else if(wx > 38) dx = wx - 38;
+
+		int dz = 0;
+		if(wz < -18) dz = -18 - wz;
+		else if(wz > 18) dz = wz - 18;
+
+		int dy = 0;
+		if(y < 188) dy = 188 - y;
+		else if(y > 224) dy = y - 224;
+
+		int dist = Math.max(dx, Math.max(dz, dy));
+		if(dist <= 0) return 0.0F;
+		if(dist >= 6) return 1.0F;
+		return dist / 6.0F;
 	}
 
 	// =========================================================================
@@ -276,6 +382,7 @@ public class ChunkProviderCorebound implements IChunkProvider {
 		int baseZ = chunkZ << 4;
 
 		sampleCoarseGrids(baseX, baseZ);
+		sampleColumnFields(baseX, baseZ);
 
 		Block ceilBedrock   = CoreboundBlocks.ceiling_bedrock != null ? CoreboundBlocks.ceiling_bedrock : Blocks.bedrock;
 		Block coreBedrock   = CoreboundBlocks.core_bedrock != null ? CoreboundBlocks.core_bedrock : Blocks.bedrock;
@@ -298,7 +405,9 @@ public class ChunkProviderCorebound implements IChunkProvider {
 		Block shaleSpike    = CoreboundBlocks.shale_spike;
 		Block emberSpire    = CoreboundBlocks.ember_spire;
 
-		// 1) 100% 致密实心四层地心岩体 + 水平地质亚区 + 3D 倾斜沉积/变质岩带 + 贯穿侵入岩墙
+		// =====================================================================
+		// Pass 1：全实心四层地心岩体基底（含水平亚区、倾斜层理波、斜切侵入岩墙）
+		// =====================================================================
 		for(int lx = 0; lx < 16; lx++) {
 			int wx = baseX + lx;
 			int gx = lx >> 2;
@@ -308,22 +417,18 @@ public class ChunkProviderCorebound implements IChunkProvider {
 				int wz = baseZ + lz;
 				int gz = lz >> 2;
 				float fz = (lz & 3) * 0.25F;
+				int c = (lx << 4) | lz;
 				int colOffset = (lx << 12) | (lz << 8);
 
-				int u12 = (int) Math.round((noise2D(wx * 0.022D, wz * 0.022D, 0x5112L) - 0.5F) * 10.0F);
-				int u23 = (int) Math.round((noise2D(wx * 0.022D, wz * 0.022D, 0x5223L) - 0.5F) * 10.0F);
-				int u34 = (int) Math.round((noise2D(wx * 0.022D, wz * 0.022D, 0x5334L) - 0.5F) * 10.0F);
-				int bndL1L2 = 175 + u12;
-				int bndL2L3 = 110 + u23;
-				int bndL3L4 = 48  + u34;
-
-				// 预采样本列四层各自独立的水平地质亚区、倾斜岩层褶皱相位、贯穿岩墙基底
-				float zone1 = sampleMacroZone(wx, wz, 1);
-				float zone2 = sampleMacroZone(wx, wz, 2);
-				float zone3 = sampleMacroZone(wx, wz, 3);
-				float zone4 = sampleMacroZone(wx, wz, 4);
-				float strataPhase = (noise2D(wx * 0.032D, wz * 0.032D, 0x6C01L) - 0.5F) * 14.0F + wx * 0.11F + wz * 0.08F;
-				float dikeBase = noise2D(wx * 0.019D, wz * 0.019D, 0x6B01L) - 0.50F;
+				int bndL1L2 = colBnd12[c];
+				int bndL2L3 = colBnd23[c];
+				int bndL3L4 = colBnd34[c];
+				float zone1 = colZone1[c];
+				float zone2 = colZone2[c];
+				float zone3 = colZone3[c];
+				float zone4 = colZone4[c];
+				float strataPhase = colStrataPhase[c];
+				float dikeBase = colDikeBase[c];
 
 				float roughTop = hash2(wx, wz, 0x9001L);
 				float roughBot = hash2(wx, wz, 0x9002L);
@@ -349,9 +454,7 @@ public class ChunkProviderCorebound implements IChunkProvider {
 					int layer = resolveBlendedLayer(wx, y, wz, bndL1L2, bndL2L3, bndL3L4, oreVal);
 					float jitter = hash3(wx, y, wz, 0x7E01L) - 0.5F;
 					float oreFeather = oreVal + jitter * 0.14F;
-					// 3D 倾斜层理波（让整片岩层拥有自然起伏的异质条带，而非单色平板）
 					float band = (float) Math.sin((y + strataPhase + (oreVal - 0.5F) * 9.0F) * 0.34F);
-					// 2~3 格宽斜切侵入岩墙（横挖隧道时会自然撞见完全不同的矿/岩侵入带）
 					boolean isDike = Math.abs(dikeBase + (y - 128) * 0.00055F) < 0.017F;
 					float zFeather = (oreVal - 0.5F) * 0.08F + jitter * 0.06F;
 
@@ -361,7 +464,6 @@ public class ChunkProviderCorebound implements IChunkProvider {
 							blocks[idx] = (oreFeather > 0.68F && sub == 2) ? silicateSlag
 									: ((sub == 0) ? evaporite : sublimateRock);
 						} else if(sub == 0) {
-							// 盐霜喀斯特带：灰白蒸发盐霜岩主导 + 倾斜气孔岩夹层
 							if(oreFeather < 0.20F) {
 								blocks[idx] = sublimateRock;
 							} else if(band < -0.28F) {
@@ -370,7 +472,6 @@ public class ChunkProviderCorebound implements IChunkProvider {
 								blocks[idx] = evaporite;
 							}
 						} else if(sub == 2) {
-							// 热蚀硫盐裂隙带：暖褐热蚀凝华岩主导 + 深层热熔渣细脉 + 气孔岩条带
 							if(oreFeather > 0.86F && band < -0.35F) {
 								blocks[idx] = silicateSlag;
 							} else if(band > 0.24F) {
@@ -381,7 +482,6 @@ public class ChunkProviderCorebound implements IChunkProvider {
 								blocks[idx] = sublimateRock;
 							}
 						} else {
-							// 气孔断层荒原：高压气孔岩基底 + 倾斜盐霜/凝华薄层
 							if(oreFeather > 0.77F || (band > 0.74F && oreFeather > 0.48F)) {
 								blocks[idx] = evaporite;
 							} else if(oreFeather < 0.22F || (band < -0.76F && oreFeather < 0.54F)) {
@@ -395,7 +495,6 @@ public class ChunkProviderCorebound implements IChunkProvider {
 						if(isDike) {
 							blocks[idx] = (oreFeather > 0.52F) ? ringCrystal : silicateSlag;
 						} else if(sub == 0) {
-							// 高压瓦斯蜂窝带：高压瓦斯蚀岩主导 + 暗黑石墨页岩侵入夹层
 							if(oreFeather > 0.81F) {
 								blocks[idx] = ringCrystal;
 							} else if(band < -0.68F && y < bndL1L2 - 12) {
@@ -406,7 +505,6 @@ public class ChunkProviderCorebound implements IChunkProvider {
 								blocks[idx] = gasRock;
 							}
 						} else if(sub == 2) {
-							// 超临界熔渣原：炽热硅盐熔渣与林伍德母岩层层交错，富含晶带
 							if(oreFeather > 0.76F) {
 								blocks[idx] = ringCrystal;
 							} else if(band < 0.08F) {
@@ -415,7 +513,6 @@ public class ChunkProviderCorebound implements IChunkProvider {
 								blocks[idx] = ringRock;
 							}
 						} else {
-							// 林伍德晶海带：暗蓝林伍德母岩 + 波浪状发光林伍德晶带 + 瓦斯岩囊
 							if(oreFeather > 0.79F || (band > 0.70F && oreFeather > 0.56F)) {
 								blocks[idx] = ringCrystal;
 							} else if(oreFeather < 0.20F && y > bndL2L3 + 10) {
@@ -432,7 +529,6 @@ public class ChunkProviderCorebound implements IChunkProvider {
 							blocks[idx] = (sub == 0 && oreFeather < 0.45F) ? stressObs
 									: ((oreFeather > 0.50F) ? heavyVein : mantleBasalt);
 						} else if(sub == 0) {
-							// 核素裂隙带：石墨页岩夹大团幽绿沥青铀钍脉与少量应力黑曜石剪切带
 							if(oreFeather < 0.26F || (band > 0.62F && oreFeather < 0.46F)) {
 								blocks[idx] = pitchVein;
 							} else if(oreFeather > 0.84F) {
@@ -443,7 +539,6 @@ public class ChunkProviderCorebound implements IChunkProvider {
 								blocks[idx] = shale;
 							}
 						} else if(sub == 2) {
-							// 重晶富矿脉带：重晶脉岩与侵入玄武岩交织褶皱
 							if(oreFeather > 0.68F || (band > 0.32F && oreFeather > 0.48F)) {
 								blocks[idx] = heavyVein;
 							} else if(band < -0.58F) {
@@ -454,7 +549,6 @@ public class ChunkProviderCorebound implements IChunkProvider {
 								blocks[idx] = shale;
 							}
 						} else {
-							// 石墨断层峡谷：深黑石墨页岩 + 倾斜玄武岩/重晶薄层
 							if(oreFeather > 0.77F) {
 								blocks[idx] = heavyVein;
 							} else if(oreFeather < 0.16F && y < bndL2L3 - 10) {
@@ -470,7 +564,6 @@ public class ChunkProviderCorebound implements IChunkProvider {
 						if(isDike) {
 							blocks[idx] = (oreFeather > 0.55F) ? volcCrystal : stressObs;
 						} else if(sub == 0) {
-							// 应力黑曜石裂谷：紫黑应力黑曜石折带与玄武岩交替
 							if(oreFeather > 0.82F) {
 								blocks[idx] = volcCrystal;
 							} else if(band < -0.18F || oreFeather < 0.30F) {
@@ -479,7 +572,6 @@ public class ChunkProviderCorebound implements IChunkProvider {
 								blocks[idx] = mantleBasalt;
 							}
 						} else if(sub == 2) {
-							// 火山凝晶炽域：大面积发光火山凝晶脉与炽热熔渣壳交织
 							if(oreFeather > 0.71F || (band > 0.35F && oreFeather > 0.50F)) {
 								blocks[idx] = volcCrystal;
 							} else if(band < -0.62F) {
@@ -488,7 +580,6 @@ public class ChunkProviderCorebound implements IChunkProvider {
 								blocks[idx] = mantleBasalt;
 							}
 						} else {
-							// 玄武熔岩渊：地幔玄武岩 + 火山凝晶矿带 + 熔渣壳
 							if(oreFeather > 0.79F || (band > 0.74F && oreFeather > 0.56F)) {
 								blocks[idx] = volcCrystal;
 							} else if(oreFeather < 0.16F) {
@@ -502,109 +593,36 @@ public class ChunkProviderCorebound implements IChunkProvider {
 			}
 		}
 
-		// 2) 两阶段稀疏多态空腔生成（含奈卡巨晶洞/六角石柱厅/黑烟囱群盆地/叠瓦断层/岩爆塌方穹窿）：
-		//    Pass A 收集并雕刻所有泊松互斥孤立空腔；
-		//    Pass B 在全部雕刻完毕后，于真实实心底板/顶板上构筑专属 3D 地质地标（零悬空、零冲突）
-		List<CavitySpec> cavities = collectActiveCavities(chunkX, chunkZ, baseX, baseZ);
-		for(int i = 0; i < cavities.size(); i++) {
-			carveSingleCavity(blocks, cavities.get(i), baseX, baseZ, ceilBedrock, coreBedrock);
-		}
-		for(int i = 0; i < cavities.size(); i++) {
-			sculptCavity3DLandmarks(blocks, cavities.get(i), baseX, baseZ, ceilBedrock, coreBedrock);
-		}
+		// =====================================================================
+		// Pass 2：四大宏观地质层各自截然不同的空间雕刻
+		// =====================================================================
+		carveL1TectonicFaultRifts(blocks, baseX, baseZ, ceilBedrock, coreBedrock);
+		carveL2MegacrystalCaverns(blocks, baseX, baseZ, ceilBedrock, coreBedrock);
+		carveL3AbyssalCanyonsAndRivers(blocks, baseX, baseZ, ceilBedrock, coreBedrock);
+		carveL4OuterCoreSeaAndVault(blocks, baseX, baseZ, ceilBedrock, coreBedrock);
 
-		// 2b) 方案 B：L4 液态铁镍外核海（Y=6..46，静止高温液态海面 + 悬浮/扎根结晶岩岛 + 玄武柱状节理礁 + 倒悬地幔根）
-		carveOuterCoreLiquidSea(blocks, baseX, baseZ, ceilBedrock, coreBedrock);
+		// =====================================================================
+		// Pass 3：稀有跨层构造螺旋天坑（每 ~180–240 格一座，直通下层奇观视野）
+		// =====================================================================
+		carveInterLayerSinkholes(blocks, baseX, baseZ, ceilBedrock, coreBedrock);
 
-		// 2c) 跨区块连续「地下熔岩管长廊」（L1/L2/L3，44~72 格弯曲半圆长隧道，无缝跨越区块边界）
-		carveUndergroundLavaTubes(blocks, baseX, baseZ, ceilBedrock, coreBedrock);
+		// =====================================================================
+		// Pass 4：四层专属方块级宏大地标塑形（严格扎根于实心底板/顶板，零悬空）
+		// =====================================================================
+		sculptL1RiftFeatures(blocks, baseX, baseZ, ceilBedrock, coreBedrock);
+		sculptL2NaicaCrystalBeams(blocks, baseX, baseZ, ceilBedrock, coreBedrock);
+		sculptL2HydrothermalTerracesAndVents(blocks, baseX, baseZ, ceilBedrock, coreBedrock);
+		sculptL3PillarsAndBridges(blocks, baseX, baseZ, ceilBedrock, coreBedrock);
+		sculptL4MantleStalactites(blocks, baseX, baseZ, ceilBedrock, coreBedrock);
+		generateL4SurfaceCrystalIslands(blocks, baseX, baseZ);
 
-		// 3) L4 虚空应力晶洞（沉没于液态铁镍海中的应力黑曜石球壳 + 内部稳定X晶体簇）
-		generateL4VoidStressGeodes(blocks, baseX, baseZ);
-
-		// 4) 空腔壁面矿带富集 + 克制低密度差异化微地貌点缀（绝不铺满蓝草坪）
-		for(int lx = 0; lx < 16; lx++) {
-			int wx = baseX + lx;
-			for(int lz = 0; lz < 16; lz++) {
-				int wz = baseZ + lz;
-				int colOffset = (lx << 12) | (lz << 8);
-				for(int y = 6; y < 248; y++) {
-					int idx = colOffset | y;
-					Block b = blocks[idx];
-
-					if(b != null) {
-						// L1 顶板暴露面富集热蚀凝华岩
-						if(b == vesicularRock && blocks[idx - 1] == null) {
-							if(hash3(wx, y, wz, 0xA101L) < 0.26F) {
-								blocks[idx] = sublimateRock;
-							}
-						}
-						// L2 沿水平矿带集中富集发光含水林伍德石（营造明暗反差，不均匀涂墙）
-						else if(b == ringRock && (blocks[idx - 1] == null || blocks[idx + 1] == null)) {
-							boolean onBand = ((y & 7) == 2 || (y & 7) == 3);
-							if(onBand && hash3(wx, y, wz, 0xA202L) < 0.22F) {
-								blocks[idx] = ringCrystal;
-							}
-						}
-						// L4 底板熔岩下嵌入地核裂隙
-						else if(y == 5 && b == coreBedrock && blocks[idx + 1] == Blocks.lava) {
-							if(ModBlocks.core_fissure != null && hash2(wx, wz, 0xA404L) < 0.008F) {
-								blocks[idx] = ModBlocks.core_fissure;
-							}
-						}
-						continue;
-					}
-
-					// b == null：空腔内空气，克制稀疏点缀四层完全不同剪影的微地貌
-					Block below = blocks[idx - 1];
-					Block above = blocks[idx + 1];
-					boolean solidBelow = isSolidDecorHost(below);
-					boolean solidAbove = isSolidDecorHost(above);
-					if(!solidBelow && !solidAbove) continue;
-
-					float rDecor = hash3(wx, y, wz, 0xE501L);
-					if(y >= 175) {
-						// L1：顶板偶挂灰白细垂锥(3.5%)，地面零星贴地干碎岩屑(2.5%)
-						if(subCluster != null) {
-							if(solidAbove && rDecor < 0.035F) {
-								blocks[idx] = subCluster;
-								metas[idx] = 1;
-							} else if(solidBelow && rDecor > 0.975F) {
-								blocks[idx] = subCluster;
-								metas[idx] = 0;
-							}
-						}
-					} else if(y >= 110) {
-						// L2：幽蓝斜晶刺严格降密至 ~3%，优先聚簇生长在含水林伍德石或炽热熔渣附近，保留深沉阴影
-						if(ringSpire != null) {
-							boolean mineralAnchor = (below == ringCrystal || above == ringCrystal || below == CoreboundBlocks.silicate_slag);
-							float chance = mineralAnchor ? 0.12F : 0.018F;
-							if(rDecor < chance) {
-								blocks[idx] = ringSpire;
-								metas[idx] = (byte) (solidAbove && (!solidBelow || hash3(wx, y, wz, 0xE502L) < 0.45F) ? 1 : 0);
-							}
-						}
-					} else if(y >= 48) {
-						// L3：零星斜裂石墨岩板断片(3%)
-						if(shaleSpike != null && rDecor < 0.030F) {
-							blocks[idx] = shaleSpike;
-							metas[idx] = (byte) (solidAbove && (!solidBelow || hash3(wx, y, wz, 0xE502L) < 0.35F) ? 1 : 0);
-						}
-					} else {
-						// L4：熔岩边低矮裂纹熔渣泡(3.5%)与顶板垂瘤(2%)
-						if(emberSpire != null) {
-							if(solidBelow && rDecor < 0.035F) {
-								blocks[idx] = emberSpire;
-								metas[idx] = 0;
-							} else if(solidAbove && rDecor > 0.980F) {
-								blocks[idx] = emberSpire;
-								metas[idx] = 1;
-							}
-						}
-					}
-				}
-			}
-		}
+		// =====================================================================
+		// Pass 5：崖壁暴露矿脉富集 + L4 海底地核裂隙 + 四层克制微地貌点缀
+		// =====================================================================
+		enrichWallsAndMicroDecor(blocks, metas, baseX, baseZ,
+				vesicularRock, sublimateRock, ringRock, ringCrystal, silicateSlag,
+				shale, heavyVein, pitchVein, coreBedrock,
+				subCluster, ringSpire, shaleSpike, emberSpire);
 
 		Chunk chunk = new Chunk(worldObj, blocks, metas, chunkX, chunkZ);
 		byte[] biomeArray = chunk.getBiomeArray();
@@ -616,242 +634,111 @@ public class ChunkProviderCorebound implements IChunkProvider {
 		return chunk;
 	}
 
-	private static boolean isSolidDecorHost(Block b) {
-		if(b == null || b == Blocks.lava || b == Blocks.flowing_lava) return false;
-		if(b instanceof CoreboundBlocks.BlockCoreboundSpike) return false;
-		if(b == CoreboundBlocks.supercritical_vent || b == ModBlocks.xen_crystal_cluster) return false;
-		return true;
-	}
+	// =========================================================================
+	// L1：倾斜构造断层峡谷网 + 原点南侧破壁主裂谷（目标开放率 ~12–18%）
+	// =========================================================================
 
-	private List<CavitySpec> collectActiveCavities(int chunkX, int chunkZ, int baseX, int baseZ) {
-		List<CavitySpec> list = new ArrayList<CavitySpec>(8);
-		for(int cx = chunkX - 1; cx <= chunkX + 1; cx++) {
-			for(int cz = chunkZ - 1; cz <= chunkZ + 1; cz++) {
-				for(int cy = 3; cy <= 14; cy++) {
-					if(!isIsolatedCavityCell(cx, cy, cz)) continue;
-
-					float px = cx * 16.0F + 4.0F + hash3(cx, cy, cz, 0xD002L) * 8.0F;
-					float py = cy * 16.0F + 4.0F + hash3(cx, cy, cz, 0xD003L) * 8.0F;
-					float pz = cz * 16.0F + 4.0F + hash3(cx, cy, cz, 0xD004L) * 8.0F;
-					if(py < 54.0F) py = 54.0F;
-					if(py > 239.0F) py = 239.0F;
-
-					int layer = CoreboundMode.getLayerAtY(Math.round(py));
-					int subZone = classifySubZone(sampleMacroZone(px, pz, layer));
-					float sRoll = hash3(cx, cy, cz, 0xD008L);
-					int shape;
-					if(layer == 1) {
-						if(subZone == 0) {
-							shape = sRoll < 0.30F ? SHAPE_MEGACRYSTAL
-									: (sRoll < 0.56F ? SHAPE_SPIKY
-											: (sRoll < 0.78F ? SHAPE_ROCKBURST : SHAPE_POCKET));
-						} else if(subZone == 2) {
-							shape = sRoll < 0.32F ? SHAPE_THRUST_FAULT
-									: (sRoll < 0.58F ? SHAPE_CANYON
-											: (sRoll < 0.80F ? SHAPE_ROCKBURST : SHAPE_FAULT));
-						} else {
-							shape = sRoll < 0.22F ? SHAPE_ROCKBURST
-									: (sRoll < 0.42F ? SHAPE_THRUST_FAULT
-											: (sRoll < 0.60F ? SHAPE_MEGACRYSTAL
-													: (sRoll < 0.80F ? SHAPE_FAULT : SHAPE_POCKET)));
-						}
-					} else if(layer == 2) {
-						if(subZone == 0) {
-							shape = sRoll < 0.34F ? SHAPE_POCKET
-									: (sRoll < 0.60F ? SHAPE_ROCKBURST
-											: (sRoll < 0.82F ? SHAPE_VENT_BASIN : SHAPE_FAULT));
-						} else if(subZone == 2) {
-							shape = sRoll < 0.42F ? SHAPE_VENT_BASIN
-									: (sRoll < 0.68F ? SHAPE_SPIKY
-											: (sRoll < 0.86F ? SHAPE_CANYON : SHAPE_MEGACRYSTAL));
-						} else {
-							shape = sRoll < 0.34F ? SHAPE_MEGACRYSTAL
-									: (sRoll < 0.62F ? SHAPE_VENT_BASIN
-											: (sRoll < 0.82F ? SHAPE_SPIKY : SHAPE_POCKET));
-						}
-					} else {
-						// L3 液固界带：柱状节理石柱厅 / 叠瓦逆冲断层 / 构造峡谷 / 断层裂隙
-						if(subZone == 0) {
-							shape = sRoll < 0.34F ? SHAPE_COLUMNS
-									: (sRoll < 0.64F ? SHAPE_THRUST_FAULT
-											: (sRoll < 0.86F ? SHAPE_FAULT : SHAPE_CANYON));
-						} else if(subZone == 2) {
-							shape = sRoll < 0.36F ? SHAPE_THRUST_FAULT
-									: (sRoll < 0.66F ? SHAPE_COLUMNS
-											: (sRoll < 0.88F ? SHAPE_CANYON : SHAPE_SPIKY));
-						} else {
-							shape = sRoll < 0.32F ? SHAPE_COLUMNS
-									: (sRoll < 0.58F ? SHAPE_CANYON
-											: (sRoll < 0.82F ? SHAPE_THRUST_FAULT : SHAPE_FAULT));
-						}
-					}
-
-					CavitySpec spec = new CavitySpec();
-					spec.cx = cx; spec.cy = cy; spec.cz = cz;
-					spec.shape = shape;
-					spec.layer = layer;
-					spec.subZone = subZone;
-					spec.px = px; spec.py = py; spec.pz = pz;
-
-					float angle = hash3(cx, cy, cz, 0xD009L) * 3.1415927F;
-					spec.cosA = (float) Math.cos(angle);
-					spec.sinA = (float) Math.sin(angle);
-					spec.faultTilt = 0.52F + hash3(cx, cy, cz, 0xD00CL) * 0.48F;
-					spec.faultHalfThick = 2.2F + hash3(cx, cy, cz, 0xD00DL) * 1.1F;
-					spec.spikeArms = 5 + (int) (hash3(cx, cy, cz, 0xD00EL) * 3.0F);
-					spec.spikePhase = hash3(cx, cy, cz, 0xD00FL) * 6.283185F;
-
-					if(shape == SHAPE_FAULT || shape == SHAPE_THRUST_FAULT) {
-						spec.rx = 11.6F + hash3(cx, cy, cz, 0xD005L) * 2.2F;
-						spec.ry = 7.6F + hash3(cx, cy, cz, 0xD006L) * 2.8F;
-						spec.rz = 10.6F + hash3(cx, cy, cz, 0xD007L) * 2.0F;
-					} else if(shape == SHAPE_CANYON) {
-						spec.rx = 11.5F + hash3(cx, cy, cz, 0xD005L) * 1.8F;
-						spec.ry = 7.2F + hash3(cx, cy, cz, 0xD006L) * 3.5F;
-						spec.rz = 2.8F + hash3(cx, cy, cz, 0xD007L) * 1.4F;
-					} else if(shape == SHAPE_MEGACRYSTAL || shape == SHAPE_COLUMNS) {
-						spec.rx = 11.5F + hash3(cx, cy, cz, 0xD005L) * 2.8F;
-						spec.ry = 6.8F + hash3(cx, cy, cz, 0xD006L) * 2.4F;
-						spec.rz = 11.5F + hash3(cx, cy, cz, 0xD007L) * 2.8F;
-					} else if(shape == SHAPE_VENT_BASIN) {
-						spec.rx = 12.2F + hash3(cx, cy, cz, 0xD005L) * 3.0F;
-						spec.ry = 5.4F + hash3(cx, cy, cz, 0xD006L) * 1.8F;
-						spec.rz = 12.2F + hash3(cx, cy, cz, 0xD007L) * 3.0F;
-					} else if(shape == SHAPE_ROCKBURST) {
-						spec.rx = 10.6F + hash3(cx, cy, cz, 0xD005L) * 2.4F;
-						spec.ry = 7.8F + hash3(cx, cy, cz, 0xD006L) * 2.4F;
-						spec.rz = 10.6F + hash3(cx, cy, cz, 0xD007L) * 2.4F;
-					} else if(shape == SHAPE_SPIKY) {
-						spec.rx = 10.5F + hash3(cx, cy, cz, 0xD005L) * 2.5F;
-						spec.ry = 6.0F + hash3(cx, cy, cz, 0xD006L) * 2.4F;
-						spec.rz = 10.5F + hash3(cx, cy, cz, 0xD007L) * 2.5F;
-					} else {
-						spec.rx = 9.5F + hash3(cx, cy, cz, 0xD005L) * 3.2F;
-						spec.ry = 4.8F + hash3(cx, cy, cz, 0xD006L) * 2.2F;
-						spec.rz = 9.5F + hash3(cx, cy, cz, 0xD007L) * 3.2F;
-					}
-
-					float boundXZ = Math.max(spec.rx, spec.rz);
-					int reachXZ = (int) Math.ceil(boundXZ * 1.15F);
-					int reachY  = (int) Math.ceil(spec.ry * 1.18F);
-
-					spec.x0 = Math.max(baseX, floorInt(px) - reachXZ);
-					spec.x1 = Math.min(baseX + 15, floorInt(px) + reachXZ);
-					spec.z0 = Math.max(baseZ, floorInt(pz) - reachXZ);
-					spec.z1 = Math.min(baseZ + 15, floorInt(pz) + reachXZ);
-					if(spec.x0 > spec.x1 || spec.z0 > spec.z1) continue;
-
-					spec.y0 = Math.max(49, floorInt(py) - reachY);
-					spec.y1 = Math.min(248, floorInt(py) + reachY);
-					if(spec.y0 > spec.y1) continue;
-
-					list.add(spec);
-				}
-			}
-		}
-		return list;
-	}
-
-	private void carveSingleCavity(Block[] blocks, CavitySpec s, int baseX, int baseZ,
+	private void carveL1TectonicFaultRifts(Block[] blocks, int baseX, int baseZ,
 			Block ceilBedrock, Block coreBedrock) {
-		for(int wx = s.x0; wx <= s.x1; wx++) {
-			int lx = wx - baseX;
+		for(int lx = 0; lx < 16; lx++) {
+			int wx = baseX + lx;
 			int gx = lx >> 2;
 			float fx = (lx & 3) * 0.25F;
-			float relX = wx - s.px;
 
-			for(int wz = s.z0; wz <= s.z1; wz++) {
-				int lz = wz - baseZ;
+			// 原点南侧「破壁初见」确定性主断层裂谷中心线（Z ≈ 32..36，玩家从 Z=+7 气闸向南挖 ~15 格即破入 30 格深峡谷）
+			boolean nearSpawnRiftX = (wx >= -145 && wx <= 145);
+			float spawnRiftZ = nearSpawnRiftX
+					? (33.0F + (float) Math.sin(wx * 0.032D) * 4.2F + (float) Math.cos(wx * 0.071D) * 2.1F)
+					: 0.0F;
+			float spawnRiftEndFade = nearSpawnRiftX
+					? (1.0F - smoothstep(95.0F, 145.0F, Math.abs(wx)))
+					: 0.0F;
+
+			for(int lz = 0; lz < 16; lz++) {
+				int wz = baseZ + lz;
 				int gz = lz >> 2;
 				float fz = (lz & 3) * 0.25F;
-				float relZ = wz - s.pz;
-
-				float u = relX * s.cosA - relZ * s.sinA;
-				float v = relX * s.sinA + relZ * s.cosA;
-
-				float spikyRadScale = 1.0F;
-				float rockFangFloor = 0.0F;
-				float rockFangCeil  = 0.0F;
-				if(s.shape == SHAPE_SPIKY) {
-					float ang = (float) Math.atan2(relZ, relX);
-					float star = (float) Math.cos(ang * s.spikeArms + s.spikePhase);
-					spikyRadScale = 0.70F + 0.38F * Math.abs(star);
-					float fangF = noise2D(wx * 0.34D, wz * 0.34D, 0xF101L);
-					float fangC = noise2D(wx * 0.34D, wz * 0.34D, 0xF102L);
-					if(fangF > 0.72F) rockFangFloor = (fangF - 0.72F) * 18.0F;
-					if(fangC > 0.72F) rockFangCeil  = (fangC - 0.72F) * 18.0F;
-				}
-
+				int c = (lx << 4) | lz;
 				int col = (lx << 12) | (lz << 8);
-				for(int wy = s.y0; wy <= s.y1; wy++) {
-					int idx = col | wy;
+
+				float sA    = colL1SignedA[c];
+				float sB    = colL1SignedB[c];
+				float f1    = colL1Floor[c];
+				float c1    = colL1Ceil[c];
+				float mid1  = (f1 + c1) * 0.5F;
+				float half1 = Math.max(10.0F, (c1 - f1) * 0.5F);
+				float tilt  = colL1Tilt[c];
+
+				// 快速列剔除：如果远离所有断层与破壁裂谷，直接跳过整列（极速）
+				float spawnDistZ = nearSpawnRiftX ? (wz - spawnRiftZ) : 999.0F;
+				boolean maySpawnRift = (spawnRiftEndFade > 0.02F && Math.abs(spawnDistZ) < 13.0F);
+				if(!maySpawnRift && Math.abs(sA) > 0.36F && Math.abs(sB) > 0.28F) continue;
+
+				int yStart = Math.max(colBnd12[c] + 3, 178);
+				int yEnd   = 247;
+
+				for(int y = yStart; y <= yEnd; y++) {
+					int idx = col | y;
 					Block cur = blocks[idx];
 					if(cur == ceilBedrock || cur == coreBedrock) continue;
 
-					float relY = wy - s.py;
-					int gy = wy >> 2;
-					float fy = (wy & 3) * 0.25F;
-					float wNoise = trilinear(coarseWarp, gx, gy, gz, fx, fy, fz);
-					float warp = (wNoise - 0.5F) * 0.56F;
+					float guard = sunset7CarveFactor(wx, y, wz);
+					if(guard <= 0.001F) continue;
 
-					// L3 峡谷与断层加入水平页岩阶梯岩架，消除圆滑鸡蛋壁感
-					float ledge = (s.layer == 3 && (s.shape == SHAPE_CANYON || s.shape == SHAPE_FAULT))
-							? (float) Math.sin(wy * 0.90F) * 0.14F : 0.0F;
+					int gy = y >> 2;
+					float fy = (y & 3) * 0.25F;
+					float w = trilinear(coarseWarp, gx, gy, gz, fx, fy, fz);
+					float warp = (w - 0.5F) * 0.065F;
 
 					boolean carve = false;
-					if(s.shape == SHAPE_FAULT) {
-						float planeDist = Math.abs(v - relY * s.faultTilt);
-						float thick = s.faultHalfThick + warp * 1.4F + ledge * 1.8F;
-						if(planeDist < thick) {
-							float env = (u * u) / (s.rx * s.rx) + (relY * relY) / (s.ry * s.ry) + (v * v) / (s.rz * s.rz);
-							carve = env < (0.95F + warp * 0.45F);
+
+					// 1) 主构造断层裂谷（倾斜剪切面 + 非对称阶梯悬壁）
+					float ynA = (y - mid1) / half1;
+					if(Math.abs(ynA) < 1.05F) {
+						float shearA = sA + (y - mid1) * tilt + warp;
+						// 右盘（上盘）切出锐利 5 格步进阶梯岩架，左盘（下盘）保持悬挑陡壁
+						float stepBench = (shearA > 0.0F) ? (floorInt((y - f1) / 5.0D) * 0.011F) : 0.0F;
+						// 顶部收尖、中下部宽敞的裂谷剖面
+						float vProfile = 1.0F - ynA * ynA * (ynA > 0.0F ? 0.78F : 0.52F);
+						float halfW = (0.148F * vProfile + stepBench) * guard;
+						if(Math.abs(shearA) < halfW) {
+							carve = true;
 						}
-					} else if(s.shape == SHAPE_THRUST_FAULT) {
-						// 叠瓦逆冲断层阶梯：一侧形成锐利台阶断崖，另一侧形成悬挑陡壁
-						float terraceShift = (u > 0.0F) ? (floorInt(u / 3.0F) * 1.55F) : (-1.6F + u * 0.18F);
-						float shiftedY = relY - terraceShift;
-						float env = (u * u) / (s.rx * s.rx) + (v * v) / (s.rz * s.rz * 0.65F) + (shiftedY * shiftedY) / (s.ry * s.ry * 0.58F);
-						carve = env < (0.96F + warp * 0.44F);
-					} else if(s.shape == SHAPE_ROCKBURST) {
-						// 岩爆塌方穹窿：顶部倒漏斗尖锐撕裂、下部宽敞待填巨型塌方碎石山
-						float domeNarrow = (relY > 0.0F) ? Math.max(0.32F, 1.0F - (relY / s.ry) * 0.62F) : 1.05F;
-						float rxLocal = s.rx * domeNarrow;
-						float rzLocal = s.rz * domeNarrow;
-						float dist = (relX * relX) / (rxLocal * rxLocal) + (relZ * relZ) / (rzLocal * rzLocal) + (relY * relY) / (s.ry * s.ry);
-						carve = dist < (1.0F + warp * 0.62F);
-					} else if(s.shape == SHAPE_COLUMNS || s.shape == SHAPE_VENT_BASIN) {
-						// 柱状节理石柱厅 / 热液黑烟囱群盆地：宽阔平顶平底大厅轮廓，便于柱阵与烟囱群落地
-						float flatY = Math.abs(relY) / s.ry;
-						float radial = (relX * relX) / (s.rx * s.rx) + (relZ * relZ) / (s.rz * s.rz);
-						float dist = radial + flatY * flatY * flatY * flatY;
-						carve = dist < (1.0F + warp * 0.42F);
-					} else if(s.shape == SHAPE_CANYON) {
-						float bend = (float) Math.sin(u * 0.26F + s.spikePhase) * 2.2F;
-						float vn = (v - bend) / (s.rz * (1.0F - 0.20F * Math.abs(relY / s.ry) + ledge));
-						float un = u / s.rx;
-						float yn = relY / s.ry;
-						float dist = vn * vn + un * un * 0.92F + yn * yn * 0.88F;
-						carve = dist < (1.0F + warp * 0.52F);
-					} else if(s.shape == SHAPE_SPIKY) {
-						float sx = s.rx * spikyRadScale;
-						float sz = s.rz * spikyRadScale;
-						float dist = (relX * relX) / (sx * sx) + (relZ * relZ) / (sz * sz) + (relY * relY) / (s.ry * s.ry);
-						if(dist < (1.0F + warp * 0.48F)) {
-							float floorDist = relY + s.ry;
-							float ceilDist  = s.ry - relY;
-							if(floorDist > rockFangFloor && ceilDist > rockFangCeil) {
+					}
+
+					// 2) 次级交叉剪切裂隙（形成 T 字交叉口与错层通道）
+					if(!carve) {
+						float midB = mid1 + 4.0F;
+						float halfB = half1 * 0.78F;
+						float ynB = (y - midB) / halfB;
+						if(Math.abs(ynB) < 1.0F) {
+							float shearB = sB - (y - midB) * (tilt * 0.85F) + warp * 0.9F;
+							float vProfileB = 1.0F - ynB * ynB * 0.68F;
+							float halfWB = 0.112F * vProfileB * guard;
+							if(Math.abs(shearB) < halfWB) {
 								carve = true;
 							}
 						}
-					} else {
-						float dist = (relX * relX) / (s.rx * s.rx) + (relZ * relZ) / (s.rz * s.rz) + (relY * relY) / (s.ry * s.ry);
-						carve = dist < (1.0F + warp);
+					}
+
+					// 3) 原点南侧确定性破壁断层主裂谷（保证绝不与落日七号重叠，挖穿南墙即豁然开朗）
+					if(!carve && maySpawnRift) {
+						float sMidY = 207.0F + (float) Math.sin(wx * 0.045D) * 3.0F;
+						float sHalfY = 16.5F * spawnRiftEndFade;
+						float syn = (y - sMidY) / Math.max(4.0F, sHalfY);
+						if(Math.abs(syn) < 1.0F) {
+							float tiltedDist = spawnDistZ - (y - sMidY) * 0.22F + (w - 0.5F) * 3.2F;
+							float stepLedge = (tiltedDist > 0.0F) ? (floorInt((y - (sMidY - sHalfY)) / 5.0D) * 0.65F) : 0.0F;
+							float prof = 1.0F - syn * syn * (syn > 0.0F ? 0.76F : 0.45F);
+							float halfWidthBlocks = (5.8F * prof + stepLedge) * spawnRiftEndFade * guard;
+							if(Math.abs(tiltedDist) < halfWidthBlocks) {
+								carve = true;
+							}
+						}
 					}
 
 					if(carve) {
-						// L3 下缘（Y <= 58）逼近液态外核：腔底局部出现高温岩浆渗涌前兆池
-						boolean l3PreludeLava = (s.layer == 3 && wy <= L3_MAGMA_PRELUDE_Y && relY < -s.ry * 0.48F);
-						blocks[idx] = (wy <= L4_LAVA_LEVEL || l3PreludeLava) ? Blocks.lava : null;
+						blocks[idx] = null;
 					}
 				}
 			}
@@ -859,432 +746,375 @@ public class ChunkProviderCorebound implements IChunkProvider {
 	}
 
 	/**
-	 * Pass B：在全部空腔雕刻彻底完成后，基于真实实心地板/顶板构筑四层专属 3D 方块级地质奇观：
+	 * L1 断层峡谷 3D 地标：
 	 * <ul>
-	 *   <li><b>L1</b>：坍塌碎石锥 + 顶天立地高压承重石柱；</li>
-	 *   <li><b>L2</b>：唯一单座宽底收尖「超临界热液黑烟囱塔」（3×3 熔渣丘基座 → 十字裙座 → 1×1 喷口烟囱，绝不悬空）；</li>
-	 *   <li><b>L3</b>：斜拉横跨裂谷的断裂岩梁/支撑石柱 + 峡谷底部裸露重晶/沥青矿带；</li>
-	 *   <li><b>L4</b>：熔岩渊玄武岩孤岛柱 + 顶板裂隙垂落的 1 格宽炽热熔岩帘（垂直橙红光柱）。</li>
+	 *   <li>天然卡楔岩桥（悬于断层峡谷中段 10–16 格高空的 2–4 格厚天然岩石拱桥）；</li>
+	 *   <li>崩塌碎石斜坡（断层崖脚自然堆积的阶梯碎石楔）；</li>
+	 *   <li>成块吊挂的蒸发盐/凝华钟乳石柱（3–9 格长，宽底收尖，彻底告别纯贴片）。</li>
 	 * </ul>
 	 */
-	private void sculptCavity3DLandmarks(Block[] blocks, CavitySpec s, int baseX, int baseZ,
+	private void sculptL1RiftFeatures(Block[] blocks, int baseX, int baseZ,
 			Block ceilBedrock, Block coreBedrock) {
-		int centerX = Math.round(s.px);
-		int centerZ = Math.round(s.pz);
+		Block ves  = CoreboundBlocks.vesicular_rock != null ? CoreboundBlocks.vesicular_rock : Blocks.stone;
+		Block evap = CoreboundBlocks.evaporite_rock != null ? CoreboundBlocks.evaporite_rock : ves;
+		Block subl = CoreboundBlocks.sublimate_rock != null ? CoreboundBlocks.sublimate_rock : ves;
 
-		// ---- 5 种专属新奇观地标优先塑形 ----
-		if(s.shape == SHAPE_MEGACRYSTAL) {
-			sculptMegacrystalBeams(blocks, s, baseX, baseZ, ceilBedrock, coreBedrock);
-			return;
-		}
-		if(s.shape == SHAPE_COLUMNS) {
-			sculptBasaltColumnVault(blocks, s, baseX, baseZ, ceilBedrock, coreBedrock);
-			return;
-		}
-		if(s.shape == SHAPE_VENT_BASIN) {
-			sculptVentFieldBasin(blocks, s, baseX, baseZ, ceilBedrock, coreBedrock);
-			return;
-		}
-		if(s.shape == SHAPE_ROCKBURST) {
-			sculptRockburstCollapseMound(blocks, s, baseX, baseZ, ceilBedrock, coreBedrock);
-			return;
-		}
-		if(s.shape == SHAPE_THRUST_FAULT) {
-			sculptThrustFaultOffsetVeins(blocks, s, baseX, baseZ, ceilBedrock, coreBedrock);
-			return;
-		}
+		for(int lx = 0; lx < 16; lx++) {
+			int wx = baseX + lx;
+			for(int lz = 0; lz < 16; lz++) {
+				int wz = baseZ + lz;
+				int c = (lx << 4) | lz;
+				int col = (lx << 12) | (lz << 8);
 
-		if(s.layer == 1) {
-			// L1：按水平亚区差异化塑形（盐霜喀斯特=苍白盐柱与碎盐丘 / 热蚀裂隙=焦褐凝华与熔渣热脊 / 气孔荒原=承压石柱与碎石堆）
-			Block host = (s.subZone == 0 && CoreboundBlocks.evaporite_rock != null) ? CoreboundBlocks.evaporite_rock
-					: ((s.subZone == 2 && CoreboundBlocks.sublimate_rock != null) ? CoreboundBlocks.sublimate_rock
-							: (CoreboundBlocks.vesicular_rock != null ? CoreboundBlocks.vesicular_rock : Blocks.stone));
-			Block accent = (s.subZone == 2 && CoreboundBlocks.silicate_slag != null) ? CoreboundBlocks.silicate_slag
-					: (CoreboundBlocks.evaporite_rock != null ? CoreboundBlocks.evaporite_rock : host);
-			int pilX = centerX + (hash3(s.cx, s.cy, s.cz, 0xE101L) < 0.5F ? 3 : -3);
-			int pilZ = centerZ + (hash3(s.cx, s.cy, s.cz, 0xE102L) < 0.5F ? 2 : -2);
+				int yStart = Math.max(colBnd12[c] + 3, 178);
+				int floorY = findFirstFloorInRange(blocks, col, yStart, 236);
+				if(floorY < 0) continue;
+				int ceilY = findCeilingAbove(blocks, col, floorY + 1, 248);
+				int headroom = ceilY - floorY - 1;
+				if(headroom < 6) continue;
 
-			for(int wx = s.x0; wx <= s.x1; wx++) {
-				for(int wz = s.z0; wz <= s.z1; wz++) {
-					int col = ((wx - baseX) << 12) | ((wz - baseZ) << 8);
-					int floorY = findCavityFloorInRange(blocks, col, s.y0, s.y1);
-					if(floorY < 0) continue;
-					int ceilY = findCavityCeilingAbove(blocks, col, floorY + 1, s.y1);
-					int headroom = ceilY - floorY - 1;
-					if(headroom < 3) continue;
+				int sub = classifySubZone(colZone1[c]);
+				Block body   = (sub == 0) ? evap : ((sub == 2) ? subl : ves);
+				Block accent = (sub == 0) ? ves  : evap;
 
-					// 承压自然石柱（宽底收窄顶天立地）
-					int pd2 = (wx - pilX) * (wx - pilX) + (wz - pilZ) * (wz - pilZ);
-					if(pd2 == 0) {
-						for(int y = floorY + 1; y < ceilY; y++) {
-							blocks[col | y] = (hash3(wx, y, wz, 0xE105L) < 0.24F) ? accent : host;
+				// 1) 天然卡楔岩桥（按 2D 带状噪声在峡谷局部横架 2~3 格厚粗粝岩桥）
+				float br = colL1Bridge[c];
+				if(br > 0.79F && headroom >= 14) {
+					int bridgeY = floorY + 9 + (int) ((br - 0.79F) * 28.0F);
+					if(bridgeY < ceilY - 5) {
+						int thick = (br > 0.86F) ? 3 : 2;
+						for(int dy = 0; dy < thick && (bridgeY + dy) < ceilY - 3; dy++) {
+							int y = bridgeY + dy;
+							if(blocks[col | y] == null) {
+								blocks[col | y] = (hash3(wx, y, wz, 0x1B01L) < 0.30F) ? accent : body;
+							}
 						}
-					} else if(pd2 == 1) {
-						blocks[col | (floorY + 1)] = host;
-						if(ceilY - 1 > floorY + 2) blocks[col | (ceilY - 1)] = host;
-					} else {
-						// 坍塌碎岩锥 / 盐霜丘 / 热蚀脊（半径 3 的阶梯碎石堆）
-						int cd2 = (wx - centerX) * (wx - centerX) + (wz - centerZ) * (wz - centerZ);
-						if(cd2 <= 9) {
-							int moundH = Math.max(0, 3 - (int) Math.sqrt(cd2));
-							moundH = Math.min(moundH, headroom - 2);
-							for(int dy = 1; dy <= moundH; dy++) {
-								blocks[col | (floorY + dy)] = (hash3(wx, floorY + dy, wz, 0xE106L) < 0.32F) ? accent : host;
+					}
+				}
+
+				// 2) 崖脚崩塌碎石斜坡（断层边缘 2~5 格高的自然碎石堆，让谷底充满层次感）
+				float wallProx = Math.min(Math.abs(colL1SignedA[c]), Math.abs(colL1SignedB[c]));
+				float talusNoise = noise2D(wx * 0.14D, wz * 0.14D, 0x1B02L);
+				if(wallProx > 0.060F && talusNoise > 0.56F && headroom >= 8) {
+					int talusH = 1 + (int) ((talusNoise - 0.56F) * 10.0F);
+					talusH = Math.min(talusH, Math.min(5, headroom - 5));
+					for(int dy = 1; dy <= talusH; dy++) {
+						int y = floorY + dy;
+						if(blocks[col | y] == null) {
+							blocks[col | y] = (hash3(wx, y, wz, 0x1B03L) < 0.35F) ? accent : body;
+						}
+					}
+				}
+
+				// 3) 成块吊挂蒸发盐/凝华钟乳石（顶板高频尖峰集群，长 3~9 格，严格连顶）
+				if(headroom >= 11 && blocks[col | ceilY] != ceilBedrock) {
+					float stal = noise2D(wx * 0.27D, wz * 0.27D, 0x1B04L);
+					if(stal > 0.72F) {
+						float t = (stal - 0.72F) / 0.28F;
+						int len = 2 + Math.round(t * t * 7.5F);
+						len = Math.min(len, headroom - 5);
+						for(int dy = 1; dy <= len; dy++) {
+							int y = ceilY - dy;
+							if(blocks[col | y] == null) {
+								blocks[col | y] = (dy == len || hash3(wx, y, wz, 0x1B05L) < 0.55F) ? evap : subl;
 							}
 						}
 					}
 				}
 			}
-		} else if(s.layer == 2) {
-			// L2：唯一单座宽底收尖黑烟囱塔 + 羽化炽热硅盐熔渣滩（熔渣原亚区规模更宏大；瓦斯带底板带瓦斯岩脊）
-			Block vent = CoreboundBlocks.supercritical_vent;
-			Block slag = CoreboundBlocks.silicate_slag != null ? CoreboundBlocks.silicate_slag : CoreboundBlocks.ringwoodite_rock;
-			Block gas  = CoreboundBlocks.gas_cavity_rock != null ? CoreboundBlocks.gas_cavity_rock : slag;
-			if(vent == null) return;
-			int slagR = (s.subZone == 2 ? 5 : 4) + (int) (hash3(s.cx, s.cy, s.cz, 0xD00AL) * 2.5F);
-			int wantH = (s.subZone == 2 ? 4 : 3) + (int) (hash3(s.cx, s.cy, s.cz, 0xD00BL) * 3.5F);
+		}
+	}
 
-			for(int wx = s.x0; wx <= s.x1; wx++) {
-				for(int wz = s.z0; wz <= s.z1; wz++) {
-					int dx = wx - centerX;
-					int dz = wz - centerZ;
-					int d2 = dx * dx + dz * dz;
-					if(d2 > slagR * slagR) continue;
+	// =========================================================================
+	// L2：连片奈卡巨晶穹厅 + 连通长廊（目标开放率 ~30–38%，零原版水潭）
+	// =========================================================================
 
-					int col = ((wx - baseX) << 12) | ((wz - baseZ) << 8);
-					int floorY = findCavityFloorInRange(blocks, col, s.y0, s.y1);
-					if(floorY < 0 || blocks[col | floorY] == ceilBedrock || blocks[col | floorY] == coreBedrock) continue;
-					int ceilY = findCavityCeilingAbove(blocks, col, floorY + 1, s.y1);
-					int headroom = ceilY - floorY - 1;
-					if(headroom < 2) continue;
+	private void carveL2MegacrystalCaverns(Block[] blocks, int baseX, int baseZ,
+			Block ceilBedrock, Block coreBedrock) {
+		for(int lx = 0; lx < 16; lx++) {
+			int wx = baseX + lx;
+			int gx = lx >> 2;
+			float fx = (lx & 3) * 0.25F;
 
-					if(d2 == 0 && headroom >= 4) {
-						int h = Math.min(wantH, headroom - 2);
-						for(int dy = 0; dy <= h && (floorY + dy) < 173; dy++) {
-							blocks[col | (floorY + dy)] = vent;
-						}
-					} else if(d2 == 1 && headroom >= 3) {
-						blocks[col | floorY] = slag;
-						blocks[col | (floorY + 1)] = vent;
-						if(headroom >= 5 && hash2(wx, wz, 0xB211L) < (s.subZone == 2 ? 0.75F : 0.55F)) {
-							blocks[col | (floorY + 2)] = slag;
-						}
-					} else {
-						boolean outerRing = d2 > (slagR - 1) * (slagR - 1);
-						if(!outerRing || hash2(wx, wz, 0xB209L) >= 0.42F) {
-							blocks[col | floorY] = (s.subZone == 0 && outerRing) ? gas : slag;
-						}
-					}
-				}
-			}
-		} else if(s.layer == 3) {
-			// L3：峡谷/断层斜拉岩梁桥 + 谷底裂隙暴露重晶/沥青矿脉（核素亚区强化幽绿沥青铀钍暴露）
-			Block shale = CoreboundBlocks.graphite_shale != null ? CoreboundBlocks.graphite_shale : Blocks.stone;
-			Block heavy = CoreboundBlocks.heavy_metal_vein != null ? CoreboundBlocks.heavy_metal_vein : shale;
-			Block pitch = CoreboundBlocks.pitchblende_vein != null ? CoreboundBlocks.pitchblende_vein : shale;
-			int bridgeY = Math.round(s.py);
-			float heavyChance = (s.subZone == 2) ? 0.28F : 0.14F;
-			float pitchThresh = (s.subZone == 0) ? 0.80F : 0.94F;
+			for(int lz = 0; lz < 16; lz++) {
+				int wz = baseZ + lz;
+				int gz = lz >> 2;
+				float fz = (lz & 3) * 0.25F;
+				int c = (lx << 4) | lz;
+				int col = (lx << 12) | (lz << 8);
 
-			for(int wx = s.x0; wx <= s.x1; wx++) {
-				float relX = wx - s.px;
-				for(int wz = s.z0; wz <= s.z1; wz++) {
-					float relZ = wz - s.pz;
-					int col = ((wx - baseX) << 12) | ((wz - baseZ) << 8);
-					int floorY = findCavityFloorInRange(blocks, col, s.y0, s.y1);
-					if(floorY < 0) continue;
+				float hallMask = colL2HallMask[c];
+				float galDist  = Math.abs(colL2Gallery[c]);
+				float f2       = colL2Floor[c];
+				float c2       = colL2Ceil[c];
+				float mid2     = (f2 + c2) * 0.5F;
+				float half2    = Math.max(12.0F, (c2 - f2) * 0.5F);
 
-					float rFloor = hash2(wx, wz, 0xE301L);
-					if(rFloor < heavyChance) {
-						blocks[col | floorY] = heavy;
-					} else if(rFloor > pitchThresh && floorY < 96) {
-						blocks[col | floorY] = pitch;
-					}
+				int yStart = Math.max(colBnd23[c] + 3, 112);
+				int yEnd   = Math.min(colBnd12[c] - 4, 171);
+				if(yStart > yEnd) continue;
 
-					float u = relX * s.cosA - relZ * s.sinA;
-					float v = relX * s.sinA + relZ * s.cosA;
-					if(Math.abs(u) < 1.3F && Math.abs(v) < 5.0F) {
-						int by = bridgeY + Math.round(v * 0.35F);
-						if(by > floorY + 2 && by < s.y1 - 2 && blocks[col | by] == null) {
-							blocks[col | by] = (hash3(wx, by, wz, 0xE305L) < 0.28F)
-									? (s.subZone == 0 ? pitch : heavy) : shale;
+				// 宽阔巨晶穹厅区 vs 连通长廊区
+				boolean inGallery = (galDist < 0.175F);
+				if(hallMask < 0.28F && !inGallery) continue;
+
+				for(int y = yStart; y <= yEnd; y++) {
+					int idx = col | y;
+					Block cur = blocks[idx];
+					if(cur == ceilBedrock || cur == coreBedrock) continue;
+
+					int gy = y >> 2;
+					float fy = (y & 3) * 0.25F;
+					float cav  = trilinear(coarseCavern, gx, gy, gz, fx, fy, fz);
+					float warp = trilinear(coarseWarp,   gx, gy, gz, fx, fy, fz);
+
+					float yn = (y - mid2) / half2;
+					boolean carve = false;
+
+					// 1) 主体连片巨晶穹厅（4-8 区块宽、30-46 格高大穹窿，底板平缓微起伏、顶部拱形）
+					if(Math.abs(yn) < 1.08F && hallMask >= 0.28F) {
+						// 底板压平便于铺设熔渣台地与黑烟囱群，顶板圆拱高耸
+						float yPenalty = (yn < 0.0F) ? (yn * yn * yn * yn * 0.48F) : (yn * yn * 0.36F);
+						float density = cav * 0.58F + hallMask * 0.62F + (warp - 0.5F) * 0.14F - yPenalty;
+						if(density > 0.465F) {
+							carve = true;
 						}
 					}
-				}
-			}
-		} else {
-			// L4：熔岩渊玄武岩/应力黑曜石孤岛柱 + 顶板裂隙垂落的 1 格宽炽热熔岩帘
-			Block basalt = (s.subZone == 0 && CoreboundBlocks.stress_obsidian != null)
-					? CoreboundBlocks.stress_obsidian
-					: (CoreboundBlocks.mantle_basalt != null ? CoreboundBlocks.mantle_basalt : Blocks.stone);
-			Block volc   = CoreboundBlocks.volcanic_crystal_ore != null ? CoreboundBlocks.volcanic_crystal_ore : basalt;
-			boolean hasLavaCurtain = hash3(s.cx, s.cy, s.cz, 0xE401L) < (s.subZone == 2 ? 0.78F : 0.62F);
-			int curtainX = centerX + (hash3(s.cx, s.cy, s.cz, 0xE402L) < 0.5F ? 2 : -2);
-			int curtainZ = centerZ + (hash3(s.cx, s.cy, s.cz, 0xE403L) < 0.5F ? -2 : 2);
-			int islandX  = centerX - (curtainX - centerX);
-			int islandZ  = centerZ - (curtainZ - centerZ);
 
-			for(int wx = s.x0; wx <= s.x1; wx++) {
-				for(int wz = s.z0; wz <= s.z1; wz++) {
-					int col = ((wx - baseX) << 12) | ((wz - baseZ) << 8);
-					int floorY = findCavityFloorInRange(blocks, col, s.y0, s.y1);
-					if(floorY < 0) continue;
-					int ceilY = findCavityCeilingAbove(blocks, col, floorY + 1, s.y1);
-					int headroom = ceilY - floorY - 1;
-					if(headroom < 3) continue;
-
-					if(hasLavaCurtain && wx == curtainX && wz == curtainZ && headroom >= 4) {
-						for(int y = floorY + 1; y <= ceilY && y < 46; y++) {
-							if(blocks[col | y] != coreBedrock && blocks[col | y] != ceilBedrock) {
-								blocks[col | y] = Blocks.lava;
+					// 2) 贯通各巨晶穹厅的弯曲主长廊（高 16~22 格、宽 12~18 格，保证天然连片可探索）
+					if(!carve && inGallery) {
+						float gMid = mid2 - 4.0F;
+						float gHalf = 11.0F;
+						float gyn = (y - gMid) / gHalf;
+						if(Math.abs(gyn) < 1.0F) {
+							float gRad = 0.168F * (1.0F - gyn * gyn * 0.70F) + (warp - 0.5F) * 0.035F;
+							if(galDist < gRad) {
+								carve = true;
 							}
 						}
-						continue;
 					}
 
-					int id2 = (wx - islandX) * (wx - islandX) + (wz - islandZ) * (wz - islandZ);
-					if(id2 == 0) {
-						for(int y = floorY + 1; y < ceilY; y++) {
-							blocks[col | y] = (hash3(wx, y, wz, 0xE407L) < (s.subZone == 2 ? 0.42F : 0.25F)) ? volc : basalt;
-						}
-					} else if(id2 == 1) {
-						blocks[col | (floorY + 1)] = basalt;
-						if(headroom >= 5) blocks[col | (floorY + 2)] = (hash2(wx, wz, 0xE408L) < 0.35F) ? volc : basalt;
+					if(carve) {
+						blocks[idx] = null;
 					}
-				}
-			}
-		}
-	}
-
-	/** 地形 #2：奈卡巨型晶洞 —— 跨壁斜插 4 根 2×2 贯通巨型晶梁（L1=盐霜巨柱 / L2=发光含水林伍德石巨晶梁）。 */
-	private void sculptMegacrystalBeams(Block[] blocks, CavitySpec s, int baseX, int baseZ,
-			Block ceilBedrock, Block coreBedrock) {
-		Block primary = (s.layer == 2)
-				? (CoreboundBlocks.ringwoodite_crystal != null ? CoreboundBlocks.ringwoodite_crystal : Blocks.stone)
-				: (CoreboundBlocks.evaporite_rock != null ? CoreboundBlocks.evaporite_rock : Blocks.stone);
-		Block trim = (s.layer == 2)
-				? (CoreboundBlocks.ringwoodite_rock != null ? CoreboundBlocks.ringwoodite_rock : primary)
-				: (CoreboundBlocks.sublimate_rock != null ? CoreboundBlocks.sublimate_rock : primary);
-
-		int beamCount = 3 + (int) (hash3(s.cx, s.cy, s.cz, 0xF201L) * 2.5F); // 3~5 根巨晶斜梁
-		float[] ax = new float[beamCount], ay = new float[beamCount], az = new float[beamCount];
-		float[] bx = new float[beamCount], by = new float[beamCount], bz = new float[beamCount];
-
-		for(int k = 0; k < beamCount; k++) {
-			float ang = s.spikePhase + k * (6.283185F / beamCount) + (hash3(s.cx + k, s.cy, s.cz, 0xF202L) - 0.5F) * 0.55F;
-			float ca = (float) Math.cos(ang);
-			float sa = (float) Math.sin(ang);
-			float offY = (hash3(s.cx, s.cy + k, s.cz, 0xF203L) - 0.5F) * s.ry * 0.55F;
-			float tiltY = (k % 2 == 0 ? 1.0F : -1.0F) * (s.ry * 0.78F);
-			float spanR = Math.max(s.rx, s.rz) * 0.96F;
-			// 端点故意刺入空腔四周实心岩壁，保证巨晶梁 100% 扎实嵌壁绝不悬空
-			ax[k] = s.px - ca * spanR;
-			ay[k] = s.py + offY - tiltY;
-			az[k] = s.pz - sa * spanR;
-			bx[k] = s.px + ca * spanR;
-			by[k] = s.py + offY + tiltY;
-			bz[k] = s.pz + sa * spanR;
-		}
-
-		for(int wx = s.x0; wx <= s.x1; wx++) {
-			for(int wz = s.z0; wz <= s.z1; wz++) {
-				int col = ((wx - baseX) << 12) | ((wz - baseZ) << 8);
-				for(int wy = s.y0; wy <= s.y1; wy++) {
-					int idx = col | wy;
-					if(blocks[idx] != null) continue; // 仅在已掏空的空腔内部生长晶梁
-					for(int k = 0; k < beamCount; k++) {
-						float d2 = distSqPointToSegment(wx, wy, wz, ax[k], ay[k], az[k], bx[k], by[k], bz[k]);
-						if(d2 <= 1.28F) {
-							blocks[idx] = (d2 <= 0.72F || hash3(wx, wy, wz, 0xF209L) < 0.72F) ? primary : trim;
-							break;
-						}
-					}
-				}
-			}
-		}
-	}
-
-	/** 地形 #3：柱状节理六角石柱厅 —— 错落步进的高低石柱阵（部分直通顶板，部分断成阶梯残柱）。 */
-	private void sculptBasaltColumnVault(Block[] blocks, CavitySpec s, int baseX, int baseZ,
-			Block ceilBedrock, Block coreBedrock) {
-		Block colRock = (s.subZone == 0 && CoreboundBlocks.stress_obsidian != null)
-				? CoreboundBlocks.stress_obsidian
-				: (CoreboundBlocks.mantle_basalt != null ? CoreboundBlocks.mantle_basalt : CoreboundBlocks.graphite_shale);
-		Block capOre = (s.subZone == 0 && CoreboundBlocks.pitchblende_vein != null)
-				? CoreboundBlocks.pitchblende_vein
-				: (CoreboundBlocks.heavy_metal_vein != null ? CoreboundBlocks.heavy_metal_vein : colRock);
-
-		for(int wx = s.x0; wx <= s.x1; wx++) {
-			for(int wz = s.z0; wz <= s.z1; wz++) {
-				// 交错准六边形柱网（每 4 格一组柱心，奇偶行错半格）
-				int cellZ = floorInt(wz / 3.0D);
-				int shiftX = (cellZ & 1) == 0 ? 0 : 2;
-				int cellX = floorInt((wx + shiftX) / 4.0D);
-				int cxp = cellX * 4 - shiftX + 1;
-				int czp = cellZ * 3 + 1;
-				int dx = Math.abs(wx - cxp);
-				int dz = Math.abs(wz - czp);
-				if(dx > 1 || dz > 1 || (dx == 1 && dz == 1)) continue; // 十字/准六角截面的石柱
-
-				float pillarRoll = hash2(cellX, cellZ, 0xF301L);
-				if(pillarRoll < 0.36F) continue; // 留出蜿蜒穿行通道
-
-				int col = ((wx - baseX) << 12) | ((wz - baseZ) << 8);
-				int floorY = findCavityFloorInRange(blocks, col, s.y0, s.y1);
-				if(floorY < 0 || blocks[col | floorY] == ceilBedrock || blocks[col | floorY] == coreBedrock) continue;
-				int ceilY = findCavityCeilingAbove(blocks, col, floorY + 1, s.y1);
-				int headroom = ceilY - floorY - 1;
-				if(headroom < 3) continue;
-
-				boolean fullPillar = (pillarRoll > 0.72F);
-				int topY = fullPillar ? (ceilY - 1)
-						: Math.min(ceilY - 2, floorY + 1 + (int) (hash2(cellX, cellZ, 0xF302L) * (headroom - 2)));
-				for(int y = floorY + 1; y <= topY; y++) {
-					boolean isRimOre = (y == topY && !fullPillar && hash3(wx, y, wz, 0xF305L) < 0.28F);
-					blocks[col | y] = isRimOre ? capOre : colRock;
-				}
-			}
-		}
-	}
-
-	/** 地形 #4：热液黑烟囱群盆地 —— 波纹状炽热硅盐熔渣台地 + 3~5 座高低错落的黑烟囱塔群。 */
-	private void sculptVentFieldBasin(Block[] blocks, CavitySpec s, int baseX, int baseZ,
-			Block ceilBedrock, Block coreBedrock) {
-		Block vent = CoreboundBlocks.supercritical_vent;
-		Block slag = CoreboundBlocks.silicate_slag != null ? CoreboundBlocks.silicate_slag : CoreboundBlocks.ringwoodite_rock;
-		Block ringC = CoreboundBlocks.ringwoodite_crystal != null ? CoreboundBlocks.ringwoodite_crystal : slag;
-		if(vent == null) return;
-
-		int towerCount = 3 + (int) (hash3(s.cx, s.cy, s.cz, 0xF401L) * 2.6F); // 3~5 座喷口塔
-		int[] tx = new int[towerCount];
-		int[] tz = new int[towerCount];
-		int[] th = new int[towerCount];
-		for(int k = 0; k < towerCount; k++) {
-			float ang = s.spikePhase + k * (6.283185F / towerCount);
-			float rad = (k == 0) ? 0.0F : (4.0F + hash3(s.cx + k, s.cy, s.cz, 0xF402L) * 4.5F);
-			tx[k] = Math.round(s.px + (float) Math.cos(ang) * rad);
-			tz[k] = Math.round(s.pz + (float) Math.sin(ang) * rad);
-			th[k] = 2 + (int) (hash3(s.cx, s.cy, s.cz + k, 0xF403L) * 4.0F);
-		}
-
-		for(int wx = s.x0; wx <= s.x1; wx++) {
-			for(int wz = s.z0; wz <= s.z1; wz++) {
-				int col = ((wx - baseX) << 12) | ((wz - baseZ) << 8);
-				int floorY = findCavityFloorInRange(blocks, col, s.y0, s.y1);
-				if(floorY < 0 || blocks[col | floorY] == ceilBedrock || blocks[col | floorY] == coreBedrock) continue;
-				int ceilY = findCavityCeilingAbove(blocks, col, floorY + 1, s.y1);
-				int headroom = ceilY - floorY - 1;
-				if(headroom < 2) continue;
-
-				// 整个盆地底板铺设波纹状炽热熔渣热泉台地与发光晶缘
-				float distCenter = (float) Math.sqrt((wx - s.px) * (wx - s.px) + (wz - s.pz) * (wz - s.pz));
-				if(distCenter < Math.max(s.rx, s.rz) * 0.86F) {
-					boolean crystalRim = (distCenter > Math.max(s.rx, s.rz) * 0.68F && hash2(wx, wz, 0xF408L) < 0.34F);
-					blocks[col | floorY] = crystalRim ? ringC : slag;
-					if(headroom >= 4 && ((int) distCenter) % 4 == 1 && hash2(wx, wz, 0xF409L) < 0.45F) {
-						blocks[col | (floorY + 1)] = slag;
-					}
-				}
-
-				for(int k = 0; k < towerCount; k++) {
-					int d2 = (wx - tx[k]) * (wx - tx[k]) + (wz - tz[k]) * (wz - tz[k]);
-					if(d2 == 0 && headroom >= 4) {
-						int h = Math.min(th[k], headroom - 2);
-						for(int dy = 0; dy <= h && (floorY + dy) < 173; dy++) {
-							blocks[col | (floorY + dy)] = vent;
-						}
-					} else if(d2 == 1 && headroom >= 3) {
-						blocks[col | floorY] = slag;
-						blocks[col | (floorY + 1)] = vent;
-					}
-				}
-			}
-		}
-	}
-
-	/** 地形 #5：叠瓦逆冲断层阶梯 —— 在断层面两侧清晰错断的暴露矿带与悬挑碎岩唇。 */
-	private void sculptThrustFaultOffsetVeins(Block[] blocks, CavitySpec s, int baseX, int baseZ,
-			Block ceilBedrock, Block coreBedrock) {
-		Block vein = (s.layer == 3)
-				? (s.subZone == 0 ? CoreboundBlocks.pitchblende_vein : CoreboundBlocks.heavy_metal_vein)
-				: (s.subZone == 0 ? CoreboundBlocks.evaporite_rock : CoreboundBlocks.sublimate_rock);
-		if(vein == null) return;
-		int baseVeinY = Math.round(s.py);
-
-		for(int wx = s.x0; wx <= s.x1; wx++) {
-			float relX = wx - s.px;
-			for(int wz = s.z0; wz <= s.z1; wz++) {
-				float relZ = wz - s.pz;
-				float u = relX * s.cosA - relZ * s.sinA;
-				// 断层两侧矿带垂直错断 5 格，肉眼一眼看穿地质错位！
-				int targetVeinY = baseVeinY + (u >= 0.0F ? 2 : -3);
-				int col = ((wx - baseX) << 12) | ((wz - baseZ) << 8);
-				for(int wy = Math.max(s.y0, targetVeinY - 1); wy <= Math.min(s.y1, targetVeinY + 1); wy++) {
-					int idx = col | wy;
-					Block b = blocks[idx];
-					if(b == null || b == ceilBedrock || b == coreBedrock || b == Blocks.lava) continue;
-					// 仅把暴露在空腔侧壁/阶梯面上的岩体替换成错断矿带
-					boolean exposed = (blocks[idx + 1] == null || blocks[idx - 1] == null);
-					if(exposed && hash3(wx, wy, wz, 0xF501L) < 0.72F) {
-						blocks[idx] = vein;
-					}
-				}
-			}
-		}
-	}
-
-	/** 地形 #6：岩爆塌方穹窿 —— 顶板倒漏斗崩裂下方堆积直指半空的巨型尖顶碎石山（混杂上层震落矿块）。 */
-	private void sculptRockburstCollapseMound(Block[] blocks, CavitySpec s, int baseX, int baseZ,
-			Block ceilBedrock, Block coreBedrock) {
-		Block body = (s.layer == 2)
-				? (CoreboundBlocks.ringwoodite_rock != null ? CoreboundBlocks.ringwoodite_rock : Blocks.stone)
-				: (CoreboundBlocks.vesicular_rock != null ? CoreboundBlocks.vesicular_rock : Blocks.stone);
-		Block ore1 = (s.layer == 2)
-				? (CoreboundBlocks.ringwoodite_crystal != null ? CoreboundBlocks.ringwoodite_crystal : body)
-				: (CoreboundBlocks.evaporite_rock != null ? CoreboundBlocks.evaporite_rock : body);
-		Block ore2 = (s.layer == 2)
-				? (CoreboundBlocks.silicate_slag != null ? CoreboundBlocks.silicate_slag : body)
-				: (CoreboundBlocks.sublimate_rock != null ? CoreboundBlocks.sublimate_rock : body);
-
-		float moundR = Math.min(s.rx, s.rz) * 0.78F;
-		for(int wx = s.x0; wx <= s.x1; wx++) {
-			for(int wz = s.z0; wz <= s.z1; wz++) {
-				float dist = (float) Math.sqrt((wx - s.px) * (wx - s.px) + (wz - s.pz) * (wz - s.pz));
-				if(dist > moundR) continue;
-
-				int col = ((wx - baseX) << 12) | ((wz - baseZ) << 8);
-				int floorY = findCavityFloorInRange(blocks, col, s.y0, s.y1);
-				if(floorY < 0 || blocks[col | floorY] == ceilBedrock || blocks[col | floorY] == coreBedrock) continue;
-				int ceilY = findCavityCeilingAbove(blocks, col, floorY + 1, s.y1);
-				int headroom = ceilY - floorY - 1;
-				if(headroom < 3) continue;
-
-				float cone = (1.0F - dist / moundR);
-				int h = Math.round(cone * cone * (s.ry * 1.15F) + (hash2(wx, wz, 0xF601L) - 0.5F) * 1.6F);
-				h = Math.min(h, headroom - 2);
-				for(int dy = 1; dy <= h; dy++) {
-					float r = hash3(wx, floorY + dy, wz, 0xF602L);
-					blocks[col | (floorY + dy)] = (r < 0.22F) ? ore1 : ((r < 0.40F) ? ore2 : body);
 				}
 			}
 		}
 	}
 
 	/**
-	 * 方案 B 核心：L4 液态铁镍外核海（Y = 6..46）！
-	 *
-	 * <p>完全使用静止 {@link Blocks#lava}（零流动方块、零级联流体卡顿）：
-	 * <ul>
-	 *   <li>Y = 6..38：大面积静止高温液态铁镍海洋（约 55% 液态海 + 45% 悬浮/扎根结晶玄武岩与黑曜石岛链）；</li>
-	 *   <li>Y = 39..46：海面上方 7~8 格高的炽热气穹顶与出露岛顶（可供玩家落脚、建耐压桥与围堰排液）；</li>
-	 *   <li>顶部下垂倒挂地幔玄武岩根与海面耸立的柱状节理礁石，形成极具冲击力的地心液态外核奇观。</li>
-	 * </ul></p>
+	 * L2 奈卡巨晶梁（3–5 格粗、25–45 格长斜插发光含水林伍德石巨柱）：
+	 * 每根巨晶梁数学端点均从 Y=108（实心底岩）斜贯至 Y=175（实心顶岩），且仅在已掏空的 L2 空气腔内生成晶块，
+	 * 从而 100% 保证每一根出现在穹厅里的巨晶梁两端均牢牢扎进实心岩体，绝无悬空断晶！
 	 */
-	private void carveOuterCoreLiquidSea(Block[] blocks, int baseX, int baseZ,
+	private void sculptL2NaicaCrystalBeams(Block[] blocks, int baseX, int baseZ,
+			Block ceilBedrock, Block coreBedrock) {
+		Block crystal = CoreboundBlocks.ringwoodite_crystal != null ? CoreboundBlocks.ringwoodite_crystal : Blocks.stone;
+		Block host    = CoreboundBlocks.ringwoodite_rock != null ? CoreboundBlocks.ringwoodite_rock : crystal;
+
+		int reach = 34;
+		int minCx = floorInt((baseX - reach) / (double) BEAM_CELL);
+		int maxCx = floorInt((baseX + 15 + reach) / (double) BEAM_CELL);
+		int minCz = floorInt((baseZ - reach) / (double) BEAM_CELL);
+		int maxCz = floorInt((baseZ + 15 + reach) / (double) BEAM_CELL);
+
+		for(int cx = minCx; cx <= maxCx; cx++) {
+			for(int cz = minCz; cz <= maxCz; cz++) {
+				// 约 78% 单元布设巨晶梁组（每组 2~3 根交错斜插）
+				if(hash2(cx, cz, 0x2C01L) > 0.78F) continue;
+				int count = 2 + (hash2(cx, cz, 0x2C02L) < 0.45F ? 1 : 0);
+
+				for(int k = 0; k < count; k++) {
+					long salt = 0x2C10L + k * 97L;
+					float mx = cx * BEAM_CELL + 8.0F + hash2(cx, cz, salt + 1L) * (BEAM_CELL - 16.0F);
+					float mz = cz * BEAM_CELL + 8.0F + hash2(cx, cz, salt + 2L) * (BEAM_CELL - 16.0F);
+					float angle = hash2(cx, cz, salt + 3L) * 6.283185F;
+					// 水平跨度 22~34 格配合垂直 66 格（Y=108..174），形成极具视觉冲击力的 30°~48° 斜贯巨晶梁
+					float halfSpanXZ = 16.0F + hash2(cx, cz, salt + 4L) * 12.0F;
+					float rad = 1.65F + hash2(cx, cz, salt + 5L) * 0.80F; // 直径 3.3~4.9 格
+
+					float dx = (float) Math.cos(angle) * halfSpanXZ;
+					float dz = (float) Math.sin(angle) * halfSpanXZ;
+
+					float ax = mx - dx, ay = 108.0F, az = mz - dz;
+					float bx = mx + dx, by = 175.0F, bz = mz + dz;
+
+					float minBx = Math.min(ax, bx) - rad - 1.0F;
+					float maxBx = Math.max(ax, bx) + rad + 1.0F;
+					float minBz = Math.min(az, bz) - rad - 1.0F;
+					float maxBz = Math.max(az, bz) + rad + 1.0F;
+
+					int x0 = Math.max(baseX, floorInt(minBx));
+					int x1 = Math.min(baseX + 15, (int) Math.ceil(maxBx));
+					int z0 = Math.max(baseZ, floorInt(minBz));
+					int z1 = Math.min(baseZ + 15, (int) Math.ceil(maxBz));
+					if(x0 > x1 || z0 > z1) continue;
+
+					float radSq = rad * rad;
+					float coreRadSq = (rad * 0.68F) * (rad * 0.68F);
+
+					for(int wx = x0; wx <= x1; wx++) {
+						int lx = wx - baseX;
+						for(int wz = z0; wz <= z1; wz++) {
+							int lz = wz - baseZ;
+							// 先做 2D 到线段水平投影距离剔除，跳过 90% 无关列
+							float d2xz = distSqPointToSegment2D(wx, wz, ax, az, bx, bz);
+							if(d2xz > radSq + 0.5F) continue;
+
+							int col = (lx << 12) | (lz << 8);
+							// 计算当前列在线段上的投影高度，只扫描梁身附近 ±10 格 Y 区间（极快）
+							float segLen2D = (bx - ax) * (bx - ax) + (bz - az) * (bz - az);
+							float tProj = segLen2D > 1.0E-4F
+									? clamp01(((wx - ax) * (bx - ax) + (wz - az) * (bz - az)) / segLen2D)
+									: 0.5F;
+							int yEst = Math.round(ay + (by - ay) * tProj);
+							int y0 = Math.max(111, yEst - 9);
+							int y1 = Math.min(172, yEst + 9);
+
+							for(int wy = y0; wy <= y1; wy++) {
+								int idx = col | wy;
+								if(blocks[idx] != null) continue;
+								float d2 = distSqPointToSegment(wx, wy, wz, ax, ay, az, bx, by, bz);
+								if(d2 <= radSq) {
+									// 棱柱式芯亮边暗质感：芯部 100% 发光含水林伍德石，外棱少量伴生暗蓝母岩形成晶体棱面感
+									blocks[idx] = (d2 <= coreRadSq || hash3(wx, wy, wz, 0x2C99L) < 0.78F) ? crystal : host;
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	/**
+	 * L2 阶梯状炽热硅盐熔渣台地 + 8–16 格高收尖黑烟囱塔群（纯干热超临界地质，绝无原版水潭）。
+	 */
+	private void sculptL2HydrothermalTerracesAndVents(Block[] blocks, int baseX, int baseZ,
+			Block ceilBedrock, Block coreBedrock) {
+		Block slag    = CoreboundBlocks.silicate_slag != null ? CoreboundBlocks.silicate_slag : Blocks.stone;
+		Block ringC   = CoreboundBlocks.ringwoodite_crystal != null ? CoreboundBlocks.ringwoodite_crystal : slag;
+		Block vent    = CoreboundBlocks.supercritical_vent;
+
+		// A) 阶梯状炽热硅盐熔渣台地（仅覆于真实 L2 空腔底板上，按高度切出等高阶梯与发光晶缘）
+		for(int lx = 0; lx < 16; lx++) {
+			int wx = baseX + lx;
+			for(int lz = 0; lz < 16; lz++) {
+				int wz = baseZ + lz;
+				int c = (lx << 4) | lz;
+				if(colZone2[c] < 0.44F) continue;
+
+				int col = (lx << 12) | (lz << 8);
+				int yStart = Math.max(colBnd23[c] + 3, 112);
+				int floorY = findFirstFloorInRange(blocks, col, yStart, 152);
+				if(floorY < 0) continue;
+				int ceilY = findCeilingAbove(blocks, col, floorY + 1, 172);
+				int headroom = ceilY - floorY - 1;
+				if(headroom < 8) continue;
+
+				float terrWave = noise2D(wx * 0.095D, wz * 0.095D, 0x2D01L);
+				int stepH = (int) ((colZone2[c] - 0.44F) * 6.5F + terrWave * 2.2F);
+				stepH = Math.min(stepH, Math.min(3, headroom - 6));
+
+				// 台地等高阶梯（基底铺熔渣，台缘偶嵌含水林伍德石晶边）
+				blocks[col | floorY] = slag;
+				for(int dy = 1; dy <= stepH; dy++) {
+					int y = floorY + dy;
+					if(blocks[col | y] == null) {
+						boolean isRim = (dy == stepH && hash2(wx, wz, 0x2D02L) < 0.16F);
+						blocks[col | y] = isRim ? ringC : slag;
+					}
+				}
+			}
+		}
+
+		// B) 8–16 格高收尖黑烟囱塔群（跨区块单元查询，宽熔渣裙座 → 十字收腰 → 1×1 高耸喷口柱）
+		if(vent == null) return;
+		int reach = 10;
+		int minCx = floorInt((baseX - reach) / (double) VENT_CELL);
+		int maxCx = floorInt((baseX + 15 + reach) / (double) VENT_CELL);
+		int minCz = floorInt((baseZ - reach) / (double) VENT_CELL);
+		int maxCz = floorInt((baseZ + 15 + reach) / (double) VENT_CELL);
+
+		for(int cx = minCx; cx <= maxCx; cx++) {
+			for(int cz = minCz; cz <= maxCz; cz++) {
+				if(hash2(cx, cz, 0x2E01L) > 0.52F) continue;
+				int clusterX = cx * VENT_CELL + 8 + (int) (hash2(cx, cz, 0x2E02L) * (VENT_CELL - 16));
+				int clusterZ = cz * VENT_CELL + 8 + (int) (hash2(cx, cz, 0x2E03L) * (VENT_CELL - 16));
+				int towerCount = 2 + (int) (hash2(cx, cz, 0x2E04L) * 2.5F); // 2~4 座高低错落塔群
+
+				for(int k = 0; k < towerCount; k++) {
+					float ang = hash2(cx + k, cz, 0x2E05L) * 6.283185F;
+					float dist = (k == 0) ? 0.0F : (3.5F + hash2(cx, cz + k, 0x2E06L) * 4.5F);
+					int tx = Math.round(clusterX + (float) Math.cos(ang) * dist);
+					int tz = Math.round(clusterZ + (float) Math.sin(ang) * dist);
+					int wantH = (k == 0 ? 11 : 8) + (int) (hash2(cx + k, cz - k, 0x2E07L) * 6.0F); // 主塔 11~16 格，副塔 8~13 格
+
+					int x0 = Math.max(baseX, tx - 2);
+					int x1 = Math.min(baseX + 15, tx + 2);
+					int z0 = Math.max(baseZ, tz - 2);
+					int z1 = Math.min(baseZ + 15, tz + 2);
+					if(x0 > x1 || z0 > z1) continue;
+
+					for(int wx = x0; wx <= x1; wx++) {
+						int lx = wx - baseX;
+						int dx = wx - tx;
+						for(int wz = z0; wz <= z1; wz++) {
+							int lz = wz - baseZ;
+							int dz = wz - tz;
+							int d2 = dx * dx + dz * dz;
+							if(d2 > 5) continue; // 准圆 5×5 基座
+
+							int col = (lx << 12) | (lz << 8);
+							int floorY = findFirstFloorInRange(blocks, col, 112, 152);
+							if(floorY < 0 || blocks[col | floorY] == ceilBedrock || blocks[col | floorY] == coreBedrock) continue;
+							int ceilY = findCeilingAbove(blocks, col, floorY + 1, 172);
+							int headroom = ceilY - floorY - 1;
+							if(headroom < 11) continue;
+
+							int maxTop = Math.min(170, ceilY - 3);
+							int h = Math.min(wantH, maxTop - floorY);
+							if(h < 6) continue;
+
+							if(d2 == 0) {
+								// 中心烟囱核心直冲塔顶
+								for(int dy = 0; dy <= h; dy++) {
+									blocks[col | (floorY + dy)] = vent;
+								}
+							} else if(d2 == 1) {
+								// 十字收腰护壁（高度约主塔 45%~60%）
+								int shoulderH = Math.max(2, (int) (h * (0.42F + hash2(wx, wz, 0x2E09L) * 0.18F)));
+								blocks[col | floorY] = slag;
+								for(int dy = 1; dy <= shoulderH; dy++) {
+									blocks[col | (floorY + dy)] = (dy <= 2 && hash3(wx, floorY + dy, wz, 0x2E0AL) < 0.45F) ? slag : vent;
+								}
+							} else if(d2 == 2) {
+								// 四角宽熔渣裙座（2~3 格高稳固踏板）
+								int skirtH = 1 + (hash2(wx, wz, 0x2E0BL) < 0.65F ? 1 : 0);
+								blocks[col | floorY] = slag;
+								for(int dy = 1; dy <= skirtH; dy++) {
+									blocks[col | (floorY + dy)] = slag;
+								}
+							} else {
+								// 外缘零星熔渣结壳
+								if(hash2(wx, wz, 0x2E0CL) < 0.60F) {
+									blocks[col | floorY] = slag;
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// =========================================================================
+	// L3：38–52 格高差深渊裂谷 + 六角石柱大厅 + 谷底岩浆暗河（目标开放率 ~35–42%）
+	// =========================================================================
+
+	private void carveL3AbyssalCanyonsAndRivers(Block[] blocks, int baseX, int baseZ,
 			Block ceilBedrock, Block coreBedrock) {
 		Block basalt = CoreboundBlocks.mantle_basalt != null ? CoreboundBlocks.mantle_basalt : Blocks.stone;
-		Block obs    = CoreboundBlocks.stress_obsidian != null ? CoreboundBlocks.stress_obsidian : basalt;
-		Block volc   = CoreboundBlocks.volcanic_crystal_ore != null ? CoreboundBlocks.volcanic_crystal_ore : basalt;
 		Block slag   = CoreboundBlocks.silicate_slag != null ? CoreboundBlocks.silicate_slag : basalt;
 
 		for(int lx = 0; lx < 16; lx++) {
@@ -1296,23 +1126,238 @@ public class ChunkProviderCorebound implements IChunkProvider {
 				int wz = baseZ + lz;
 				int gz = lz >> 2;
 				float fz = (lz & 3) * 0.25F;
+				int c = (lx << 4) | lz;
 				int col = (lx << 12) | (lz << 8);
 
-				// 2D 岛链宏场：控制哪些地方浮起大型结晶岩岛/柱状礁，哪些地方是开阔液态铁镍海面
-				float islandMacro = noise2D(wx * 0.024D, wz * 0.024D, 0xC050L) * 0.68F
-						+ noise2D(wx * 0.058D, wz * 0.058D, 0xC051L) * 0.32F;
-				// 倒悬地幔根与穹顶天花起伏（Y = 44..47）
-				int vaultCeilY = 44 + (int) (noise2D(wx * 0.045D, wz * 0.045D, 0xC052L) * 3.8F);
-				float subVal = sampleMacroZone(wx, wz, 4);
-				int sub = classifySubZone(subVal);
+				float absA   = Math.abs(colL3SignedA[c]);
+				float absB   = Math.abs(colL3SignedB[c]);
+				float hall   = colL3HallMask[c];
+				float f3     = colL3Floor[c];
+				float c3     = colL3Ceil[c];
+				float mid3   = (f3 + c3) * 0.5F;
+				float half3  = Math.max(18.0F, (c3 - f3) * 0.5F);
 
-				// 是否落在 L4 柱状节理礁石柱位
-				int cellZ = floorInt(wz / 4.0D);
-				int shiftX = (cellZ & 1) == 0 ? 0 : 2;
-				int cellX = floorInt((wx + shiftX) / 5.0D);
-				boolean onReefCol = (Math.abs(wx - (cellX * 5 - shiftX + 2)) + Math.abs(wz - (cellZ * 4 + 1))) <= 1
-						&& hash2(cellX, cellZ, 0xC055L) > 0.78F;
-				int reefTopY = 39 + (int) (hash2(cellX, cellZ, 0xC056L) * 5.0F);
+				// 谷底岩浆暗河区（沿 L3 主裂谷最深轴线蜿蜒，Y=52..54 为静止 Blocks.lava）
+				boolean inRiverChannel = (absA < 0.080F);
+				boolean inRiverBank    = (!inRiverChannel && absA < 0.125F);
+				boolean inCanyonA      = (absA < 0.21F);
+				boolean inCanyonB      = (absB < 0.135F);
+				boolean inHall         = (hall > 0.50F);
+
+				if(!inCanyonA && !inCanyonB && !inHall) continue;
+
+				int yStart = 51;
+				int yEnd   = Math.min(colBnd23[c] - 3, 107);
+				if(yStart > yEnd) continue;
+
+				// 确保河床底板 Y=48..50 绝对实心，杜绝任何岩浆向下漏入 L4
+				if(inRiverChannel || inRiverBank) {
+					for(int by = 48; by <= 51; by++) {
+						if(blocks[col | by] == null) blocks[col | by] = basalt;
+					}
+				}
+
+				for(int y = yStart; y <= yEnd; y++) {
+					int idx = col | y;
+					Block cur = blocks[idx];
+					if(cur == ceilBedrock || cur == coreBedrock) continue;
+
+					int gy = y >> 2;
+					float fy = (y & 3) * 0.25F;
+					float warp = trilinear(coarseWarp, gx, gy, gz, fx, fy, fz);
+					float cav  = trilinear(coarseCavern, gx, gy, gz, fx, fy, fz);
+
+					// 垂直石墨页岩每隔 7 格一道锐利水平岩架，打造冷峻深渊陡崖剪影
+					float cliffLedge = (float) Math.sin(y * 0.86F) * 0.015F;
+					float yn = (y - mid3) / half3;
+					boolean carve = false;
+
+					// 1) 主深渊大峡谷（高达 40~52 格的垂直峭壁）
+					if(inCanyonA && y >= 52 && y <= (int) c3) {
+						float topTaper = (yn > 0.35F) ? ((yn - 0.35F) * (yn - 0.35F) * 0.34F) : 0.0F;
+						float halfW = 0.175F - topTaper + cliffLedge + (warp - 0.5F) * 0.040F;
+						if(absA < halfW) {
+							carve = true;
+						}
+					}
+
+					// 2) 次级垂直裂缝走廊
+					if(!carve && inCanyonB && y >= (int) f3 && y <= (int) (c3 - 4.0F)) {
+						float topTaper = (yn > 0.25F) ? ((yn - 0.25F) * (yn - 0.25F) * 0.30F) : 0.0F;
+						float halfW = 0.112F - topTaper + cliffLedge + (warp - 0.5F) * 0.032F;
+						if(absB < halfW) {
+							carve = true;
+						}
+					}
+
+					// 3) 宽阔六角石柱大厅（平底高顶，留待 Pass 4 竖立顶天立地玄武岩石柱阵）
+					if(!carve && inHall && y >= (int) f3 && y <= (int) c3) {
+						float yPen = (yn < 0.0F) ? (yn * yn * yn * yn * 0.50F) : (yn * yn * 0.42F);
+						float dens = hall * 0.58F + cav * 0.50F + (warp - 0.5F) * 0.12F - yPen;
+						if(dens > 0.585F) {
+							carve = true;
+						}
+					}
+
+					if(carve) {
+						if(inRiverChannel && y <= L3_RIVER_LAVA_Y) {
+							// 河道最深槽填入静止暗红岩浆（Blocks.lava），严格围护在河岸内侧
+							blocks[idx] = (y == 51) ? basalt : Blocks.lava;
+						} else if(inRiverBank && y <= L3_RIVER_LAVA_Y) {
+							// 两侧 1~2 格宽阶梯河岸：高于岩浆面，确保岩浆完全被实心河槽围堵零溢出
+							blocks[idx] = (y == L3_RIVER_LAVA_Y && hash2(wx, wz, 0x3D01L) < 0.38F) ? slag : basalt;
+						} else if(y <= L3_RIVER_LAVA_Y) {
+							// 峡谷/大厅其余地面高于或齐平岩浆河岸（Y >= 55），防止侧向开口漏液
+							blocks[idx] = basalt;
+						} else {
+							blocks[idx] = null;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	/**
+	 * L3 宏大地标：
+	 * <ul>
+	 *   <li><b>3–5 格粗顶天立地六角/棱柱玄武岩与石墨石柱林</b>（带底座扩脚与顶部柱头，部分断成阶梯残柱）；</li>
+	 *   <li><b>高悬约 18–24 格的倾斜天然断层石桥</b>（横跨深渊岩浆暗河上空）。</li>
+	 * </ul>
+	 */
+	private void sculptL3PillarsAndBridges(Block[] blocks, int baseX, int baseZ,
+			Block ceilBedrock, Block coreBedrock) {
+		Block basalt = CoreboundBlocks.mantle_basalt != null ? CoreboundBlocks.mantle_basalt : Blocks.stone;
+		Block shale  = CoreboundBlocks.graphite_shale != null ? CoreboundBlocks.graphite_shale : basalt;
+		Block obs    = CoreboundBlocks.stress_obsidian != null ? CoreboundBlocks.stress_obsidian : basalt;
+		Block heavy  = CoreboundBlocks.heavy_metal_vein != null ? CoreboundBlocks.heavy_metal_vein : shale;
+		Block pitch  = CoreboundBlocks.pitchblende_vein != null ? CoreboundBlocks.pitchblende_vein : shale;
+
+		for(int lx = 0; lx < 16; lx++) {
+			int wx = baseX + lx;
+			for(int lz = 0; lz < 16; lz++) {
+				int wz = baseZ + lz;
+				int c = (lx << 4) | lz;
+				int col = (lx << 12) | (lz << 8);
+
+				float absA = Math.abs(colL3SignedA[c]);
+				int sub = classifySubZone(colZone3[c]);
+
+				// 1) 交错准六边形大石柱林（间距 14×12，有机抖动 ±2 格，绝不堵死岩浆主河道）
+				if(absA >= 0.125F) {
+					int rowZ = floorInt(wz / 12.0D);
+					int shiftX = (rowZ & 1) == 0 ? 0 : 7;
+					int colX = floorInt((wx + shiftX) / 14.0D);
+
+					float pRoll = hash2(colX, rowZ, 0x3E01L);
+					if(pRoll > 0.42F) { // ~58% 网格点生成巨型石柱
+						int px = colX * 14 - shiftX + 5 + (int) (hash2(colX, rowZ, 0x3E02L) * 4.0F);
+						int pz = rowZ * 12 + 4 + (int) (hash2(colX, rowZ, 0x3E03L) * 4.0F);
+						int dx = Math.abs(wx - px);
+						int dz = Math.abs(wz - pz);
+
+						// 六角/八角棱柱距离度量（比纯圆更有玄武岩柱状节理棱角！）
+						float hexDist = Math.max(dx * 0.866F + dz * 0.5F, (float) dz);
+						float baseR = 1.65F + hash2(colX, rowZ, 0x3E04L) * 0.80F; // 柱身直径 3.3~4.9 格
+
+						if(hexDist <= baseR + 1.15F) {
+							int floorY = findFirstFloorInRange(blocks, col, 52, 68);
+							if(floorY >= 52) {
+								int ceilY = findCeilingAbove(blocks, col, floorY + 1, 108);
+								int headroom = ceilY - floorY - 1;
+								if(headroom >= 18) {
+									boolean fullPillar = (pRoll > 0.62F); // ~66% 顶天立地巨柱，~34% 断柱残墩
+									int topY = fullPillar ? (ceilY - 1)
+											: Math.min(ceilY - 5, floorY + 10 + (int) (hash2(colX, rowZ, 0x3E05L) * (headroom - 14)));
+									Block pillarRock = (sub == 0 && pRoll > 0.80F) ? obs : ((pRoll > 0.70F) ? basalt : shale);
+
+									for(int y = floorY + 1; y <= topY; y++) {
+										// 柱脚与柱顶自然扩宽（哥特式玄武岩柱座与穹顶托臂）
+										float flare = 0.0F;
+										int dyFloor = y - floorY;
+										int dyCeil  = ceilY - y;
+										if(dyFloor <= 4) flare = (5 - dyFloor) * 0.28F;
+										else if(fullPillar && dyCeil <= 4) flare = (5 - dyCeil) * 0.28F;
+
+										if(hexDist <= baseR + flare) {
+											if(blocks[col | y] == null) {
+												boolean veinBand = ((y & 7) == 0 && hash3(wx, y, wz, 0x3E08L) < 0.28F);
+												blocks[col | y] = veinBand ? (sub == 0 ? pitch : heavy) : pillarRock;
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+
+				// 2) 高悬约 18–24 格的倾斜天然断层石桥（横跨主峡谷与岩浆河上空）
+				if(absA < 0.24F) {
+					float br = colL3Bridge[c];
+					if(br > 0.81F) {
+						int bridgeY = 74 + Math.round(colL3SignedA[c] * 26.0F); // 随跨谷坐标倾斜 5~6 格
+						if(bridgeY >= 68 && bridgeY <= 86) {
+							int thick = (br > 0.88F) ? 3 : 2;
+							for(int dy = 0; dy < thick; dy++) {
+								int y = bridgeY + dy;
+								if(blocks[col | y] == null) {
+									blocks[col | y] = (dy == 0 && hash3(wx, y, wz, 0x3E0BL) < 0.35F)
+											? heavy : shale;
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// =========================================================================
+	// L4：起伏地幔穹窿 + Y=6..26 液态铁镍外核海 + 阶梯火山黑曜石岛链（目标开放率 ~60–68%）
+	// =========================================================================
+
+	private void carveL4OuterCoreSeaAndVault(Block[] blocks, int baseX, int baseZ,
+			Block ceilBedrock, Block coreBedrock) {
+		Block basalt = CoreboundBlocks.mantle_basalt != null ? CoreboundBlocks.mantle_basalt : Blocks.stone;
+		Block obs    = CoreboundBlocks.stress_obsidian != null ? CoreboundBlocks.stress_obsidian : basalt;
+		Block volc   = CoreboundBlocks.volcanic_crystal_ore != null ? CoreboundBlocks.volcanic_crystal_ore : basalt;
+		Block slag   = CoreboundBlocks.silicate_slag != null ? CoreboundBlocks.silicate_slag : basalt;
+		Block molten = moltenCoreBlock();
+
+		for(int lx = 0; lx < 16; lx++) {
+			int wx = baseX + lx;
+			int gx = lx >> 2;
+			float fx = (lx & 3) * 0.25F;
+
+			for(int lz = 0; lz < 16; lz++) {
+				int wz = baseZ + lz;
+				int gz = lz >> 2;
+				float fz = (lz & 3) * 0.25F;
+				int c = (lx << 4) | lz;
+				int col = (lx << 12) | (lz << 8);
+
+				int vaultCeilY = colL4VaultCeil[c];
+				float islandMacro = colL4IslandMac[c];
+				int sub = classifySubZone(colZone4[c]);
+
+				// 零星耸立海面的六角柱状火山礁石柱（高出海面 4~11 格）
+				int cellZ = floorInt(wz / 5.0D);
+				int shiftX = (cellZ & 1) == 0 ? 0 : 3;
+				int cellX = floorInt((wx + shiftX) / 6.0D);
+				boolean onReefCol = (Math.abs(wx - (cellX * 6 - shiftX + 2)) + Math.abs(wz - (cellZ * 5 + 2))) <= 1
+						&& hash2(cellX, cellZ, 0xC055L) > 0.84F;
+				int reefTopY = OUTER_CORE_SEA_LEVEL + 4 + (int) (hash2(cellX, cellZ, 0xC056L) * 8.0F);
+
+				// 阶梯火山黑曜石岛链轮廓：以 2 格步进阶梯切出陡峭岩台而非软塌泥包
+				float steppedIslandPeak = 0.0F;
+				float islandKeel = 999.0F;
+				if(islandMacro > 0.525F) {
+					float rawHeight = (islandMacro - 0.525F) * 34.0F;
+					steppedIslandPeak = OUTER_CORE_SEA_LEVEL + 1.0F + floorInt(rawHeight * 0.55F) * 1.85F;
+					if(steppedIslandPeak > vaultCeilY - 5) steppedIslandPeak = vaultCeilY - 5;
+					islandKeel = (OUTER_CORE_SEA_LEVEL - 5.0F) - (islandMacro - 0.525F) * 20.0F;
+				}
 
 				for(int y = 6; y <= vaultCeilY; y++) {
 					int idx = col | y;
@@ -1324,39 +1369,34 @@ public class ChunkProviderCorebound implements IChunkProvider {
 					float w3 = trilinear(coarseWarp, gx, gy, gz, fx, fy, fz);
 					float o3 = trilinear(coarseOre,  gx, gy, gz, fx, fy, fz);
 
-					// 构造悬浮/扎根的 3D 结晶岩岛与倒挂地幔根：
-					// - 岛核区 (islandMacro > 0.56)：从水下托举出高于海面 (Y=38..42) 的扁平结晶岛
-					// - 水下晶礁与漂浮块 (Y=12..34)：受 3D 噪声塑形成悬浮于液态铁镍中的巨型高压晶体块
-					// - 顶部倒悬地幔根 (Y >= vaultCeilY - 3)：从 L3 底壁下垂的玄武岩钟乳根
 					boolean keepSolid = false;
-					if(onReefCol && y <= reefTopY) {
+					if(onReefCol && y >= OUTER_CORE_SEA_LEVEL - 4 && y <= Math.min(reefTopY, vaultCeilY - 3)) {
 						keepSolid = true;
-					} else if(islandMacro > 0.56F) {
-						float islandPeak = 38.0F + (islandMacro - 0.56F) * 20.0F;
-						float islandKeel = 20.0F - (islandMacro - 0.56F) * 32.0F + (w3 - 0.5F) * 10.0F;
-						if(y >= islandKeel && y <= islandPeak) {
-							keepSolid = true;
-						}
-					} else if(y <= 35 && y >= 10) {
-						// 水下深处漂浮的固态铁镍/黑曜石晶块（约占水下 28% 体积，供潜航开采）
-						float blob = w3 * 0.65F + o3 * 0.35F;
-						if(blob > 0.66F) keepSolid = true;
-					}
-					// 顶板倒挂地幔根（稳稳连着 L3 顶壳，绝不悬空）
-					if(!keepSolid && y >= vaultCeilY - 2 && islandMacro > 0.44F && w3 > 0.56F) {
+					} else if(islandMacro > 0.525F && y >= islandKeel + (w3 - 0.5F) * 3.5F && y <= steppedIslandPeak) {
+						keepSolid = true;
+					} else if(y >= vaultCeilY - 3 && islandMacro > 0.44F && w3 > 0.54F) {
+						// 顶板粗犷拱肋，自然过渡到倒悬钟乳石
 						keepSolid = true;
 					}
 
 					if(keepSolid) {
-						// 裸露岛顶/礁柱按亚区着色，突出紫黑黑曜石、橙金火山晶与暗红熔渣层次
 						if(onReefCol) {
-							blocks[idx] = (y == reefTopY && o3 > 0.55F) ? volc : ((sub == 0) ? obs : basalt);
-						} else if(y >= OUTER_CORE_SEA_LEVEL && y <= OUTER_CORE_SEA_LEVEL + 1 && hash3(wx, y, wz, 0xC059L) < 0.35F) {
+							blocks[idx] = (y >= reefTopY - 2 && o3 > 0.48F) ? volc : ((sub == 0) ? obs : basalt);
+						} else if(y >= OUTER_CORE_SEA_LEVEL && y <= OUTER_CORE_SEA_LEVEL + 1 && hash3(wx, y, wz, 0xC059L) < 0.34F) {
 							blocks[idx] = slag;
+						} else if(y >= OUTER_CORE_SEA_LEVEL + 1) {
+							if(o3 > 0.62F && hash3(wx, y, wz, 0xC05AL) < 0.44F) {
+								blocks[idx] = volc;
+							} else if(sub == 0 || o3 > 0.53F) {
+								blocks[idx] = obs;
+							} else {
+								blocks[idx] = basalt;
+							}
+						} else {
+							blocks[idx] = basalt;
 						}
 					} else {
-						// 严守静止海平面规则：Y <= 38 填静止熔岩海，Y >= 39 为开阔炽热空气穹顶（零悬浮熔岩、零流动卡顿）
-						blocks[idx] = (y <= OUTER_CORE_SEA_LEVEL) ? Blocks.lava : null;
+						blocks[idx] = (y <= OUTER_CORE_SEA_LEVEL) ? molten : null;
 					}
 				}
 			}
@@ -1364,98 +1404,416 @@ public class ChunkProviderCorebound implements IChunkProvider {
 	}
 
 	/**
-	 * 地形 #1：跨区块连续「地下熔岩管长廊」（L1/L2/L3，长 44~72 格的弯曲半圆中空隧道）。
-	 * 每个区块查询周围 3×3 的 48×48 管网单元，用确定性参数曲线无缝雕刻，跨区块零接缝。
+	 * L4 地幔穹顶 10–18 格长倒悬玄武岩巨型钟乳石柱（从起伏地幔顶板垂直下垂至熔融铁镍海面上方，绝不悬空）。
 	 */
-	private void carveUndergroundLavaTubes(Block[] blocks, int baseX, int baseZ,
+	private void sculptL4MantleStalactites(Block[] blocks, int baseX, int baseZ,
 			Block ceilBedrock, Block coreBedrock) {
-		Block slag = CoreboundBlocks.silicate_slag != null ? CoreboundBlocks.silicate_slag : Blocks.stone;
-		Block subl = CoreboundBlocks.sublimate_rock != null ? CoreboundBlocks.sublimate_rock : slag;
-		Block ringC = CoreboundBlocks.ringwoodite_crystal != null ? CoreboundBlocks.ringwoodite_crystal : slag;
+		Block basalt = CoreboundBlocks.mantle_basalt != null ? CoreboundBlocks.mantle_basalt : Blocks.stone;
+		Block obs    = CoreboundBlocks.stress_obsidian != null ? CoreboundBlocks.stress_obsidian : basalt;
+		Block volc   = CoreboundBlocks.volcanic_crystal_ore != null ? CoreboundBlocks.volcanic_crystal_ore : basalt;
 
-		int minCellX = floorInt((baseX - 42) / (double) TUBE_CELL);
-		int maxCellX = floorInt((baseX + 57) / (double) TUBE_CELL);
-		int minCellZ = floorInt((baseZ - 42) / (double) TUBE_CELL);
-		int maxCellZ = floorInt((baseZ + 57) / (double) TUBE_CELL);
+		int reach = 4;
+		int minCx = floorInt((baseX - reach) / (double) STAL_L4_CELL);
+		int maxCx = floorInt((baseX + 15 + reach) / (double) STAL_L4_CELL);
+		int minCz = floorInt((baseZ - reach) / (double) STAL_L4_CELL);
+		int maxCz = floorInt((baseZ + 15 + reach) / (double) STAL_L4_CELL);
 
-		for(int tx = minCellX; tx <= maxCellX; tx++) {
-			for(int tz = minCellZ; tz <= maxCellZ; tz++) {
-				if(hash2(tx, tz, 0x7B01L) > 0.22F) continue; // 稀疏克制，保珍贵探索感
+		for(int cx = minCx; cx <= maxCx; cx++) {
+			for(int cz = minCz; cz <= maxCz; cz++) {
+				if(hash2(cx, cz, 0xC601L) > 0.46F) continue;
+				int sx = cx * STAL_L4_CELL + 3 + (int) (hash2(cx, cz, 0xC602L) * (STAL_L4_CELL - 6));
+				int sz = cz * STAL_L4_CELL + 3 + (int) (hash2(cx, cz, 0xC603L) * (STAL_L4_CELL - 6));
+				float rootR = 2.0F + hash2(cx, cz, 0xC604L) * 1.1F; // 顶根直径 4~6 格
+				int dropLen = 10 + (int) (hash2(cx, cz, 0xC605L) * 8.5F); // 垂长 10~18 格
 
-				float midX = tx * TUBE_CELL + 10.0F + hash2(tx, tz, 0x7B02L) * (TUBE_CELL - 20.0F);
-				float midZ = tz * TUBE_CELL + 10.0F + hash2(tx, tz, 0x7B03L) * (TUBE_CELL - 20.0F);
-				float midY = 66.0F + hash2(tx, tz, 0x7B04L) * 162.0F; // Y = 66..228 (覆盖 L1/L2/L3)
-
-				// 严格避开原点落日七号母舰嵌岩保护区
-				if(midY > 175.0F && midX > -60.0F && midX < 75.0F && midZ > -48.0F && midZ < 48.0F) continue;
-
-				float halfLen = 22.0F + hash2(tx, tz, 0x7B05L) * 14.0F; // 总长 44~72 格
-				float angle = hash2(tx, tz, 0x7B06L) * 3.1415927F;
-				float cosA = (float) Math.cos(angle);
-				float sinA = (float) Math.sin(angle);
-				float radius = 3.0F + hash2(tx, tz, 0x7B07L) * 1.4F;
-				float bendAmp = 4.0F + hash2(tx, tz, 0x7B08L) * 5.0F;
-				float bendFreq = 0.085F + hash2(tx, tz, 0x7B09L) * 0.045F;
-				float pitchY = (hash2(tx, tz, 0x7B0AL) - 0.5F) * 0.16F; // 轻微上下坡度
-
-				float reach = halfLen + bendAmp + radius + 2.0F;
-				int x0 = Math.max(baseX, floorInt(midX - reach));
-				int x1 = Math.min(baseX + 15, floorInt(midX + reach));
-				int z0 = Math.max(baseZ, floorInt(midZ - reach));
-				int z1 = Math.min(baseZ + 15, floorInt(midZ + reach));
+				int iR = (int) Math.ceil(rootR);
+				int x0 = Math.max(baseX, sx - iR);
+				int x1 = Math.min(baseX + 15, sx + iR);
+				int z0 = Math.max(baseZ, sz - iR);
+				int z1 = Math.min(baseZ + 15, sz + iR);
 				if(x0 > x1 || z0 > z1) continue;
 
-				int layer = CoreboundMode.getLayerAtY(Math.round(midY));
-				Block floorCrust = (layer == 1) ? slag : ((layer == 2) ? slag : CoreboundBlocks.mantle_basalt);
-				if(floorCrust == null) floorCrust = slag;
-				Block wallAccent = (layer == 2) ? ringC : subl;
-				boolean hasLavaStream = (layer == 3) || (layer == 2 && hash2(tx, tz, 0x7B0BL) < 0.45F);
-
 				for(int wx = x0; wx <= x1; wx++) {
-					float rx = wx - midX;
+					int lx = wx - baseX;
+					float dx = wx - sx;
 					for(int wz = z0; wz <= z1; wz++) {
-						float rz = wz - midZ;
-						float u = rx * cosA + rz * sinA;
-						if(Math.abs(u) > halfLen) continue;
+						int lz = wz - baseZ;
+						float dz = wz - sz;
+						float dist = (float) Math.sqrt(dx * dx + dz * dz);
+						if(dist > rootR) continue;
 
-						// 隧道两端自然圆润收口
-						float endFade = 1.0F - (Math.abs(u) / halfLen);
-						float rLocal = radius * Math.min(1.0F, endFade * 3.2F);
-						if(rLocal < 1.3F) continue;
+						int c = (lx << 4) | lz;
+						int col = (lx << 12) | (lz << 8);
+						int topY = colL4VaultCeil[c];
+						// 顶部必须真实附着在穹顶实心岩层上
+						if(blocks[col | (topY + 1)] == null) continue;
 
-						float vCenter = (float) Math.sin(u * bendFreq) * bendAmp;
-						float v = (-rx * sinA + rz * cosA) - vCenter;
-						if(Math.abs(v) > rLocal + 1.2F) continue;
+						// 越靠近轴心垂得越长，呈陡峭倒锥长矛状
+						float taper = 1.0F - (dist / (rootR + 0.15F));
+						int colLen = Math.max(2, Math.round(taper * taper * dropLen + taper * 3.0F));
+						int tipY = Math.max(OUTER_CORE_SEA_LEVEL + 2, topY - colLen);
 
-						float yCenter = midY + u * pitchY;
-						int floorY = Math.max(52, floorInt(yCenter - rLocal * 0.48F));
-						int yTop = Math.min(246, (int) Math.ceil(yCenter + rLocal + 1.0F));
-						int col = ((wx - baseX) << 12) | ((wz - baseZ) << 8);
-
-						for(int wy = floorY; wy <= yTop; wy++) {
-							int idx = col | wy;
+						for(int y = topY; y >= tipY; y--) {
+							int idx = col | y;
 							Block cur = blocks[idx];
-							if(cur == ceilBedrock || cur == coreBedrock || cur == Blocks.lava) continue;
-
-							float dy = wy - yCenter;
-							float archDist = (v * v) / (rLocal * rLocal) + (dy * dy) / (rLocal * rLocal);
-							if(wy == floorY && Math.abs(v) <= rLocal * 0.88F) {
-								// 平坦冷却熔渣底板（中线偶带 1 格宽静止细熔岩溪）
-								if(hasLavaStream && Math.abs(v) < 0.72F) {
-									blocks[idx] = Blocks.lava;
+							if(cur == ceilBedrock || cur == coreBedrock) continue;
+							if(cur == null) {
+								float rMat = hash3(wx, y, wz, 0xC608L);
+								if(y <= tipY + 2 && rMat < 0.36F) {
+									blocks[idx] = volc;
+								} else if(rMat < 0.25F) {
+									blocks[idx] = obs;
 								} else {
-									blocks[idx] = floorCrust;
+									blocks[idx] = basalt;
 								}
-							} else if(wy > floorY && archDist < 0.96F) {
-								blocks[idx] = null;
-							} else if(wy > floorY && archDist < 1.28F && hash3(wx, wy, wz, 0x7B0CL) < 0.24F) {
-								blocks[idx] = wallAccent;
 							}
 						}
 					}
 				}
 			}
 		}
+	}
+
+	/**
+	 * 稀有跨层构造螺旋天坑 / 断层深井（约每 180–240 格一座，直径 14–22 格）：
+	 * <ul>
+	 *   <li>严格避开落日七号原点周围 72 格保护范围，且下界止于 Y=56（绝不击穿 L3 岩浆河床或破坏 L4 顶壳）；</li>
+	 *   <li>井壁内嵌螺旋阶梯岩架，玩家站在 L1 断层边探头可直望 60–100 格下方 L2 幽蓝晶海或 L3 赤红岩浆谷！</li>
+	 * </ul>
+	 */
+	private void carveInterLayerSinkholes(Block[] blocks, int baseX, int baseZ,
+			Block ceilBedrock, Block coreBedrock) {
+		Block subl  = CoreboundBlocks.sublimate_rock != null ? CoreboundBlocks.sublimate_rock : Blocks.stone;
+		Block ringC = CoreboundBlocks.ringwoodite_crystal != null ? CoreboundBlocks.ringwoodite_crystal : subl;
+		Block heavy = CoreboundBlocks.heavy_metal_vein != null ? CoreboundBlocks.heavy_metal_vein : subl;
+		Block pitch = CoreboundBlocks.pitchblende_vein != null ? CoreboundBlocks.pitchblende_vein : heavy;
+
+		int reach = 20;
+		int minCx = floorInt((baseX - reach) / (double) SINKHOLE_CELL);
+		int maxCx = floorInt((baseX + 15 + reach) / (double) SINKHOLE_CELL);
+		int minCz = floorInt((baseZ - reach) / (double) SINKHOLE_CELL);
+		int maxCz = floorInt((baseZ + 15 + reach) / (double) SINKHOLE_CELL);
+
+		for(int cx = minCx; cx <= maxCx; cx++) {
+			for(int cz = minCz; cz <= maxCz; cz++) {
+				if(hash2(cx, cz, 0x5101L) > 0.76F) continue; // ~76% 单元生成，平均间距 ~220 格
+
+				float sx = cx * SINKHOLE_CELL + 36.0F + hash2(cx, cz, 0x5102L) * (SINKHOLE_CELL - 72.0F);
+				float sz = cz * SINKHOLE_CELL + 36.0F + hash2(cx, cz, 0x5103L) * (SINKHOLE_CELL - 72.0F);
+				// 严格远离落日七号原点区域
+				if(Math.abs(sx) < 76.0F && Math.abs(sz) < 76.0F) continue;
+
+				float radius = 7.2F + hash2(cx, cz, 0x5104L) * 3.8F; // 直径 14.4~22 格
+				float phase  = hash2(cx, cz, 0x5105L) * 6.283185F;
+				float typeRoll = hash2(cx, cz, 0x5106L);
+
+				// 45% 贯通 L1↔L2，35% 贯通 L2↔L3，20% 超级深渊井直通 L1→L2→L3（下界止于 Y=56 绝不击穿 L3 河床）
+				int yTop, yBot;
+				if(typeRoll < 0.45F) {
+					yTop = 228; yBot = 128;
+				} else if(typeRoll < 0.80F) {
+					yTop = 160; yBot = 56;
+				} else {
+					yTop = 226; yBot = 56;
+				}
+
+				int bound = (int) Math.ceil(radius + 6.5F);
+				int x0 = Math.max(baseX, floorInt(sx - bound));
+				int x1 = Math.min(baseX + 15, (int) Math.ceil(sx + bound));
+				int z0 = Math.max(baseZ, floorInt(sz - bound));
+				int z1 = Math.min(baseZ + 15, (int) Math.ceil(sz + bound));
+				if(x0 > x1 || z0 > z1) continue;
+
+				for(int wx = x0; wx <= x1; wx++) {
+					int lx = wx - baseX;
+					int gx = lx >> 2;
+					float fx = (lx & 3) * 0.25F;
+
+					for(int wz = z0; wz <= z1; wz++) {
+						int lz = wz - baseZ;
+						int gz = lz >> 2;
+						float fz = (lz & 3) * 0.25F;
+						int col = (lx << 12) | (lz << 8);
+
+						for(int y = yBot; y <= yTop; y++) {
+							int idx = col | y;
+							Block cur = blocks[idx];
+							if(cur == ceilBedrock || cur == coreBedrock || cur == Blocks.lava || CoreboundBlocks.isCoreboundMoltenFluid(cur)) {
+								continue;
+							}
+
+							// 随高度缓慢螺旋偏移井心，呈天然断裂深井而非人工钻筒
+							float cyX = sx + (float) Math.sin(y * 0.042D + phase) * 4.2F;
+							float cyZ = sz + (float) Math.cos(y * 0.042D + phase) * 4.2F;
+							float dx = wx - cyX;
+							float dz = wz - cyZ;
+							float dist = (float) Math.sqrt(dx * dx + dz * dz);
+
+							// 上下端略微喇叭口收放，便于衔接上层裂谷与下层穹厅
+							float endFlare = 1.0F;
+							if(y > yTop - 10) endFlare = 0.72F + 0.28F * ((yTop - y) / 10.0F);
+							else if(y < yBot + 10) endFlare = 1.0F + 0.22F * (1.0F - (y - yBot) / 10.0F);
+
+							int gy = y >> 2;
+							float fy = (y & 3) * 0.25F;
+							float w = trilinear(coarseWarp, gx, gy, gz, fx, fy, fz);
+							float effR = radius * endFlare + (w - 0.5F) * 2.4F;
+
+							if(dist < effR) {
+								// 螺旋阶梯岩架：沿井壁内侧留出一条 2.5 格宽的盘旋天然岩阶
+								float theta = (float) Math.atan2(dz, dx);
+								float spiral = (float) Math.sin(y * 0.175F + theta + phase);
+								boolean isSpiralLedge = (dist > effR - 2.6F && spiral > 0.52F);
+								if(!isSpiralLedge) {
+									blocks[idx] = null;
+								}
+							} else if(dist < effR + 1.4F && cur != null && hash3(wx, y, wz, 0x5111L) < 0.28F) {
+								// 井壁断层露头矿带环
+								if(y >= 175) {
+									blocks[idx] = subl;
+								} else if(y >= 110) {
+									blocks[idx] = ringC;
+								} else {
+									blocks[idx] = (hash3(wx, y, wz, 0x5112L) < 0.35F) ? pitch : heavy;
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	/**
+	 * 在 L4 液态铁镍海面（Y=26）确定性生成高耸阶梯火山「水面结晶山岛」（保留已调优的 ~20% 稀有概率）：
+	 * <ul>
+	 *   <li>应力黑曜石壳 + 地幔玄武岩阶梯峭壁托出海面（顶至 Y=33..40），免潜海即可远距直视并登岛开采；</li>
+	 *   <li>岛缘富集火山凝晶岩，岛顶成簇露头稳定X晶体簇与星辉凝核矿脉。</li>
+	 * </ul>
+	 */
+	private void generateL4SurfaceCrystalIslands(Block[] blocks, int baseX, int baseZ) {
+		if(CoreboundBlocks.stress_obsidian == null) return;
+		Block obs          = CoreboundBlocks.stress_obsidian;
+		Block basalt       = CoreboundBlocks.mantle_basalt != null ? CoreboundBlocks.mantle_basalt : obs;
+		Block volc         = CoreboundBlocks.volcanic_crystal_ore != null ? CoreboundBlocks.volcanic_crystal_ore : obs;
+		Block xenCluster   = ModBlocks.xen_crystal_cluster;
+		Block starmetalOre = ModBlocks.ore_starmetal_nucleus;
+
+		int reach = 13;
+		int minCellX = floorInt((baseX - reach) / (double) GEODE_CELL);
+		int maxCellX = floorInt((baseX + 15 + reach) / (double) GEODE_CELL);
+		int minCellZ = floorInt((baseZ - reach) / (double) GEODE_CELL);
+		int maxCellZ = floorInt((baseZ + 15 + reach) / (double) GEODE_CELL);
+
+		for(int cx = minCellX; cx <= maxCellX; cx++) {
+			for(int cz = minCellZ; cz <= maxCellZ; cz++) {
+				if(hash2(cx, cz, 0xC401L) > 0.21F) continue; // ~21% 单元生成水面结晶山岛（保持已调半概率稀有度）
+				int gx = cx * GEODE_CELL + 10 + (int) (hash2(cx, cz, 0xC402L) * (GEODE_CELL - 20));
+				int gz = cz * GEODE_CELL + 10 + (int) (hash2(cx, cz, 0xC403L) * (GEODE_CELL - 20));
+				float radius = 7.0F + hash2(cx, cz, 0xC405L) * 4.2F; // 半径 7~11.2 格大型火山岛礁
+				int peakAbove = 7 + (int) (hash2(cx, cz, 0xC404L) * 6.5F); // 高出海面 7~13 格（顶至 Y=33..39）
+				int keelDepth = 5 + (int) (hash2(cx, cz, 0xC406L) * 4.0F); // 水下稳固火山吃水根
+
+				int iRad = (int) Math.ceil(radius * 1.25F) + 1;
+				int x0 = Math.max(baseX, gx - iRad);
+				int x1 = Math.min(baseX + 15, gx + iRad);
+				int z0 = Math.max(baseZ, gz - iRad);
+				int z1 = Math.min(baseZ + 15, gz + iRad);
+				if(x0 > x1 || z0 > z1) continue;
+
+				for(int wx = x0; wx <= x1; wx++) {
+					float dx = wx - gx;
+					for(int wz = z0; wz <= z1; wz++) {
+						float dz = wz - gz;
+						float dist = (float) Math.sqrt(dx * dx + dz * dz);
+						float ang = (float) Math.atan2(dz, dx);
+						// 锐利火山岩礁岸线
+						float edgeJitter = 0.80F + 0.26F * (float) Math.sin(ang * 3.0F + cx * 1.7F)
+								+ 0.16F * (float) Math.cos(ang * 5.0F - cz * 2.3F);
+						float effR = radius * edgeJitter;
+						if(dist > effR) continue;
+
+						int lx = wx - baseX;
+						int lz = wz - baseZ;
+						int c = (lx << 4) | lz;
+						int col = (lx << 12) | (lz << 8);
+						int maxCeil = Math.min(41, colL4VaultCeil[c] - 3);
+
+						float norm = 1.0F - (dist / effR);
+						// 阶梯状火山台地峰顶，视觉棱角远胜圆馒头
+						float rawRise = norm * norm * peakAbove + norm * 2.6F;
+						int steppedRise = Math.max(1, floorInt(rawRise * 0.52F) * 2 + (norm > 0.72F ? 1 : 0));
+						int topY = Math.min(maxCeil, OUTER_CORE_SEA_LEVEL + steppedRise);
+						int botY = Math.max(11, OUTER_CORE_SEA_LEVEL - Math.max(1, Math.round(norm * keelDepth + 1.0F)));
+
+						for(int wy = botY; wy <= topY; wy++) {
+							int idx = col | wy;
+							if(wy <= OUTER_CORE_SEA_LEVEL) {
+								blocks[idx] = basalt;
+							} else if(wy == topY) {
+								float rOre = hash3(wx, wy, wz, 0xC411L);
+								if(starmetalOre != null && norm > 0.42F && rOre < 0.15F) {
+									blocks[idx] = starmetalOre;
+								} else if(norm <= 0.60F && rOre < 0.28F) {
+									blocks[idx] = volc;
+								} else {
+									blocks[idx] = obs;
+								}
+							} else {
+								float rBody = hash3(wx, wy, wz, 0xC412L);
+								blocks[idx] = (rBody < 0.18F) ? volc : ((rBody < 0.64F) ? obs : basalt);
+							}
+						}
+
+						int surfaceAbove = topY + 1;
+						if(surfaceAbove <= colL4VaultCeil[c]) {
+							for(int cy = surfaceAbove; cy <= Math.min(colL4VaultCeil[c], topY + 3); cy++) {
+								if(blocks[col | cy] != CoreboundBlocks.ceiling_bedrock) {
+									blocks[col | cy] = null;
+								}
+							}
+							Block host = blocks[col | topY];
+							if(xenCluster != null && host == obs && norm > 0.26F
+									&& hash3(wx, surfaceAbove, wz, 0xC409L) < 0.18F) {
+								blocks[col | surfaceAbove] = xenCluster;
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// =========================================================================
+	// Pass 5：四层壁面矿脉富集（含 L3 陡崖斜贯矿带）、L4 地核裂隙、克制微地貌点缀
+	// =========================================================================
+
+	private void enrichWallsAndMicroDecor(Block[] blocks, byte[] metas, int baseX, int baseZ,
+			Block vesicularRock, Block sublimateRock, Block ringRock, Block ringCrystal, Block silicateSlag,
+			Block shale, Block heavyVein, Block pitchVein, Block coreBedrock,
+			Block subCluster, Block ringSpire, Block shaleSpike, Block emberSpire) {
+		for(int lx = 0; lx < 16; lx++) {
+			int wx = baseX + lx;
+			for(int lz = 0; lz < 16; lz++) {
+				int wz = baseZ + lz;
+				int c = (lx << 4) | lz;
+				int colOffset = (lx << 12) | (lz << 8);
+				float strataPhase = colStrataPhase[c];
+
+				for(int y = 5; y < 248; y++) {
+					int idx = colOffset | y;
+					Block b = blocks[idx];
+
+					if(b != null) {
+						// L4 底板熔融铁镍海下嵌入地核裂隙
+						if(y == 5) {
+							if(b == coreBedrock && CoreboundBlocks.isCoreboundMoltenFluid(blocks[idx + 1])) {
+								if(ModBlocks.core_fissure != null && hash2(wx, wz, 0xA404L) < 0.008F) {
+									blocks[idx] = ModBlocks.core_fissure;
+								}
+							}
+							continue;
+						}
+
+						boolean exposedVert = (blocks[idx - 1] == null || blocks[idx + 1] == null);
+						boolean exposedHoriz = false;
+						if(!exposedVert) {
+							if(lx > 0 && blocks[((lx - 1) << 12) | (lz << 8) | y] == null) exposedHoriz = true;
+							else if(lx < 15 && blocks[((lx + 1) << 12) | (lz << 8) | y] == null) exposedHoriz = true;
+							else if(lz > 0 && blocks[(lx << 12) | ((lz - 1) << 8) | y] == null) exposedHoriz = true;
+							else if(lz < 15 && blocks[(lx << 12) | ((lz + 1) << 8) | y] == null) exposedHoriz = true;
+						}
+						if(!exposedVert && !exposedHoriz) continue;
+
+						// L1 断层顶板与崖壁富集热蚀凝华岩
+						if(b == vesicularRock && (blocks[idx - 1] == null || exposedHoriz)) {
+							if(hash3(wx, y, wz, 0xA101L) < 0.22F) {
+								blocks[idx] = sublimateRock;
+							}
+						}
+						// L2 沿倾斜矿带在穹厅壁面富集发光含水林伍德石（营造深暗与幽蓝反差）
+						else if(b == ringRock) {
+							float l2Ribbon = (float) Math.sin((y + strataPhase * 0.65F) * 0.42F);
+							if(l2Ribbon > 0.78F && hash3(wx, y, wz, 0xA202L) < 0.34F) {
+								blocks[idx] = ringCrystal;
+							}
+						}
+						// L3 垂直深渊陡崖斜贯重晶脉岩与发光沥青铀钍矿带（一眼震撼的深地矿脉墙！）
+						else if(b == shale && y >= 55 && y <= 104) {
+							float vHeavy = (float) Math.sin((y + wx * 0.16F - wz * 0.12F) * 0.26F);
+							float vPitch = (float) Math.sin((y - wx * 0.13F + wz * 0.17F + 9.0F) * 0.22F);
+							if(vHeavy > 0.84F && hash3(wx, y, wz, 0xA301L) < 0.62F) {
+								blocks[idx] = heavyVein;
+							} else if(vPitch > 0.89F && y < 94 && hash3(wx, y, wz, 0xA302L) < 0.52F) {
+								blocks[idx] = pitchVein;
+							}
+						}
+						continue;
+					}
+
+					if(y <= 5) continue;
+
+					// b == null：空腔内空气，克制稀疏点缀四层截然不同剪影的微地貌
+					Block below = blocks[idx - 1];
+					Block above = blocks[idx + 1];
+					boolean solidBelow = isSolidDecorHost(below);
+					boolean solidAbove = isSolidDecorHost(above);
+					if(!solidBelow && !solidAbove) continue;
+
+					float rDecor = hash3(wx, y, wz, 0xE501L);
+					if(y >= 175) {
+						if(subCluster != null) {
+							if(solidAbove && rDecor < 0.032F) {
+								blocks[idx] = subCluster;
+								metas[idx] = 1;
+							} else if(solidBelow && rDecor > 0.976F) {
+								blocks[idx] = subCluster;
+								metas[idx] = 0;
+							}
+						}
+					} else if(y >= 110) {
+						if(ringSpire != null) {
+							boolean mineralAnchor = (below == ringCrystal || above == ringCrystal || below == silicateSlag);
+							float chance = mineralAnchor ? 0.095F : 0.015F;
+							if(rDecor < chance) {
+								blocks[idx] = ringSpire;
+								metas[idx] = (byte) (solidAbove && (!solidBelow || hash3(wx, y, wz, 0xE502L) < 0.45F) ? 1 : 0);
+							}
+						}
+					} else if(y >= 48) {
+						if(shaleSpike != null && rDecor < 0.026F) {
+							blocks[idx] = shaleSpike;
+							metas[idx] = (byte) (solidAbove && (!solidBelow || hash3(wx, y, wz, 0xE502L) < 0.35F) ? 1 : 0);
+						}
+					} else {
+						if(emberSpire != null) {
+							if(solidBelow && rDecor < 0.034F) {
+								blocks[idx] = emberSpire;
+								metas[idx] = 0;
+							} else if(solidAbove && rDecor > 0.980F) {
+								blocks[idx] = emberSpire;
+								metas[idx] = 1;
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// =========================================================================
+	// 几何与辅助函数
+	// =========================================================================
+
+	private static Block moltenCoreBlock() {
+		return CoreboundBlocks.iron_nickel_fluid != null ? CoreboundBlocks.iron_nickel_fluid : Blocks.lava;
+	}
+
+	private static boolean isSolidDecorHost(Block b) {
+		if(b == null || b == Blocks.lava || CoreboundBlocks.isCoreboundMoltenFluid(b)) return false;
+		if(b instanceof CoreboundBlocks.BlockCoreboundSpike) return false;
+		if(b == CoreboundBlocks.supercritical_vent || b == ModBlocks.xen_crystal_cluster) return false;
+		return true;
 	}
 
 	private static float distSqPointToSegment(float px, float py, float pz,
@@ -1475,14 +1833,29 @@ public class ChunkProviderCorebound implements IChunkProvider {
 		return cx * cx + cy * cy + cz * cz;
 	}
 
-	/** 寻找本列落在空腔 [y0, y1] 内的最低实心地板（上方必为空腔空气，杜绝悬空放置）。 */
-	private static int findCavityFloorInRange(Block[] blocks, int colOffset, int y0, int y1) {
+	private static float distSqPointToSegment2D(float px, float pz, float ax, float az, float bx, float bz) {
+		float abx = bx - ax, abz = bz - az;
+		float lenSq = abx * abx + abz * abz;
+		if(lenSq < 1.0E-5F) {
+			float dx = px - ax, dz = pz - az;
+			return dx * dx + dz * dz;
+		}
+		float t = ((px - ax) * abx + (pz - az) * abz) / lenSq;
+		if(t < 0.0F) t = 0.0F;
+		else if(t > 1.0F) t = 1.0F;
+		float cx = ax + abx * t - px;
+		float cz = az + abz * t - pz;
+		return cx * cx + cz * cz;
+	}
+
+	/** 寻找本列在 [y0, y1] 内的最低实心地板（上方必为空气，绝非熔液，杜绝悬空放置）。 */
+	private static int findFirstFloorInRange(Block[] blocks, int colOffset, int y0, int y1) {
 		int start = Math.max(6, y0);
 		int end = Math.min(246, y1);
 		for(int y = start; y <= end; y++) {
 			if(blocks[colOffset | y] == null) {
 				Block below = blocks[colOffset | (y - 1)];
-				if(below != null && below != Blocks.lava && below != Blocks.flowing_lava) {
+				if(below != null && below != Blocks.lava && !CoreboundBlocks.isCoreboundMoltenFluid(below)) {
 					return y - 1;
 				}
 				return -1;
@@ -1491,70 +1864,13 @@ public class ChunkProviderCorebound implements IChunkProvider {
 		return -1;
 	}
 
-	/** 从地板上方第一格空气向上扫描，返回空腔顶板实心方块的 Y 坐标。 */
-	private static int findCavityCeilingAbove(Block[] blocks, int colOffset, int firstAirY, int y1) {
-		int end = Math.min(249, y1 + 4);
+	/** 从地板上方第一格空气向上扫描，返回顶板实心方块的 Y 坐标。 */
+	private static int findCeilingAbove(Block[] blocks, int colOffset, int firstAirY, int maxY) {
+		int end = Math.min(249, maxY);
 		for(int y = firstAirY; y <= end; y++) {
 			if(blocks[colOffset | y] != null) return y;
 		}
 		return end;
-	}
-
-	/**
-	 * 在 L4 确定性雕刻中空「虚空应力晶洞」（应力黑曜石球壳 + 内壁稳定X晶体簇）。
-	 */
-	private void generateL4VoidStressGeodes(Block[] blocks, int baseX, int baseZ) {
-		if(CoreboundBlocks.stress_obsidian == null) return;
-		Block shell = CoreboundBlocks.stress_obsidian;
-		Block xenCluster = ModBlocks.xen_crystal_cluster;
-
-		int minCellX = floorInt((baseX - 8) / (double) GEODE_CELL);
-		int maxCellX = floorInt((baseX + 23) / (double) GEODE_CELL);
-		int minCellZ = floorInt((baseZ - 8) / (double) GEODE_CELL);
-		int maxCellZ = floorInt((baseZ + 23) / (double) GEODE_CELL);
-
-		for(int cx = minCellX; cx <= maxCellX; cx++) {
-			for(int cz = minCellZ; cz <= maxCellZ; cz++) {
-				if(hash2(cx, cz, 0xC401L) > 0.22F) continue;
-				int gx = cx * GEODE_CELL + 8 + (int) (hash2(cx, cz, 0xC402L) * (GEODE_CELL - 16));
-				int gz = cz * GEODE_CELL + 8 + (int) (hash2(cx, cz, 0xC403L) * (GEODE_CELL - 16));
-				int gy = 18 + (int) (hash2(cx, cz, 0xC404L) * 18.0F);
-				int outerR = 5 + (int) (hash2(cx, cz, 0xC405L) * 2.5F);
-				int innerR = outerR - 2;
-
-				int x0 = Math.max(baseX, gx - outerR);
-				int x1 = Math.min(baseX + 15, gx + outerR);
-				int z0 = Math.max(baseZ, gz - outerR);
-				int z1 = Math.min(baseZ + 15, gz + outerR);
-				int y0 = Math.max(6, gy - outerR);
-				int y1 = Math.min(44, gy + outerR);
-
-				float outerSq = outerR * outerR;
-				float innerSq = innerR * innerR;
-				float crystalMinSq = (innerR - 1.15F) * (innerR - 1.15F);
-
-				for(int wx = x0; wx <= x1; wx++) {
-					int dx = wx - gx;
-					for(int wz = z0; wz <= z1; wz++) {
-						int dz = wz - gz;
-						int col = ((wx - baseX) << 12) | ((wz - baseZ) << 8);
-						for(int wy = y0; wy <= y1; wy++) {
-							int dy = wy - gy;
-							float d2 = dx * dx + dy * dy + dz * dz;
-							if(d2 > outerSq) continue;
-							int idx = col | wy;
-							if(d2 >= innerSq) {
-								blocks[idx] = shell;
-							} else if(xenCluster != null && d2 >= crystalMinSq && hash3(wx, wy, wz, 0xC409L) < 0.24F) {
-								blocks[idx] = xenCluster;
-							} else {
-								blocks[idx] = null;
-							}
-						}
-					}
-				}
-			}
-		}
 	}
 
 	@Override public boolean chunkExists(int chunkX, int chunkZ) { return true; }

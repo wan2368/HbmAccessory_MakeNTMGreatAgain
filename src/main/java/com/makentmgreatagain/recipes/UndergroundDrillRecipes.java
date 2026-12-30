@@ -147,14 +147,16 @@ public final class UndergroundDrillRecipes {
 	private static final Object REBUILD_LOCK = new Object();
 	private static volatile List<DrillRecipe> recipesSnapshot = Collections.emptyList();
 	private static volatile FluidType lastHydrateType = null;
+	private static volatile boolean lastCoreboundActive = false;
 
 	private UndergroundDrillRecipes() { }
 
-	/** 懒加载并自动感知 /ntmreload 流体对象重建（返回不可变快照，单人/局域网双线程并发读取安全）。 */
+	/** 懒加载并自动感知 /ntmreload 流体对象重建与落日七号存档切换（返回不可变快照，单人/局域网双线程并发读取安全）。 */
 	private static List<DrillRecipe> ensureBuilt() {
 		FluidType curHydrate = resolveFluid(ModFluids.METHANE_HYDRATE_MIX);
+		boolean curCorebound = com.makentmgreatagain.corebound.CoreboundSaveRecipeController.isActive();
 		List<DrillRecipe> snap = recipesSnapshot;
-		if(!snap.isEmpty() && curHydrate == lastHydrateType) return snap;
+		if(!snap.isEmpty() && curHydrate == lastHydrateType && curCorebound == lastCoreboundActive) return snap;
 		return rebuildInternal();
 	}
 
@@ -171,11 +173,100 @@ public final class UndergroundDrillRecipes {
 		FluidType ironLiquor = resolveFluid(ModFluids.IRON_EXTRACT_LIQUOR);
 		FluidType saltWater = resolveFluid(ModFluids.SALT_WATER);
 		FluidType hcl = HBMCompat.hcl();
+		boolean curCorebound = com.makentmgreatagain.corebound.CoreboundSaveRecipeController.isActive();
 		lastHydrateType = hydrateMix;
+		lastCoreboundActive = curCorebound;
 
 		Block porous = com.hbm.blocks.ModBlocks.stone_porous;
-		Block eelooPorous = ModBlocks.eeloo_porous_rock != null ? ModBlocks.eeloo_porous_rock : porous;
 		ItemStack porousStack = porous != null ? new ItemStack(porous, 1, 0) : null;
+
+		// 落日七号（Corebound）专属原位注液开采表（存档严格隔离，5 条路线各占唯一输入流体，绝不污染普通/欧罗巴存档）
+		if(curCorebound) {
+			FluidType so2 = resolveFluid(ModFluids.SULFUR_DIOXIDE);
+			FluidType cobaltLiquor = resolveFluid(ModFluids.COBALT_LIQUOR);
+			Block[] cbPorous = new Block[] { porous };
+
+			// D1：高压瓦斯蚀岩 — 500 mB 蒸汽 → 350 mB 水 + 600~800 mB 天然气（4% 采空）
+			if(com.makentmgreatagain.corebound.CoreboundBlocks.gas_cavity_rock != null
+					&& Fluids.STEAM != null && Fluids.WATER != null && Fluids.GAS != null) {
+				built.add(new DrillRecipe(
+						"corebound_gas_cavity",
+						new Block[] { com.makentmgreatagain.corebound.CoreboundBlocks.gas_cavity_rock }, -1,
+						cbPorous, null,
+						new ItemStack[] { new ItemStack(com.makentmgreatagain.corebound.CoreboundBlocks.gas_cavity_rock, 1, 0) },
+						porousStack,
+						Fluids.STEAM, 500,
+						Fluids.WATER, 350, 350,
+						Fluids.GAS, 600, 800,
+						0.04D, true));
+			}
+
+			// D2：含水林伍德石 — 400 mB 二氧化硫 → 1200~1600 mB 水 + 400~500 mB 富铁萃液（8% 采空）
+			if(com.makentmgreatagain.corebound.CoreboundBlocks.ringwoodite_crystal != null
+					&& so2 != Fluids.NONE && Fluids.WATER != null && ironLiquor != Fluids.NONE) {
+				built.add(new DrillRecipe(
+						"corebound_ringwoodite",
+						new Block[] { com.makentmgreatagain.corebound.CoreboundBlocks.ringwoodite_crystal }, -1,
+						cbPorous, null,
+						new ItemStack[] { new ItemStack(com.makentmgreatagain.corebound.CoreboundBlocks.ringwoodite_crystal, 1, 0) },
+						porousStack,
+						so2, 400,
+						Fluids.WATER, 1200, 1600,
+						ironLiquor, 400, 500,
+						0.08D, false));
+			}
+
+			// D3：热蚀凝华岩 — 1000 mB 硫酸 → 500 mB 水 + 500 mB 富铜萃液（10% 采空）
+			if(com.makentmgreatagain.corebound.CoreboundBlocks.sublimate_rock != null
+					&& Fluids.SULFURIC_ACID != null && Fluids.WATER != null && copperLiquor != Fluids.NONE) {
+				built.add(new DrillRecipe(
+						"corebound_sublimate",
+						new Block[] { com.makentmgreatagain.corebound.CoreboundBlocks.sublimate_rock }, -1,
+						cbPorous, null,
+						new ItemStack[] { new ItemStack(com.makentmgreatagain.corebound.CoreboundBlocks.sublimate_rock, 1, 0) },
+						porousStack,
+						Fluids.SULFURIC_ACID, 1000,
+						Fluids.WATER, 500, 500,
+						copperLiquor, 500, 500,
+						0.10D, false));
+			}
+
+			// D4：深地石墨页岩 — 200 mB 热蒸汽 → 500 mB 水 + 1000 mB 合成气（10% 采空）
+			if(com.makentmgreatagain.corebound.CoreboundBlocks.graphite_shale != null
+					&& Fluids.HOTSTEAM != null && Fluids.WATER != null && Fluids.SYNGAS != null) {
+				built.add(new DrillRecipe(
+						"corebound_graphite_shale",
+						new Block[] { com.makentmgreatagain.corebound.CoreboundBlocks.graphite_shale }, -1,
+						cbPorous, null,
+						new ItemStack[] { new ItemStack(com.makentmgreatagain.corebound.CoreboundBlocks.graphite_shale, 1, 0) },
+						porousStack,
+						Fluids.HOTSTEAM, 200,
+						Fluids.WATER, 500, 500,
+						Fluids.SYNGAS, 1000, 1000,
+						0.10D, true));
+			}
+
+			// D5：深地重晶脉岩 — 1000 mB 硝酸 → 500 mB 水 + 500~650 mB 钴料液（10% 采空）
+			if(com.makentmgreatagain.corebound.CoreboundBlocks.heavy_metal_vein != null
+					&& Fluids.NITRIC_ACID != null && Fluids.WATER != null && cobaltLiquor != Fluids.NONE) {
+				built.add(new DrillRecipe(
+						"corebound_heavy_metal",
+						new Block[] { com.makentmgreatagain.corebound.CoreboundBlocks.heavy_metal_vein }, -1,
+						cbPorous, null,
+						new ItemStack[] { new ItemStack(com.makentmgreatagain.corebound.CoreboundBlocks.heavy_metal_vein, 1, 0) },
+						porousStack,
+						Fluids.NITRIC_ACID, 1000,
+						Fluids.WATER, 500, 500,
+						cobaltLiquor, 500, 650,
+						0.10D, false));
+			}
+
+			List<DrillRecipe> immutable = Collections.unmodifiableList(built);
+			recipesSnapshot = immutable;
+			return immutable;
+		}
+
+		Block eelooPorous = ModBlocks.eeloo_porous_rock != null ? ModBlocks.eeloo_porous_rock : porous;
 		ItemStack eelooPorousStack = eelooPorous != null ? new ItemStack(eelooPorous, 1, 0) : porousStack;
 		Block[] dualPorous = (eelooPorous != null && eelooPorous != porous)
 				? new Block[] { porous, eelooPorous }

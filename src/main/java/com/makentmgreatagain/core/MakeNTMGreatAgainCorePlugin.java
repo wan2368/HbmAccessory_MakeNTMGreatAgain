@@ -4,7 +4,7 @@ import cpw.mods.fml.relauncher.IFMLLoadingPlugin;
 import java.util.Map;
 
 @IFMLLoadingPlugin.MCVersion("1.7.10")
-@IFMLLoadingPlugin.TransformerExclusions({"com.makentmgreatagain.core"})
+@IFMLLoadingPlugin.TransformerExclusions({"com.makentmgreatagain.core."})
 public class MakeNTMGreatAgainCorePlugin implements IFMLLoadingPlugin {
 
 	@Override
@@ -28,7 +28,8 @@ public class MakeNTMGreatAgainCorePlugin implements IFMLLoadingPlugin {
 				"com.makentmgreatagain.core.ChemthrowerFluidTransformer",
 				"com.makentmgreatagain.core.SerializableRecipeTransformer",
 				"com.makentmgreatagain.core.PerfNetworkTransformer",
-				"com.makentmgreatagain.core.PerfCpuTransformer"
+				"com.makentmgreatagain.core.PerfCpuTransformer",
+				"com.makentmgreatagain.core.CoreboundThermalTransformer"
 		};
 	}
 

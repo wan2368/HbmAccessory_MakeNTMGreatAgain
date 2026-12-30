@@ -133,9 +133,13 @@ public final class EuropaMachineEnvHook {
 
 	// ---- 1. 冷却塔全局禁用 ----
 
-	/** 由 ASM 注入 {@link TileEntityCondenser#extraCondition(int)}：欧罗巴内禁用辅助/大型冷却塔，保留闭式冷凝器。 */
+	/** 由 ASM 注入 {@link TileEntityCondenser#extraCondition(int)}：欧罗巴内禁用辅助/大型冷却塔；落日七号中 ≥150°C 过热停机所有冷凝器/冷却塔。 */
 	public static boolean isBlockedCoolingTower(TileEntity te) {
 		if(te == null || te.getWorldObj() == null) return false;
+		if(com.makentmgreatagain.corebound.CoreboundMode.isServerSaveActive()
+				&& com.makentmgreatagain.corebound.CoreboundThermalEngine.isMachineOverheatPaused(te)) {
+			return true;
+		}
 		if(!EuropaLostMode.isEuropaWorld(te.getWorldObj())) return false;
 		return (te instanceof TileEntityTowerSmall) || (te instanceof TileEntityTowerLarge);
 	}
@@ -175,10 +179,14 @@ public final class EuropaMachineEnvHook {
 				|| te instanceof TileEntityIndustrialBrewer;
 	}
 
-	/** 检查精密/化工机器当前是否处于允许运行的环境（非欧罗巴恒为 true；欧罗巴内需处于达标洁净室或航天版原生可呼吸室内）。 */
+	/** 检查精密/化工机器当前是否处于允许运行的环境（欧罗巴需达标洁净室；落日七号需未达到 ≥150°C 过热停机态）。 */
 	public static boolean canOperatePrecisionOrChem(TileEntity te) {
 		if(te == null || te.getWorldObj() == null || te.getWorldObj().isRemote) return true;
 		World world = te.getWorldObj();
+		if(com.makentmgreatagain.corebound.CoreboundMode.isServerSaveActive()
+				&& com.makentmgreatagain.corebound.CoreboundThermalEngine.isMachineOverheatPaused(te)) {
+			return false;
+		}
 		if(!EuropaLostMode.isEuropaWorld(world)) return true;
 		EuropaRoomAtmosphere room = EuropaCleanRoomManager.getRoomAtmosphereAtColumn(world, te.xCoord, te.yCoord, te.zCoord, 1);
 		if(room != null) {

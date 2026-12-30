@@ -90,6 +90,10 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase
 		}
 	}
 
+	/** 室外未建压时按指数退避节流 tryActivateRoomAt，防止落日七号大量室外岩气采集机刷爆 110k 格洞穴 BFS 配额。 */
+	private int roomRetryCooldown = -1;
+	private int roomRetryBackoff = 20;
+
 	@Override
 	public void updateEntity() {
 		if(worldObj == null) return;
@@ -98,7 +102,14 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase
 			this.setupAllPorts(getPorts());
 			this.updatePortPIFIFO();
 
-			// 落日七号：放置于密闭舱内自动锚定，且首次未配置时默认指向专属「地心岩气」
+			if(this.roomRetryCooldown < 0) {
+				// 坐标错峰初始冷却（0..39 tick），杜绝多台机器在同一 tick 扎堆 BFS
+				this.roomRetryCooldown = Math.abs((xCoord * 31) ^ zCoord) % 40;
+			} else if(this.roomRetryCooldown > 0) {
+				this.roomRetryCooldown--;
+			}
+
+			// 落日七号：首次未配置时默认指向专属「地心岩气」；未通电时也按指数退避锚定密闭室
 			if(CoreboundMode.isCoreboundWorld(worldObj)) {
 				if(!this.userConfigured && this.compair != null && this.compair.getTankType() == Fluids.AIR) {
 					this.compair.setTankType(getCoreboundRockGas());
@@ -106,11 +117,8 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase
 					this.userConfigured = true;
 					this.markDirty();
 				}
-				if(worldObj.getTotalWorldTime() % 20L == 0L && findRoomAtmosphere(worldObj, xCoord, yCoord, zCoord) == null) {
-					EuropaRoomAtmosphere anchored = EuropaCleanRoomManager.tryActivateRoomAt(worldObj, xCoord, yCoord + 1, zCoord);
-					if(anchored == null) {
-						EuropaCleanRoomManager.tryActivateRoomAt(worldObj, xCoord, yCoord, zCoord);
-					}
+				if(this.roomRetryCooldown <= 0 && findRoomAtmosphere(worldObj, xCoord, yCoord, zCoord) == null) {
+					tryActivateRoomThrottled(this.compair != null ? this.compair.getTankType() : null);
 				}
 			}
 
@@ -193,11 +201,11 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase
 				return BLOCKED_POLLUTING;
 			}
 			EuropaRoomAtmosphere room = findRoomAtmosphere(worldObj, xCoord, yCoord, zCoord);
-			if(room == null && toExtract > 0) {
-				room = EuropaCleanRoomManager.tryActivateRoomAt(worldObj, xCoord, yCoord + 1, zCoord);
-				if(room == null) {
-					room = EuropaCleanRoomManager.tryActivateRoomAt(worldObj, xCoord, yCoord, zCoord);
-				}
+			if(room != null) {
+				this.roomRetryBackoff = 20;
+				this.roomRetryCooldown = 0;
+			} else if(toExtract > 0 && this.roomRetryCooldown <= 0) {
+				room = tryActivateRoomThrottled(target);
 			}
 			if(room != null && room.isAcidMistCleared()) {
 				if(!room.canExtractFluid(target)) {
@@ -277,7 +285,10 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase
 			FluidType rockGas = getCoreboundRockGas();
 			if(target == rockGas) {
 				if(toExtract > 0) {
-					this.compair.setFill(Math.min(this.compair.getMaxFill(), this.compair.getFill() + toExtract));
+					float mult = com.makentmgreatagain.corebound.CoreboundPhenomenaManager.getOutdoorRockGasIntakeMultiplier(
+							worldObj, xCoord, yCoord, zCoord);
+					int gain = (mult > 1.01F) ? Math.min(space, Math.round(MAX_EXTRACT_PER_TICK * mult)) : toExtract;
+					this.compair.setFill(Math.min(this.compair.getMaxFill(), this.compair.getFill() + gain));
 				}
 				return BLOCKED_NONE;
 			}
@@ -306,6 +317,24 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase
 			return BLOCKED_NONE;
 		}
 		return BLOCKED_NO_GAS;
+	}
+
+	private EuropaRoomAtmosphere tryActivateRoomThrottled(FluidType target) {
+		EuropaRoomAtmosphere room = EuropaCleanRoomManager.tryActivateRoomAt(worldObj, xCoord, yCoord + 1, zCoord);
+		// 落日七号专采地心岩气的室外机只探测 y+1 一次，不重复打两次 BFS
+		boolean outdoorRockGasMode = CoreboundMode.isCoreboundWorld(worldObj) && target == getCoreboundRockGas();
+		if(room == null && !outdoorRockGasMode) {
+			room = EuropaCleanRoomManager.tryActivateRoomAt(worldObj, xCoord, yCoord, zCoord);
+		}
+		if(room != null) {
+			this.roomRetryBackoff = 20;
+			this.roomRetryCooldown = 0;
+		} else {
+			int cap = outdoorRockGasMode ? 600 : 200; // 室外岩气机退避至 30s，彻底避免饿死真正气密舱激活
+			this.roomRetryCooldown = this.roomRetryBackoff;
+			this.roomRetryBackoff = Math.min(cap, this.roomRetryBackoff * 2);
+		}
+		return room;
 	}
 
 	private static EuropaRoomAtmosphere findRoomAtmosphere(World world, int x, int y, int z) {

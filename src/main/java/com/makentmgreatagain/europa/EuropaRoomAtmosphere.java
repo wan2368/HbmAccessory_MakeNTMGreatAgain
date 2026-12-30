@@ -474,8 +474,16 @@ public final class EuropaRoomAtmosphere {
 		return cachedInternalHeatC;
 	}
 
+	private float phaseChangeCoolingC = 0.0F;
+	private float ventLiquidCoolingC = 0.0F;
+	private float ventLiquidFloorTempC = 16.0F;
+	/** 落日七号专属相邻密闭舱共墙净传热（°C，正=隔壁热房串热，负=隔壁冷房散热；欧罗巴/普通档恒为 0）。 */
+	private float cachedSharedWallDeltaC = 0.0F;
+	/** 落日七号专属多台主动制冷机每秒累加冷量槽（支持同舱多台叠加，每秒结算并清零）。 */
+	private float machineCoolingAccumC = 0.0F;
+
 	public synchronized float getActiveCoolingDeltaC() {
-		return activeCoolingDeltaC;
+		return activeCoolingDeltaC + phaseChangeCoolingC + ventLiquidCoolingC;
 	}
 
 	public synchronized void setCachedThermalParams(float insulation, float internalHeatDeltaC) {
@@ -484,20 +492,73 @@ public final class EuropaRoomAtmosphere {
 		this.thermalParamsInitialized = true;
 	}
 
-	/** 供舱室热交换制冷机每秒注入主动降温能力（°C 等效冷量，自动自然衰减，避免停机后永久制冷）。 */
+	public synchronized void setCachedSharedWallDeltaC(float deltaC) {
+		if(Float.isNaN(deltaC) || Float.isInfinite(deltaC)) deltaC = 0.0F;
+		this.cachedSharedWallDeltaC = Math.max(-120.0F, Math.min(120.0F, deltaC));
+	}
+
+	public synchronized float getCachedSharedWallDeltaC() {
+		return cachedSharedWallDeltaC;
+	}
+
+	/** 供舱室热交换制冷机/蒸发冷却每秒注入主动降温能力（取最大值语义，兼容旧调用，自动自然衰减）。 */
 	public synchronized void applyActiveCoolingDelta(float coolingDeltaC) {
 		if(coolingDeltaC > this.activeCoolingDeltaC) {
-			this.activeCoolingDeltaC = Math.min(180.0F, coolingDeltaC);
+			this.activeCoolingDeltaC = Math.min(200.0F, coolingDeltaC);
 		}
+	}
+
+	/**
+	 * 供落日七号多台主动制冷机每秒叠加注入冷量（同舱多台制冷机线性叠加，封顶 200°C，停机自然衰减）。
+	 */
+	public synchronized void addMachineCoolingDelta(float coolingDeltaC) {
+		if(coolingDeltaC <= 0.0F) return;
+		this.machineCoolingAccumC = Math.min(200.0F, this.machineCoolingAccumC + coolingDeltaC);
+	}
+
+	/** 供室内干冰块/冰/浮冰等消耗型相变冷源每秒刷新吸热冷量（封顶 45°C，移走后自动衰减）。 */
+	public synchronized void setPhaseChangeCoolingC(float coolingDeltaC) {
+		this.phaseChangeCoolingC = Math.max(0.0F, Math.min(45.0F, coolingDeltaC));
+	}
+
+	/**
+	 * 供可调节通风口喷注低于室温的液态流体叠加瞬时汽化/显热冷却（封顶 70°C，停喷自然衰减）：
+	 * 严守热力学底线，单靠液态流体喷淋绝不会把室温拉到低于流体自身温度（fluidTempC）。
+	 */
+	public synchronized void addVentLiquidCooling(float coolingDeltaC, float fluidTempC) {
+		if(coolingDeltaC <= 0.0F) return;
+		float clampedFloor = Math.max(16.0F, fluidTempC);
+		if(this.ventLiquidCoolingC < 0.5F || clampedFloor < this.ventLiquidFloorTempC) {
+			this.ventLiquidFloorTempC = clampedFloor;
+		} else {
+			// 多流体混合喷淋时按权重平滑追踪流体最低温底线
+			this.ventLiquidFloorTempC += (clampedFloor - this.ventLiquidFloorTempC) * 0.25F;
+		}
+		this.ventLiquidCoolingC = Math.min(70.0F, this.ventLiquidCoolingC + coolingDeltaC);
 	}
 
 	/** 每秒推进一次落日七号密闭室动态热平衡。 */
 	public synchronized void stepDynamicTempSecond(float outdoorTempC) {
+		if(this.machineCoolingAccumC > 0.0F) {
+			this.activeCoolingDeltaC = Math.min(200.0F, Math.max(this.activeCoolingDeltaC, this.machineCoolingAccumC));
+			this.machineCoolingAccumC = 0.0F;
+		}
 		float ambientBaseline = 22.0F;
 		float heatInfiltration = (outdoorTempC - ambientBaseline) * (1.0F - cachedInsulation);
-		float targetTemp = ambientBaseline + heatInfiltration + cachedInternalHeatC - activeCoolingDeltaC;
-		if(targetTemp < 16.0F) targetTemp = 16.0F;
-		if(targetTemp > outdoorTempC + 80.0F) targetTemp = outdoorTempC + 80.0F;
+		float baseTarget = ambientBaseline + heatInfiltration + cachedInternalHeatC + cachedSharedWallDeltaC
+				- activeCoolingDeltaC - phaseChangeCoolingC;
+		if(baseTarget < 16.0F) baseTarget = 16.0F;
+
+		// 液态通风口喷淋冷却受流体自身温度下限约束（例如 20°C 水绝不能把房间冻到 16°C）
+		float targetTemp = baseTarget;
+		if(this.ventLiquidCoolingC > 0.05F) {
+			float ventFloor = Math.max(16.0F, this.ventLiquidFloorTempC);
+			if(baseTarget > ventFloor) {
+				targetTemp = Math.max(ventFloor, baseTarget - this.ventLiquidCoolingC);
+			}
+		}
+		float maxCap = Math.max(outdoorTempC + 80.0F, cachedSharedWallDeltaC > 0.5F ? 260.0F : (outdoorTempC + 80.0F));
+		if(targetTemp > maxCap) targetTemp = maxCap;
 
 		if(Float.isNaN(this.dynamicTempC)) {
 			// 新建或刚封好的密闭室从室外温度起步，随后平滑降温/平衡
@@ -505,9 +566,16 @@ public final class EuropaRoomAtmosphere {
 		} else {
 			this.dynamicTempC += (targetTemp - this.dynamicTempC) * 0.14F;
 		}
-		// 主动制冷量自然衰减，必须持续运行制冷机才能压住 L3–L4 极热
+		// 主动制冷、相变冷源与液态喷淋冷量自然衰减，必须持续供冷才能压住深层极热
 		this.activeCoolingDeltaC *= 0.85F;
 		if(this.activeCoolingDeltaC < 0.1F) this.activeCoolingDeltaC = 0.0F;
+		this.phaseChangeCoolingC *= 0.55F;
+		if(this.phaseChangeCoolingC < 0.1F) this.phaseChangeCoolingC = 0.0F;
+		this.ventLiquidCoolingC *= 0.88F;
+		if(this.ventLiquidCoolingC < 0.1F) {
+			this.ventLiquidCoolingC = 0.0F;
+			this.ventLiquidFloorTempC = 16.0F;
+		}
 	}
 
 	private float sumOtherGasesLocked() {

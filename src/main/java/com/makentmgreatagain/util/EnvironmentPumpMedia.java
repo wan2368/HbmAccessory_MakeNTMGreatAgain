@@ -114,11 +114,21 @@ public final class EnvironmentPumpMedia {
 		return (t == null || t == Fluids.NONE) ? saltType() : t;
 	}
 
+	/** 落日七号 L4 外核海专属熔融铁镍流体；未就绪时退化为岩浆 */
+	private static FluidType coreboundIronNickelType() {
+		FluidType t = ModFluids.COREBOUND_IRON_NICKEL == null ? null : ModFluids.COREBOUND_IRON_NICKEL.type;
+		return (t == null || t == Fluids.NONE) ? Fluids.LAVA : t;
+	}
+
 	/** Ⅰ 盐水 —— 产 盐水 16,000｜无输入｜实际 1,350 HE/t｜必须真的临水（八向环 ≥5 命中），否则退化产水 */
 	public static final Medium SALTWATER = add("saltwater", "saltwater", saltType(), 16_000, null, 0, 900, 1);
 
 	/** Ⅰ 酸腐核海水 —— 产 酸腐核海水 16,000｜无输入｜实际 1,350 HE/t｜欧罗巴失联 / Eeloo 星球专属 */
 	public static final Medium ACID_SEAWATER = add("acid_seawater", "acid_seawater", acidSeaType(), 16_000, null, 0, 900, 1);
+
+	/** Ⅴ 熔融铁镍流体 —— 产 熔融铁镍流体 2,000｜耗 冷凝胶 1,000｜实际 17,500 HE/t｜落日七号 L4 外核海专属（必须临近外核熔融铁镍海） */
+	public static final Medium COREBOUND_IRON_NICKEL = add("corebound_iron_nickel", "corebound_iron_nickel",
+			coreboundIronNickelType(), 2_000, Fluids.CRYOGEL, 1_000, 5_000, 5);
 
 	/** Ⅱ 木油 —— 产 木油 8,000｜耗 水 2,000｜实际 2,000 HE/t（1,000 × 2.0） */
 	public static final Medium WOODOIL = add("woodoil", "woodoil", Fluids.WOODOIL, 8_000, Fluids.WATER, 2_000, 1_000, 2);
@@ -251,6 +261,7 @@ public final class EnvironmentPumpMedia {
 	 * 按群系走会抽出沥青 —— 玩家看到的分明是海。所以先看水，再看群系。
 	 */
 	public static Medium resolve(World world, int x, int y, int z) {
+		if(com.makentmgreatagain.corebound.CoreboundMode.isCoreboundWorld(world)) return COREBOUND_IRON_NICKEL;
 		if(com.makentmgreatagain.europa.EuropaLostMode.isEuropaWorld(world)) return ACID_SEAWATER;
 		if(openWater(world, x, y, z)) return SALTWATER;
 
@@ -260,6 +271,7 @@ public final class EnvironmentPumpMedia {
 	}
 
 	private static Medium resolveRaw(World world, int x, int y, int z) {
+		if(com.makentmgreatagain.corebound.CoreboundMode.isCoreboundWorld(world)) return COREBOUND_IRON_NICKEL;
 		if(com.makentmgreatagain.europa.EuropaLostMode.isEuropaWorld(world)) return ACID_SEAWATER;
 		int dim = world.provider.dimensionId;
 		if(dim == -1) return LAVA;
@@ -278,6 +290,7 @@ public final class EnvironmentPumpMedia {
 
 	/** 3×3 采样取多数票，避免群系边界来回跳变 */
 	public static Medium sample(World world, int x, int y, int z) {
+		if(com.makentmgreatagain.corebound.CoreboundMode.isCoreboundWorld(world)) return COREBOUND_IRON_NICKEL;
 		if(com.makentmgreatagain.europa.EuropaLostMode.isEuropaWorld(world)) return ACID_SEAWATER;
 
 		// 开阔水面优先于群系投票：海里的沙洲、小岛、礁石常常带着沙漠或沙滩群系，
@@ -352,6 +365,35 @@ public final class EnvironmentPumpMedia {
 		return false;
 	}
 
+	/**
+	 * 落日七号 L4 外核海临海校验：必须位于 L4 附近（Y ≤ 55）且正下方或 12 向环采样至少 3 向探到「熔融铁镍流体」，
+	 * 彻底杜绝在 L1–L3 旱地空抽外核流体。
+	 */
+	public static boolean nearCoreboundMoltenSea(World world, int x, int y, int z) {
+		if(world == null || y > com.makentmgreatagain.corebound.CoreboundMode.L4_MAX_Y + 8) return false;
+		if(columnHasCoreboundMolten(world, x, y, z)) return true;
+		int hits = 0;
+		for(int[] d : RING) {
+			if(columnHasCoreboundMolten(world, x + d[0], y, z + d[1])) {
+				hits++;
+				if(hits >= 3) return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean columnHasCoreboundMolten(World world, int x, int y, int z) {
+		if(!world.blockExists(x, Math.max(1, y), z)) return false;
+		for(int dy = -16; dy <= 4; dy++) {
+			int wy = y + dy;
+			if(wy < 5 || wy > 56) continue;
+			if(com.makentmgreatagain.corebound.CoreboundBlocks.isCoreboundMoltenFluid(world.getBlock(x, wy, z))) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private static String normalize(String name) {
 		if(name == null) return "";
 		String s = name;
@@ -362,8 +404,9 @@ public final class EnvironmentPumpMedia {
 
 	// ---------------- 高度惩罚 ----------------
 
-	/** 正常高度区间：主世界 45~75，下界 25~60，末地 40~80 */
+	/** 正常高度区间：落日七号 L4 为 6~44，主世界 45~75，下界 25~60，末地 40~80 */
 	public static int[] heightBand(World world) {
+		if(com.makentmgreatagain.corebound.CoreboundMode.isCoreboundWorld(world)) return new int[] {6, 44};
 		int dim = world.provider.dimensionId;
 		if(dim == -1) return new int[] {25, 60};
 		if(dim == 1) return new int[] {40, 80};

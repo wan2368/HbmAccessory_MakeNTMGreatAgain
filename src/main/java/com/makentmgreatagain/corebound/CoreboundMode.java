@@ -6,6 +6,8 @@ import cpw.mods.fml.common.FMLCommonHandler;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldType;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.fluids.Fluid;
+import net.minecraftforge.fluids.FluidRegistry;
 
 /**
  * 「地心失联：落日七号（Corebound）」模式统一入口、分层常量与维度判定层。
@@ -35,18 +37,24 @@ public final class CoreboundMode {
 	public static final int SPAWN_Z = CoreboundBaseBuilder.SPAWN_Z;
 
 	public static WorldType COREBOUND_SUNSET7;
+	public static Fluid FLUID_IRON_NICKEL;
 
 	private static boolean initialized = false;
 	/** 服务端当前加载存档是否为落日七号（普通存档/服务器恒为 false，用于全事件零开销短路隔离）。 */
 	private static volatile boolean serverSaveActive = false;
 	private static volatile int clientSyncedCoreboundDim = Integer.MIN_VALUE;
-	private static volatile boolean clientGuiShiftAltActive = false;
 	private static volatile byte clientStormPhase = 0;
 	private static volatile short clientStormSeconds = 0;
 	private static volatile short clientTempC = 24;
 	private static volatile float clientPressureBar = 1.01F;
 	private static volatile byte clientShelterMode = 0;
 	private static volatile byte clientAlertFlags = 0;
+	private static volatile byte clientQuakePhase = 0;
+	private static volatile short clientQuakeSeconds = 0;
+	private static volatile float clientQuakeIntensity = 0.0F;
+	private static volatile short clientFissureSeconds = 0;
+	private static volatile byte clientUpwellingPhase = 0;
+	private static volatile short clientUpwellingSeconds = 0;
 
 	private CoreboundMode() {}
 
@@ -62,23 +70,27 @@ public final class CoreboundMode {
 		clientSyncedCoreboundDim = inCorebound ? dimId : Integer.MIN_VALUE;
 	}
 
-	/** 仅在创建世界界面按住 Shift+Alt 点击世界类型按钮瞬间开启，平时隐藏「落日七号」世界类型。 */
-	public static void setClientGuiShiftAltActive(boolean active) {
-		clientGuiShiftAltActive = active;
-	}
-
+	/** 落日七号已改为正常可见世界类型，恒返回 true。 */
 	public static boolean isWorldTypeUnlockedInGui() {
-		return clientGuiShiftAltActive;
+		return true;
 	}
 
 	public static void setClientTelemetry(byte stormPhase, short stormSeconds, short tempC,
-			float pressureBar, byte shelterMode, byte alertFlags) {
+			float pressureBar, byte shelterMode, byte alertFlags,
+			byte quakePhase, short quakeSeconds, byte quakeIntensityByte, short fissureSeconds,
+			byte upwellingPhase, short upwellingSeconds) {
 		clientStormPhase = stormPhase;
 		clientStormSeconds = stormSeconds;
 		clientTempC = tempC;
 		clientPressureBar = pressureBar;
 		clientShelterMode = shelterMode;
 		clientAlertFlags = alertFlags;
+		clientQuakePhase = quakePhase;
+		clientQuakeSeconds = quakeSeconds;
+		clientQuakeIntensity = (quakeIntensityByte & 0xFF) / 100.0F;
+		clientFissureSeconds = fissureSeconds;
+		clientUpwellingPhase = upwellingPhase;
+		clientUpwellingSeconds = upwellingSeconds;
 	}
 
 	public static void clearClientSyncedState() {
@@ -89,6 +101,12 @@ public final class CoreboundMode {
 		clientPressureBar = 1.01F;
 		clientShelterMode = 0;
 		clientAlertFlags = 0;
+		clientQuakePhase = 0;
+		clientQuakeSeconds = 0;
+		clientQuakeIntensity = 0.0F;
+		clientFissureSeconds = 0;
+		clientUpwellingPhase = 0;
+		clientUpwellingSeconds = 0;
 	}
 
 	public static byte getClientStormPhase() { return clientStormPhase; }
@@ -97,14 +115,34 @@ public final class CoreboundMode {
 	public static float getClientPressureBar() { return clientPressureBar; }
 	public static byte getClientShelterMode() { return clientShelterMode; }
 	public static byte getClientAlertFlags() { return clientAlertFlags; }
+	public static byte getClientQuakePhase() { return clientQuakePhase; }
+	public static short getClientQuakeSeconds() { return clientQuakeSeconds; }
+	public static float getClientQuakeIntensity() { return clientQuakeIntensity; }
+	public static short getClientFissureSeconds() { return clientFissureSeconds; }
+	public static byte getClientUpwellingPhase() { return clientUpwellingPhase; }
+	public static short getClientUpwellingSeconds() { return clientUpwellingSeconds; }
 
-	/** 在 preInit 注册方块时调用：注册自定义世界类型与 Phase 1 地心方块。 */
+	/** 在 preInit 注册方块时调用：注册自定义世界类型、外核熔融铁镍流体与 Phase 1 地心方块。 */
 	public static void preInit() {
 		if(initialized) return;
 		initialized = true;
+
+		Fluid existing = FluidRegistry.getFluid("corebound_iron_nickel");
+		if(existing != null) {
+			FLUID_IRON_NICKEL = existing;
+		} else {
+			FLUID_IRON_NICKEL = new Fluid("corebound_iron_nickel")
+					.setDensity(7800)
+					.setViscosity(5500)
+					.setTemperature(3100)
+					.setLuminosity(15)
+					.setUnlocalizedName("corebound_iron_nickel");
+			FluidRegistry.registerFluid(FLUID_IRON_NICKEL);
+		}
+
 		COREBOUND_SUNSET7 = new WorldTypeCorebound(WORLD_TYPE_NAME);
 		CoreboundBlocks.init();
-		MakeNTMGreatAgain.LOG.info("[Corebound] Registered world type '" + WORLD_TYPE_NAME + "' and Phase 1 strata blocks.");
+		MakeNTMGreatAgain.LOG.info("[Corebound] Registered world type '" + WORLD_TYPE_NAME + "', molten iron-nickel fluid, and strata blocks.");
 	}
 
 	/** 在 init 阶段挂接事件总线（纯无怪拦截、外部矿/装饰屏蔽、安全出生校准、欧罗巴黑科技禁放、双端状态同步）。 */
@@ -120,9 +158,15 @@ public final class CoreboundMode {
 	public static boolean isCoreboundSave(World world) {
 		if(world == null || world.getWorldInfo() == null) return false;
 		WorldType wt = world.getWorldInfo().getTerrainType();
-		if(wt != null && ((COREBOUND_SUNSET7 != null && wt == COREBOUND_SUNSET7)
-				|| WORLD_TYPE_NAME.equalsIgnoreCase(wt.getWorldTypeName()))) {
-			return true;
+		if(wt != null) {
+			if((COREBOUND_SUNSET7 != null && wt == COREBOUND_SUNSET7)
+					|| WORLD_TYPE_NAME.equalsIgnoreCase(wt.getWorldTypeName())) {
+				return true;
+			}
+			String wtName = wt.getWorldTypeName();
+			if(wtName != null && !"default".equalsIgnoreCase(wtName)) {
+				return false;
+			}
 		}
 		return world.isRemote && clientSyncedCoreboundDim != Integer.MIN_VALUE;
 	}

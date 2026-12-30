@@ -118,6 +118,9 @@ public class CommonProxy {
         cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
                 com.makentmgreatagain.europa.EntityAcidFishHook.class,
                 "mnga_acid_fish_hook", 24, MakeNTMGreatAgain.instance, 64, 3, true);
+        cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
+                com.makentmgreatagain.corebound.ItemSunsetRose.EntitySunsetRoseItem.class,
+                "mnga_sunset_rose_item", 25, MakeNTMGreatAgain.instance, 64, 20, true);
     }
 
     /** 主初始化：注册本模组自己的合成配方（原版工作台配方，不依赖 HBM）。 */
@@ -522,9 +525,11 @@ public class CommonProxy {
 	public void setCoreboundClientState(boolean inCorebound, int dimensionId) {
 	}
 
-	/** 「地心失联：落日七号」环境遥测与地磁暴状态同步至客户端：专用服务端空实现。 */
+	/** 「地心失联：落日七号」环境遥测与自然现象状态同步至客户端：专用服务端空实现。 */
 	public void setCoreboundClientTelemetry(byte stormPhase, short stormSeconds, short tempC,
-			float pressureBar, byte shelterMode, byte alertFlags) {
+			float pressureBar, byte shelterMode, byte alertFlags,
+			byte quakePhase, short quakeSeconds, byte quakeIntensityByte, short fissureSeconds,
+			byte upwellingPhase, short upwellingSeconds) {
 	}
 
 	/** 判断给定实体是否为当前客户端本地玩家（专用服务端恒为 false）。 */

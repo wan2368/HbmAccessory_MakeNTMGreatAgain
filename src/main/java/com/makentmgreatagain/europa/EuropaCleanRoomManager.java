@@ -1894,8 +1894,9 @@ public final class EuropaCleanRoomManager {
 		EuropaRoomAtmosphere best = findRoomAtmosphereDirect(dim, x, y, z);
 		if(best != null) return best;
 
-		// 玩家穿行正压风幕气流格时，无痕继承相邻洁净室气池，避免穿过通道瞬间闪现室外酸雾或误报缺氧
-		if(y >= 0 && y <= 254 && world.blockExists(x, y, z)) {
+		// 玩家穿行正压风幕气流格时，无痕继承相邻洁净室气池（落日七号禁用正压风幕，直接跳过 2 次 getBlock）
+		if(!com.makentmgreatagain.corebound.CoreboundMode.isCoreboundWorld(world)
+				&& y >= 0 && y <= 254 && world.blockExists(x, y, z)) {
 			Block b0 = world.getBlock(x, y, z);
 			Block b1 = world.getBlock(x, y + 1, z);
 			if(b0 instanceof BlockAirCurtainField || b1 instanceof BlockAirCurtainField) {

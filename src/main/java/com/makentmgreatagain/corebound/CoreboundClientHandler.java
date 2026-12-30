@@ -14,6 +14,7 @@ import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
@@ -23,7 +24,10 @@ import net.minecraft.client.gui.GuiTextField;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.particle.EntityFX;
 import net.minecraft.client.resources.I18n;
+import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
 import net.minecraft.util.MathHelper;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldType;
@@ -53,10 +57,15 @@ public final class CoreboundClientHandler {
 
 	private static final Random RAND = new Random();
 	private static int ambientSoundCooldown = 120;
-	private static float stormFlickerAlpha = 0.0F;
+	private static int quakeRumbleCooldown = 0;
+	private static int gasDetectCooldown = 0;
+	private static float quakeShakeStrength = 0.0F;
+	private static boolean quakeAngleInjected = false;
+	private static EntityLivingBase quakeShakenEntity = null;
+	private static float appliedYawOff, appliedPitchOff, appliedCamYawOff;
 	private static World lastClientWorld = null;
 
-	// ---- 创建世界界面 Shift+Alt 隐藏世界类型解锁反射缓存 ----
+	// ---- 创建世界界面默认存档名同步反射缓存 ----
 	private static Field fSelectedIndex;
 	private static Field fWorldNameBox;
 	private static Field fLocalizedName;
@@ -94,49 +103,10 @@ public final class CoreboundClientHandler {
 		} catch(Throwable ignored) {}
 	}
 
-	/**
-	 * 监听创建世界界面世界类型按钮（id=5）：
-	 * 只有同时按住 Shift + Alt 点击时才解锁并直接切至「落日七号」，普通点击完全隐藏跳过。
-	 */
-	@SubscribeEvent
-	public void onCreateWorldInit(GuiScreenEvent.InitGuiEvent.Post event) {
-		if(event != null && event.gui instanceof GuiCreateWorld) {
-			// 每次打开创建世界界面强制锁定隐藏，防止异常跳转导致 Shift+Alt 标志残留
-			CoreboundMode.setClientGuiShiftAltActive(false);
-		}
-	}
-
-	@SubscribeEvent
-	public void onCreateWorldButtonPre(GuiScreenEvent.ActionPerformedEvent.Pre event) {
-		if(event == null || !(event.gui instanceof GuiCreateWorld) || event.button == null) return;
-		if(event.button.id != 5) {
-			CoreboundMode.setClientGuiShiftAltActive(false);
-			return;
-		}
-		boolean shift = GuiScreen.isShiftKeyDown();
-		boolean alt = Keyboard.isKeyDown(Keyboard.KEY_LMENU) || Keyboard.isKeyDown(Keyboard.KEY_RMENU);
-		if(shift && alt && CoreboundMode.COREBOUND_SUNSET7 != null) {
-			CoreboundMode.setClientGuiShiftAltActive(true);
-			ensureCreateWorldReflection();
-			if(fSelectedIndex != null) {
-				try {
-					int curIdx = fSelectedIndex.getInt(event.gui);
-					int targetId = CoreboundMode.COREBOUND_SUNSET7.getWorldTypeID();
-					// 若当前尚未选中落日七号，将索引预置到 targetId - 1，令原版 ++selectedIndex 一步精准落到落日七号
-					if(curIdx != targetId) {
-						fSelectedIndex.setInt(event.gui, targetId - 1);
-					}
-				} catch(Throwable ignored) {}
-			}
-		} else {
-			CoreboundMode.setClientGuiShiftAltActive(false);
-		}
-	}
-
+	/** 创建世界界面切换世界类型时，同步落日七号默认存档名（正常可见世界类型，无需 Shift+Alt）。 */
 	@SubscribeEvent
 	public void onCreateWorldButtonPost(GuiScreenEvent.ActionPerformedEvent.Post event) {
 		if(event == null || !(event.gui instanceof GuiCreateWorld)) return;
-		CoreboundMode.setClientGuiShiftAltActive(false);
 		syncCoreboundDefaultWorldName((GuiCreateWorld) event.gui);
 	}
 
@@ -178,19 +148,21 @@ public final class CoreboundClientHandler {
 				CoreboundMode.clearClientSyncedState();
 			}
 			initializedFog = false;
-			stormFlickerAlpha = 0.0F;
+			quakeShakeStrength = 0.0F;
 			return;
 		}
 		if(mc.theWorld != lastClientWorld) {
-			// 切换世界/服务器瞬间立即复位视觉状态，防止上一世界的雾效/闪屏残留到普通存档
+			// 切换世界/服务器瞬间立即复位视觉状态，防止上一世界的雾效/震动残留到普通存档
 			lastClientWorld = mc.theWorld;
 			initializedFog = false;
-			stormFlickerAlpha = 0.0F;
+			quakeShakeStrength = 0.0F;
 			ambientSoundCooldown = 120;
+			quakeRumbleCooldown = 0;
+			gasDetectCooldown = 0;
 		}
 		if(!CoreboundMode.isCoreboundWorld(mc.theWorld)) {
 			initializedFog = false;
-			stormFlickerAlpha = 0.0F;
+			quakeShakeStrength = 0.0F;
 			return;
 		}
 		if(mc.isGamePaused()) return;
@@ -200,8 +172,24 @@ public final class CoreboundClientHandler {
 		float y = (float) player.posY;
 		byte stormPhase = CoreboundMode.getClientStormPhase();
 		byte shelterMode = CoreboundMode.getClientShelterMode();
+		byte quakePhase = CoreboundMode.getClientQuakePhase();
+		byte upwellPhase = CoreboundMode.getClientUpwellingPhase();
 		boolean inDeepStorm = (stormPhase == CoreboundEnvironmentManager.STORM_ACTIVE
 				&& y < 110.0F && shelterMode == CoreboundEnvironmentManager.SHELTER_OUTDOOR);
+		boolean inL4Upwelling = (y < 54.0F && (upwellPhase == CoreboundPhenomenaManager.UPWELL_ACTIVE
+				|| upwellPhase == CoreboundPhenomenaManager.UPWELL_WARN));
+
+		// 平滑阻尼更新强沉浸地震晃动包络（随本轮随机震级缩放，气密室内减弱 30%）
+		float qIntensity = MathHelper.clamp_float(CoreboundMode.getClientQuakeIntensity(), 0.35F, 1.55F);
+		float targetShake = 0.0F;
+		if(quakePhase == CoreboundPhenomenaManager.QUAKE_P_WAVE) {
+			targetShake = 0.22F * qIntensity;
+		} else if(quakePhase == CoreboundPhenomenaManager.QUAKE_MAIN_SHOCK) {
+			float surge = 0.82F + 0.28F * MathHelper.sin(player.ticksExisted * 0.24F);
+			targetShake = ((shelterMode == CoreboundEnvironmentManager.SHELTER_ROOM) ? 0.70F : 1.00F) * qIntensity * surge;
+		}
+		quakeShakeStrength += (targetShake - quakeShakeStrength) * 0.16F;
+		if(quakeShakeStrength < 0.005F && targetShake == 0.0F) quakeShakeStrength = 0.0F;
 
 		// 1) 四层深度雾效目标计算
 		float targetR, targetG, targetB, targetFar;
@@ -227,19 +215,21 @@ public final class CoreboundClientHandler {
 			targetFar = 58.0F;
 		}
 
-		// 地磁暴期间 L3/L4 野外略微叠加紫红电磁脉冲雾
+		// L4 外核对流热涌期：炽红热光增强（仅 L4 生效）
+		if(inL4Upwelling) {
+			float pulse = 0.5F + 0.5F * MathHelper.sin(player.ticksExisted * 0.12F);
+			float gain = (upwellPhase == CoreboundPhenomenaManager.UPWELL_ACTIVE) ? 1.0F : 0.45F;
+			targetR = Math.min(0.46F, targetR + (0.12F + 0.05F * pulse) * gain);
+			targetG = Math.min(0.24F, targetG + 0.04F * gain);
+			targetFar = Math.min(targetFar, upwellPhase == CoreboundPhenomenaManager.UPWELL_ACTIVE ? 46.0F : 54.0F);
+		}
+
+		// 地磁暴期间 L3/L4 野外略微叠加紫红电磁脉冲雾（不闪烁 HUD/屏边）
 		if(inDeepStorm) {
 			float pulse = 0.5F + 0.5F * MathHelper.sin(player.ticksExisted * 0.18F);
 			targetR = Math.min(0.45F, targetR + 0.07F * pulse);
 			targetB = Math.min(0.45F, targetB + 0.10F * pulse);
 			targetFar = Math.min(targetFar, 50.0F);
-			if(RAND.nextInt(18) == 0) {
-				stormFlickerAlpha = 0.14F + RAND.nextFloat() * 0.10F;
-			} else {
-				stormFlickerAlpha *= 0.84F;
-			}
-		} else {
-			stormFlickerAlpha *= 0.80F;
 		}
 
 		if(!initializedFog) {
@@ -255,8 +245,239 @@ public final class CoreboundClientHandler {
 		// 2) 四层差异化空间粒子（纯自定义精确 RGB EntityFX 微粒，告别原版 reddust 偏色，零卡顿）
 		spawnAmbientLayerParticles(mc, world, player, y, inDeepStorm);
 
-		// 3) 低频地下环境声景（每 9~18 秒随机触发一次克制低频环境音）
+		// 3) 深地自然现象专项视觉与声景（地震落尘地鸣 / L4 外核热涌火星 / L2 黑烟囱喷柱 / 遥测仪高压气囊漏气听诊 / 高温热浪蒸腾）
+		tickQuakeClientEffects(mc, world, player, quakePhase, qIntensity);
+		if(inL4Upwelling) {
+			spawnL4UpwellingEmbers(mc, world, player, upwellPhase == CoreboundPhenomenaManager.UPWELL_ACTIVE);
+		}
+		if(CoreboundMode.getClientTempC() >= 150) {
+			spawnFloorHeatShimmer(mc, world, player, CoreboundMode.getClientTempC());
+		}
+		if(y >= 100.0F && y <= 185.0F && (player.ticksExisted % 6) == 0) {
+			tickNearbyVentPlumeVisuals(world, player);
+		}
+		tickHeldGasPocketAcousticDetector(world, player);
+
+		// 4) 低频地下环境声景（每 9~18 秒随机触发一次克制低频环境音）
 		tickAmbientSubterraneanSound(world, player, y, inDeepStorm);
+	}
+
+	private static void tickQuakeClientEffects(Minecraft mc, World world, EntityPlayer player, byte quakePhase, float qIntensity) {
+		if(quakePhase == CoreboundPhenomenaManager.QUAKE_CALM) {
+			quakeRumbleCooldown = 0;
+			return;
+		}
+		boolean mainShock = (quakePhase == CoreboundPhenomenaManager.QUAKE_MAIN_SHOCK);
+		// 顶板落尘微粒（随本轮震级增减）
+		int dustCount = mainShock ? Math.max(2, Math.round(5.0F * qIntensity)) : Math.max(1, Math.round(2.0F * qIntensity));
+		for(int i = 0; i < dustCount; i++) {
+			double px = player.posX + (RAND.nextDouble() - 0.5D) * 16.0D;
+			double py = player.posY + 2.5D + RAND.nextDouble() * 5.0D;
+			double pz = player.posZ + (RAND.nextDouble() - 0.5D) * 16.0D;
+			int bx = MathHelper.floor_double(px);
+			int by = MathHelper.floor_double(py);
+			int bz = MathHelper.floor_double(pz);
+			if(by > 5 && by < 250 && world.isAirBlock(bx, by, bz)) {
+				mc.effectRenderer.addEffect(new EntityCoreboundDustFX(world, px, py, pz,
+						(RAND.nextDouble() - 0.5D) * 0.03D, -0.08D - RAND.nextDouble() * 0.06D, (RAND.nextDouble() - 0.5D) * 0.03D,
+						0.62F, 0.58F, 0.52F, mainShock ? 0.65F : 0.48F, 36, false));
+			}
+		}
+
+		// 低沉地鸣声景（随本轮震级调音量与间隔）
+		if(quakeRumbleCooldown > 0) {
+			quakeRumbleCooldown--;
+			return;
+		}
+		if(mainShock) {
+			quakeRumbleCooldown = Math.max(12, Math.round((22 - 6 * qIntensity)) + RAND.nextInt(12));
+			world.playSound(player.posX, player.posY - 1.5D, player.posZ, "mob.enderdragon.growl",
+					Math.min(0.85F, 0.45F * qIntensity), 0.40F + RAND.nextFloat() * 0.14F, false);
+			world.playSound(player.posX + (RAND.nextDouble() - 0.5D) * 8.0D, player.posY, player.posZ + (RAND.nextDouble() - 0.5D) * 8.0D,
+					"dig.stone", Math.min(1.0F, 0.65F * qIntensity), 0.35F + RAND.nextFloat() * 0.12F, false);
+		} else {
+			quakeRumbleCooldown = 36 + RAND.nextInt(24);
+			world.playSound(player.posX, player.posY - 2.0D, player.posZ, "ambient.cave.cave",
+					Math.min(0.65F, 0.38F * qIntensity), 0.48F + RAND.nextFloat() * 0.10F, false);
+		}
+	}
+
+	/** 高温区（≥150℃）地面蒸腾热浪微丝：无需盯 HUD 也能一眼感受到炽热岩面的热辐射。 */
+	private static void spawnFloorHeatShimmer(Minecraft mc, World world, EntityPlayer player, int tempC) {
+		int attempts = tempC >= 260 ? 5 : 2;
+		for(int i = 0; i < attempts; i++) {
+			double px = player.posX + (RAND.nextDouble() - 0.5D) * 14.0D;
+			double pz = player.posZ + (RAND.nextDouble() - 0.5D) * 14.0D;
+			int bx = MathHelper.floor_double(px);
+			int by = MathHelper.floor_double(player.posY) + RAND.nextInt(5) - 2;
+			int bz = MathHelper.floor_double(pz);
+			if(by <= 5 || by >= 250) continue;
+			if(world.isAirBlock(bx, by, bz) && !world.isAirBlock(bx, by - 1, bz)) {
+				boolean hot = tempC >= 260;
+				mc.effectRenderer.addEffect(new EntityCoreboundDustFX(world,
+						px, by + 0.08D, pz,
+						(RAND.nextDouble() - 0.5D) * 0.012D,
+						(hot ? 0.065D : 0.042D) + RAND.nextDouble() * 0.025D,
+						(RAND.nextDouble() - 0.5D) * 0.012D,
+						1.00F, hot ? 0.62F : 0.80F, hot ? 0.25F : 0.55F,
+						hot ? 0.42F : 0.32F, 22, true));
+			}
+		}
+	}
+
+	private static void spawnL4UpwellingEmbers(Minecraft mc, World world, EntityPlayer player, boolean active) {
+		int count = active ? 8 : 3;
+		for(int i = 0; i < count; i++) {
+			double px = player.posX + (RAND.nextDouble() - 0.5D) * 26.0D;
+			double py = Math.max(7.0D, player.posY - 6.0D + RAND.nextDouble() * 14.0D);
+			double pz = player.posZ + (RAND.nextDouble() - 0.5D) * 26.0D;
+			int bx = MathHelper.floor_double(px);
+			int by = MathHelper.floor_double(py);
+			int bz = MathHelper.floor_double(pz);
+			if(by <= 5 || by >= 56 || !world.isAirBlock(bx, by, bz)) continue;
+			mc.effectRenderer.addEffect(new EntityCoreboundDustFX(world, px, py, pz,
+					(RAND.nextDouble() - 0.5D) * 0.035D,
+					(active ? 0.095D : 0.045D) + RAND.nextDouble() * 0.05D,
+					(RAND.nextDouble() - 0.5D) * 0.035D,
+					1.00F, 0.36F + RAND.nextFloat() * 0.38F, 0.08F,
+					active ? 0.62F : 0.46F, active ? 52 : 38, true));
+		}
+		if(active && (player.ticksExisted % 55) == 0) {
+			world.playSound(player.posX, Math.max(8.0D, player.posY - 4.0D), player.posZ,
+					"liquid.lava", 0.52F, 0.38F + RAND.nextFloat() * 0.12F, false);
+		}
+	}
+
+	private static void tickNearbyVentPlumeVisuals(World world, EntityPlayer player) {
+		long wt = world.getTotalWorldTime();
+		int px = MathHelper.floor_double(player.posX);
+		int py = MathHelper.floor_double(player.posY);
+		int pz = MathHelper.floor_double(player.posZ);
+		for(int dx = -9; dx <= 9; dx++) {
+			for(int dz = -9; dz <= 9; dz++) {
+				int vx = px + dx;
+				int vz = pz + dz;
+				int phase = CoreboundPhenomenaManager.getVentEruptionPhase(wt, vx, vz);
+				if(phase != CoreboundPhenomenaManager.VENT_ERUPTING) continue;
+				for(int dy = -4; dy <= 4; dy++) {
+					int vy = py + dy;
+					if(vy < 100 || vy > 180) continue;
+					if(world.getBlock(vx, vy, vz) != CoreboundBlocks.supercritical_vent) continue;
+					if(CoreboundPhenomenaManager.isVentCapped(world, vx, vy, vz)) continue;
+					for(int s = 0; s < 3; s++) {
+						world.spawnParticle("cloud",
+								vx + 0.25D + RAND.nextDouble() * 0.5D,
+								vy + 1.15D + RAND.nextDouble() * 1.4D,
+								vz + 0.25D + RAND.nextDouble() * 0.5D,
+								(RAND.nextDouble() - 0.5D) * 0.05D, 0.45D + RAND.nextDouble() * 0.25D, (RAND.nextDouble() - 0.5D) * 0.05D);
+					}
+					if(RAND.nextInt(2) == 0) {
+						world.spawnParticle("flame",
+								vx + 0.3D + RAND.nextDouble() * 0.4D,
+								vy + 1.1D,
+								vz + 0.3D + RAND.nextDouble() * 0.4D,
+								(RAND.nextDouble() - 0.5D) * 0.04D, 0.32D + RAND.nextDouble() * 0.14D, (RAND.nextDouble() - 0.5D) * 0.04D);
+					}
+				}
+			}
+		}
+	}
+
+	/** 手持随身大气分析仪或深地环境遥测仪靠近未挖掘的高压瓦斯气囊时，发出高频细微漏气预警音与微弱气丝。 */
+	private static void tickHeldGasPocketAcousticDetector(World world, EntityPlayer player) {
+		if(gasDetectCooldown > 0) {
+			gasDetectCooldown--;
+			return;
+		}
+		ItemStack held = player.getHeldItem();
+		if(held == null) return;
+		Item item = held.getItem();
+		if(item != CoreboundBlocks.telemetry_meter && item != com.makentmgreatagain.init.ModItems.atmosphere_detector) {
+			return;
+		}
+		gasDetectCooldown = 22;
+		int px = MathHelper.floor_double(player.posX);
+		int py = MathHelper.floor_double(player.posY + 1.0D);
+		int pz = MathHelper.floor_double(player.posZ);
+
+		for(int dx = -4; dx <= 4; dx++) {
+			for(int dy = -2; dy <= 2; dy++) {
+				int wy = py + dy;
+				if(wy < 48 || wy > 250) continue;
+				for(int dz = -4; dz <= 4; dz++) {
+					int wx = px + dx;
+					int wz = pz + dz;
+					Block b = world.getBlock(wx, wy, wz);
+					if(CoreboundPhenomenaManager.isDeterministicGasPocket(wx, wy, wz, b)) {
+						world.playSound(wx + 0.5D, wy + 0.5D, wz + 0.5D, "random.fizz", 0.32F, 1.85F + RAND.nextFloat() * 0.15F, false);
+						world.spawnParticle("smoke", wx + 0.5D, wy + 0.5D, wz + 0.5D,
+								(RAND.nextDouble() - 0.5D) * 0.05D, 0.04D, (RAND.nextDouble() - 0.5D) * 0.05D);
+						return;
+					}
+				}
+			}
+		}
+	}
+
+	/**
+	 * 强沉浸构造地震镜头摇晃（RenderTick START 叠加差值 + END 精准减去差值）：
+	 * 完整保留帧内鼠标转向增量（绝不锁死准星）、零永久漂移、零 GL11 调用，气密室内自动衰减 30%。
+	 */
+	@SubscribeEvent
+	public void onRenderTickQuakeShake(TickEvent.RenderTickEvent event) {
+		if(event == null) return;
+		Minecraft mc = Minecraft.getMinecraft();
+		if(mc == null || mc.theWorld == null || mc.renderViewEntity == null) {
+			quakeAngleInjected = false;
+			quakeShakenEntity = null;
+			return;
+		}
+		EntityLivingBase view = mc.renderViewEntity;
+		if(event.phase == TickEvent.Phase.START) {
+			quakeAngleInjected = false;
+			quakeShakenEntity = null;
+			if(quakeShakeStrength <= 0.005F || mc.isGamePaused() || !CoreboundMode.isCoreboundWorld(mc.theWorld)) {
+				return;
+			}
+			float t = view.ticksExisted + event.renderTickTime;
+			float s = quakeShakeStrength;
+			float wantPitch = (MathHelper.sin(t * 1.42F + 0.7F) * 1.35F + MathHelper.cos(t * 2.75F) * 0.65F) * s;
+			float wantYaw   = (MathHelper.cos(t * 1.15F + 1.4F) * 1.65F + MathHelper.sin(t * 2.40F) * 0.75F) * s;
+
+			// 仅施加并记录差值，END 时减去同样差值，从而 100% 保留期间玩家鼠标转动量
+			appliedYawOff = wantYaw;
+			float clampedPitch = MathHelper.clamp_float(view.rotationPitch + wantPitch, -89.5F, 89.5F);
+			appliedPitchOff = clampedPitch - view.rotationPitch;
+
+			view.rotationYaw += appliedYawOff;
+			view.prevRotationYaw += appliedYawOff;
+			view.rotationPitch += appliedPitchOff;
+			view.prevRotationPitch += appliedPitchOff;
+
+			appliedCamYawOff = 0.0F;
+			if(view instanceof EntityPlayer) {
+				EntityPlayer ep = (EntityPlayer) view;
+				appliedCamYawOff = (MathHelper.sin(t * 0.92F) * 0.14F + MathHelper.sin(t * 2.05F) * 0.08F) * s;
+				ep.cameraYaw += appliedCamYawOff;
+				ep.prevCameraYaw += appliedCamYawOff;
+			}
+			quakeShakenEntity = view;
+			quakeAngleInjected = true;
+		} else if(event.phase == TickEvent.Phase.END && quakeAngleInjected) {
+			if(view == quakeShakenEntity) {
+				view.rotationYaw -= appliedYawOff;
+				view.prevRotationYaw -= appliedYawOff;
+				view.rotationPitch = MathHelper.clamp_float(view.rotationPitch - appliedPitchOff, -90.0F, 90.0F);
+				view.prevRotationPitch = MathHelper.clamp_float(view.prevRotationPitch - appliedPitchOff, -90.0F, 90.0F);
+				if(view instanceof EntityPlayer) {
+					EntityPlayer ep = (EntityPlayer) view;
+					ep.cameraYaw -= appliedCamYawOff;
+					ep.prevCameraYaw -= appliedCamYawOff;
+				}
+			}
+			quakeAngleInjected = false;
+			quakeShakenEntity = null;
+		}
 	}
 
 	private static void spawnAmbientLayerParticles(Minecraft mc, World world, EntityPlayer player, float y, boolean inDeepStorm) {
@@ -426,28 +647,6 @@ public final class CoreboundClientHandler {
 		com.makentmgreatagain.client.ClientFogCompat.setLinearFog(start, far);
 	}
 
-	/** 外核地磁暴期间在屏幕边缘绘制克制紫红电磁微闪晕影（零 glPushAttrib，兼容 Angelica Core Profile）。 */
-	@SubscribeEvent
-	public void onRenderStormVignette(RenderGameOverlayEvent.Pre event) {
-		if(event.type != RenderGameOverlayEvent.ElementType.HELMET) return;
-		if(stormFlickerAlpha <= 0.01F) return;
-		Minecraft mc = Minecraft.getMinecraft();
-		if(mc == null || mc.theWorld == null || !CoreboundMode.isCoreboundWorld(mc.theWorld)) return;
-
-		ScaledResolution res = event.resolution;
-		int w = res.getScaledWidth();
-		int h = res.getScaledHeight();
-		int alpha = MathHelper.clamp_int((int) (stormFlickerAlpha * 255.0F), 0, 72);
-		int edgeCol = (alpha << 24) | 0x9933DD;
-		int border = 14;
-
-		Gui.drawRect(0, 0, w, border, edgeCol);
-		Gui.drawRect(0, h - border, w, h, edgeCol);
-		Gui.drawRect(0, border, border, h - border, edgeCol);
-		Gui.drawRect(w - border, border, w, h - border, edgeCol);
-		GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
-	}
-
 	/**
 	 * 右上角（FPS 栏下方）精简「深地环境遥测 HUD」：
 	 * 避开左上角小地图、左下角聊天栏与右下角便携大气检测仪。
@@ -466,13 +665,16 @@ public final class CoreboundClientHandler {
 
 		int tempC = CoreboundMode.getClientTempC();
 		float bar = CoreboundMode.getClientPressureBar();
-		byte shelter = CoreboundMode.getClientShelterMode();
 		byte stormPhase = CoreboundMode.getClientStormPhase();
 		int stormSec = CoreboundMode.getClientStormSeconds();
-		int flags = CoreboundMode.getClientAlertFlags();
+		byte quakePhase = CoreboundMode.getClientQuakePhase();
+		int quakeSec = CoreboundMode.getClientQuakeSeconds();
+		int fissureSec = CoreboundMode.getClientFissureSeconds();
+		byte upwellPhase = CoreboundMode.getClientUpwellingPhase();
+		int upwellSec = CoreboundMode.getClientUpwellingSeconds();
 
-		ArrayList<String> lines = new ArrayList<String>(5);
-		ArrayList<Integer> colors = new ArrayList<Integer>(5);
+		ArrayList<String> lines = new ArrayList<String>(6);
+		ArrayList<Integer> colors = new ArrayList<Integer>(6);
 
 		// 行 1：深度层名 + 模拟地心深度
 		String layerName = I18n.format("mnga.corebound.layer." + layer);
@@ -488,71 +690,61 @@ public final class CoreboundClientHandler {
 		int tempColor = tempC >= 240 ? 0xFF4444 : (tempC >= 125 ? 0xFF9933 : (tempC >= 75 ? 0xFFDD55 : 0x88EE88));
 		colors.add(Integer.valueOf(tempColor));
 
-		// 行 3：庇护与气密状态
-		if(shelter == CoreboundEnvironmentManager.SHELTER_ROOM) {
-			lines.add(I18n.format("mnga.corebound.hud.shelter_room"));
-			colors.add(Integer.valueOf(0x55FFAA));
-		} else if(shelter == CoreboundEnvironmentManager.SHELTER_DEPRESSURIZING) {
-			lines.add(I18n.format("mnga.corebound.hud.shelter_depressurizing"));
-			colors.add(Integer.valueOf(0xFFAA33));
-		} else if(shelter == CoreboundEnvironmentManager.SHELTER_VACUUM) {
-			lines.add(I18n.format("mnga.corebound.hud.shelter_vacuum"));
-			colors.add(Integer.valueOf(0x66EEFF));
-		} else {
-			lines.add(I18n.format("mnga.corebound.hud.shelter_outdoor"));
-			colors.add(Integer.valueOf(0xFFAA55));
-		}
-
-		// 行 4（条件）：外核地磁暴状态
+		// 行 3（条件）：外核地磁暴状态（常亮稳态色，不闪烁）
 		if(stormPhase == CoreboundEnvironmentManager.STORM_ACTIVE) {
 			lines.add(I18n.format("mnga.corebound.hud.storm_active", Integer.valueOf(stormSec)));
-			colors.add(Integer.valueOf((player.ticksExisted / 8) % 2 == 0 ? 0xFF55FF : 0xFF99FF));
+			colors.add(Integer.valueOf(0xEE77FF));
 		} else if(stormPhase == CoreboundEnvironmentManager.STORM_WARN) {
 			lines.add(I18n.format("mnga.corebound.hud.storm_warn", Integer.valueOf(stormSec)));
 			colors.add(Integer.valueOf(0xFFCC33));
 		}
 
-		// 行 5（条件）：室内超压 / 真空失压告警
-		if((flags & CoreboundEnvironmentManager.ALERT_OVERPRESSURE) != 0) {
-			lines.add(I18n.format("mnga.corebound.hud.overpressure"));
-			colors.add(Integer.valueOf(0xFF4444));
-		} else if((flags & CoreboundEnvironmentManager.ALERT_VACUUM) != 0) {
-			lines.add(I18n.format("mnga.corebound.hud.vacuum_warn"));
-			colors.add(Integer.valueOf(0x66EEFF));
+		// 行 4（条件）：深地构造地震（带随机模拟里氏震级）& 震后裂隙释气红利
+		if(quakePhase == CoreboundPhenomenaManager.QUAKE_MAIN_SHOCK) {
+			float mag = CoreboundPhenomenaManager.computeSimulatedMagnitude(CoreboundMode.getClientQuakeIntensity());
+			lines.add(String.format(Locale.US, "%s M%.1f (%ds)",
+					I18n.format("mnga.corebound.hud.quake_active_label"), Float.valueOf(mag), Integer.valueOf(quakeSec)));
+			colors.add(Integer.valueOf((player.ticksExisted / 6) % 2 == 0 ? 0xFF4444 : 0xFF9944));
+		} else if(quakePhase == CoreboundPhenomenaManager.QUAKE_P_WAVE) {
+			float mag = CoreboundPhenomenaManager.computeSimulatedMagnitude(CoreboundMode.getClientQuakeIntensity());
+			lines.add(String.format(Locale.US, "%s M%.1f (%ds)",
+					I18n.format("mnga.corebound.hud.quake_warn_label"), Float.valueOf(mag), Integer.valueOf(quakeSec)));
+			colors.add(Integer.valueOf(0xFFCC33));
+		}
+		if(fissureSec > 0) {
+			lines.add(I18n.format("mnga.corebound.hud.fissure_bonus", Integer.valueOf(fissureSec)));
+			colors.add(Integer.valueOf(0x66FF99));
 		}
 
-		// 行 6（条件）：室内高低气体分层告警
-		if((flags & CoreboundEnvironmentManager.ALERT_LIGHT_GAS) != 0) {
-			lines.add(I18n.format("mnga.corebound.hud.light_gas"));
-			colors.add(Integer.valueOf(0xFF7733));
-		} else if((flags & CoreboundEnvironmentManager.ALERT_HEAVY_GAS) != 0) {
-			lines.add(I18n.format("mnga.corebound.hud.heavy_gas"));
-			colors.add(Integer.valueOf(0xCCDD44));
+		// 行 5（条件，仅 L4 附近显示）：外核对流热涌
+		if(player.posY < 58.0D) {
+			if(upwellPhase == CoreboundPhenomenaManager.UPWELL_ACTIVE) {
+				lines.add(I18n.format("mnga.corebound.hud.upwelling_active", Integer.valueOf(upwellSec)));
+				colors.add(Integer.valueOf((player.ticksExisted / 8) % 2 == 0 ? 0xFF5522 : 0xFFAA33));
+			} else if(upwellPhase == CoreboundPhenomenaManager.UPWELL_WARN) {
+				lines.add(I18n.format("mnga.corebound.hud.upwelling_warn", Integer.valueOf(upwellSec)));
+				colors.add(Integer.valueOf(0xFFAA44));
+			}
 		}
 
+		// 与右下角「随身大气分析仪」完全统一：HBM 原生极简暗底框 + 1px 细边 + 1:1 清晰字体
 		ScaledResolution res = event.resolution;
 		int maxW = 0;
 		for(int i = 0; i < lines.size(); i++) {
 			int w = mc.fontRenderer.getStringWidth(lines.get(i));
 			if(w > maxW) maxW = w;
 		}
-		float scale = 0.72F;
-		int pad = 3;
-		int lineStep = 10;
-		int boxW = maxW + pad * 2 + 2;
-		int boxH = lines.size() * lineStep + pad * 2 - 1;
-		float drawX = res.getScaledWidth() - boxW * scale - 4.0F;
-		float drawY = 4.0F;
-
-		GL11.glPushMatrix();
-		GL11.glTranslatef(drawX, drawY, 0.0F);
-		GL11.glScalef(scale, scale, 1.0F);
-		Gui.drawRect(0, 0, boxW, boxH, 0x88101218);
-		Gui.drawRect(0, 0, 2, boxH, 0xCC000000 | layerColor);
+		int boxH = lines.size() * 10 + 4;
+		int x = Math.max(6, res.getScaledWidth() - maxW - 8);
+		int y = 6;
+		Gui.drawRect(x - 3, y - 2, x + maxW + 4, y + boxH, 0x80000000);
+		Gui.drawRect(x - 4, y - 3, x + maxW + 5, y - 2, 0xAA4A5560);
+		Gui.drawRect(x - 4, y + boxH, x + maxW + 5, y + boxH + 1, 0xAA4A5560);
+		Gui.drawRect(x - 4, y - 2, x - 3, y + boxH, 0xAA4A5560);
+		Gui.drawRect(x + maxW + 4, y - 2, x + maxW + 5, y + boxH, 0xAA4A5560);
 		for(int i = 0; i < lines.size(); i++) {
-			mc.fontRenderer.drawStringWithShadow(lines.get(i), pad + 2, pad + i * lineStep, colors.get(i).intValue());
+			mc.fontRenderer.drawStringWithShadow(lines.get(i), x, y + i * 10, colors.get(i).intValue());
 		}
-		GL11.glPopMatrix();
 		GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 	}
 

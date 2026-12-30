@@ -61,17 +61,20 @@ public class ItemCoreboundTelemetry extends Item {
 				player.addChatComponentMessage(msg);
 				return stack;
 			}
-			int layer = CoreboundMode.getLayerAtY(MathHelper.floor_double(player.posY));
-			int depthKm = CoreboundEnvironmentManager.computeSimulatedDepthKm(player.posY);
-			float outdoorTemp = CoreboundEnvironmentManager.computeOutdoorTempC(player.posY);
-			float outdoorBar = CoreboundEnvironmentManager.computeOutdoorPressureBar(player.posY);
-
 			int px = MathHelper.floor_double(player.posX);
 			int pyEye = MathHelper.floor_double(player.posY + player.getEyeHeight());
 			int pz = MathHelper.floor_double(player.posZ);
-			EuropaRoomAtmosphere room = EuropaCleanRoomManager.getRoomAtmosphereAt(world, px, pyEye, pz);
+			int layer = CoreboundMode.getLayerAtY(MathHelper.floor_double(player.posY));
+			int depthKm = CoreboundEnvironmentManager.computeSimulatedDepthKm(player.posY);
+			float outdoorTemp = CoreboundThermalEngine.computeLocalOutdoorTempC(world, px, pyEye, pz);
+			float outdoorBar = CoreboundEnvironmentManager.computeOutdoorPressureBar(player.posY);
 
-			int tempC = Math.round(room != null ? room.getDynamicTempC(outdoorTemp) : outdoorTemp);
+			EuropaCleanRoomManager.RoomBoundsView view = EuropaCleanRoomManager.getRoomAndBoundsAt(world, px, pyEye, pz);
+			EuropaRoomAtmosphere room = (view != null) ? view.atmosphere : null;
+
+			int tempC = Math.round(room != null
+					? CoreboundRoomPhysics.sampleRoomTempAtHeight(room, pyEye, view.minY, view.maxY, outdoorTemp)
+					: outdoorTemp);
 			float bar = outdoorBar;
 			String shelterKey = "mnga.corebound.hud.shelter_outdoor";
 			if(room != null) {
@@ -89,6 +92,11 @@ public class ItemCoreboundTelemetry extends Item {
 
 			byte storm = CoreboundEnvironmentManager.getStormPhase(world);
 			int stormSec = CoreboundEnvironmentManager.getStormSecondsLeft(world);
+			byte quake = CoreboundPhenomenaManager.getQuakePhase(world);
+			int quakeSec = CoreboundPhenomenaManager.getQuakeSecondsLeft(world);
+			int fissureSec = CoreboundPhenomenaManager.getFissureBonusSecondsLeft(world);
+			byte upwell = CoreboundPhenomenaManager.getUpwellingPhase(world);
+			int upwellSec = CoreboundPhenomenaManager.getUpwellingSecondsLeft(world);
 
 			ChatComponentTranslation layerComp = new ChatComponentTranslation("mnga.corebound.layer." + layer);
 			layerComp.getChatStyle().setColor(EnumChatFormatting.AQUA);
@@ -108,6 +116,29 @@ public class ItemCoreboundTelemetry extends Item {
 				ChatComponentTranslation st = new ChatComponentTranslation("mnga.corebound.hud.storm_warn", Integer.valueOf(stormSec));
 				st.getChatStyle().setColor(EnumChatFormatting.YELLOW);
 				line.appendSibling(new ChatComponentText(" | ")).appendSibling(st);
+			}
+			if(quake == CoreboundPhenomenaManager.QUAKE_MAIN_SHOCK) {
+				ChatComponentTranslation qt = new ChatComponentTranslation("mnga.corebound.hud.quake_active", Integer.valueOf(quakeSec));
+				qt.getChatStyle().setColor(EnumChatFormatting.RED);
+				line.appendSibling(new ChatComponentText(" | ")).appendSibling(qt);
+			} else if(quake == CoreboundPhenomenaManager.QUAKE_P_WAVE) {
+				ChatComponentTranslation qt = new ChatComponentTranslation("mnga.corebound.hud.quake_warn", Integer.valueOf(quakeSec));
+				qt.getChatStyle().setColor(EnumChatFormatting.GOLD);
+				line.appendSibling(new ChatComponentText(" | ")).appendSibling(qt);
+			}
+			if(fissureSec > 0) {
+				ChatComponentTranslation ft = new ChatComponentTranslation("mnga.corebound.hud.fissure_bonus", Integer.valueOf(fissureSec));
+				ft.getChatStyle().setColor(EnumChatFormatting.GREEN);
+				line.appendSibling(new ChatComponentText(" | ")).appendSibling(ft);
+			}
+			if(layer == 4 && upwell == CoreboundPhenomenaManager.UPWELL_ACTIVE) {
+				ChatComponentTranslation ut = new ChatComponentTranslation("mnga.corebound.hud.upwelling_active", Integer.valueOf(upwellSec));
+				ut.getChatStyle().setColor(EnumChatFormatting.RED);
+				line.appendSibling(new ChatComponentText(" | ")).appendSibling(ut);
+			} else if(layer == 4 && upwell == CoreboundPhenomenaManager.UPWELL_WARN) {
+				ChatComponentTranslation ut = new ChatComponentTranslation("mnga.corebound.hud.upwelling_warn", Integer.valueOf(upwellSec));
+				ut.getChatStyle().setColor(EnumChatFormatting.GOLD);
+				line.appendSibling(new ChatComponentText(" | ")).appendSibling(ut);
 			}
 			player.addChatComponentMessage(line);
 		}

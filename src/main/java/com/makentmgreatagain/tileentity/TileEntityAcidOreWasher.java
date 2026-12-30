@@ -466,6 +466,10 @@ public class TileEntityAcidOreWasher extends TileEntityMachineBase
 
 	public boolean canProcess(WasherRecipe recipe) {
 		if(recipe == null) return false;
+		if(com.makentmgreatagain.corebound.CoreboundMode.isServerSaveActive()
+				&& com.makentmgreatagain.corebound.CoreboundThermalEngine.isMachineOverheatPaused(this)) {
+			return false;
+		}
 		if(this.power < this.consumption) return false;
 		if(this.tanks[0].getFill() < recipe.fluidInput.fill) return false;
 

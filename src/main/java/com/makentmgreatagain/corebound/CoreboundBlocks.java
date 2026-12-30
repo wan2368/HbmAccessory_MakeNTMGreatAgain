@@ -2,6 +2,7 @@ package com.makentmgreatagain.corebound;
 
 import java.util.Random;
 
+import com.hbm.items.block.ItemBlockBlastInfo;
 import com.hbm.render.block.ct.CT;
 import com.hbm.render.block.ct.CTStitchReceiver;
 import com.hbm.render.block.ct.IBlockCT;
@@ -67,6 +68,8 @@ public final class CoreboundBlocks {
 	public static Block stress_obsidian;
 	public static Block volcanic_crystal_ore;
 	public static Block thermal_brick;
+	public static Block dry_ice;
+	public static Block iron_nickel_fluid;
 
 	// 四层微地貌装饰晶刺/岩刺（零 TE、十字交叉渲染、meta 0=地面正立 / meta 1=顶板倒挂）
 	public static Block sublimate_cluster;
@@ -74,12 +77,13 @@ public final class CoreboundBlocks {
 	public static Block shale_spike;
 	public static Block ember_spire;
 
-	// 随身深地环境遥测仪、热源探测仪与三件最小必需矿物过渡粉体
+	// 随身深地环境遥测仪、热源探测仪、三件矿物过渡粉体与全存档唯一孤品玫瑰
 	public static Item telemetry_meter;
 	public static Item thermal_scanner;
 	public static Item sublimate_dust;
 	public static Item vent_precipitate;
 	public static Item ringwoodite_dust;
+	public static Item sunset_rose;
 
 	private static boolean initialized = false;
 
@@ -185,6 +189,14 @@ public final class CoreboundBlocks {
 				new BlockCoreboundSolid("corebound_thermal_brick", Material.rock, Block.soundTypeStone, 5.5F, 80.0F, "pickaxe", 1, 0.0F));
 		OreDictionary.registerOre("blockThermalBrick", thermal_brick);
 
+		dry_ice = register("corebound_dry_ice",
+				new BlockCoreboundDryIce("corebound_dry_ice"));
+
+		if(CoreboundMode.FLUID_IRON_NICKEL != null) {
+			iron_nickel_fluid = new BlockCoreboundIronNickel(CoreboundMode.FLUID_IRON_NICKEL);
+			GameRegistry.registerBlock(iron_nickel_fluid, "corebound_iron_nickel");
+		}
+
 		// 四层差异化微地貌装饰（零 TE，克制微光保留深地阴影层次）
 		sublimate_cluster = register("corebound_sublimate_cluster",
 				new BlockCoreboundSpike("corebound_sublimate_cluster", Block.soundTypeStone, 1.2F, 0.0F));
@@ -218,11 +230,22 @@ public final class CoreboundBlocks {
 				.setTextureName(MakeNTMGreatAgain.MODID + ":corebound_ringwoodite_dust")
 				.setCreativeTab(ModCreativeTabs.TAB_RESOURCES);
 		GameRegistry.registerItem(ringwoodite_dust, "corebound_ringwoodite_dust");
+
+		sunset_rose = new ItemSunsetRose();
+		GameRegistry.registerItem(sunset_rose, "corebound_sunset_rose");
 	}
 
 	private static Block register(String regName, Block block) {
-		GameRegistry.registerBlock(block, regName);
+		GameRegistry.registerBlock(block, ItemBlockBlastInfo.class, regName);
 		return block;
+	}
+
+	/** 统一判断某方块是否为落日七号熔融金属海或兼容旧档岩浆（保证新老档热辐射、热涌析晶、明火检测无缝一致）。 */
+	public static boolean isCoreboundMoltenFluid(Block b) {
+		if(b == null) return false;
+		return (iron_nickel_fluid != null && b == iron_nickel_fluid)
+				|| b == net.minecraft.init.Blocks.lava
+				|| b == net.minecraft.init.Blocks.flowing_lava;
 	}
 
 	/** 通用地心固体方块基类。 */
@@ -264,7 +287,6 @@ public final class CoreboundBlocks {
 		}
 
 		@Override
-		@SideOnly(Side.CLIENT)
 		public IIcon[] getFragments(IBlockAccess world, int x, int y, int z, int side) {
 			return rec != null ? rec.fragCache : null;
 		}
@@ -302,6 +324,35 @@ public final class CoreboundBlocks {
 		}
 	}
 
+	/**
+	 * 落日七号前期相变冷源「干冰块」（零 TE）：
+	 * 由工业固化机将过剩二氧化碳（2,000 mB）压制而成；置于气密舱内干式升华吸热降温（不留水渍）并缓释二氧化碳，
+	 * 启用原生 randomTick 以便存档重载后零额外扫描自动重新挂接室内冷源队列。
+	 */
+	public static class BlockCoreboundDryIce extends BlockCoreboundSolid {
+		public BlockCoreboundDryIce(String name) {
+			super(name, Material.packedIce, Block.soundTypeGlass, 1.2F, 6.0F, "pickaxe", 0, 0.0F);
+			setTickRandomly(true);
+		}
+
+		@Override
+		public void updateTick(World world, int x, int y, int z, Random rand) {
+			if(world == null || world.isRemote || !CoreboundMode.isCoreboundWorld(world)) return;
+			CoreboundThermalEngine.registerColdBlock(world, x, y, z, this);
+		}
+
+		@Override
+		@SideOnly(Side.CLIENT)
+		public void randomDisplayTick(World world, int x, int y, int z, Random rand) {
+			if(rand.nextInt(3) != 0) return;
+			double px = x + 0.15D + rand.nextDouble() * 0.70D;
+			double py = y + 0.95D;
+			double pz = z + 0.15D + rand.nextDouble() * 0.70D;
+			world.spawnParticle("cloud", px, py, pz,
+					(rand.nextDouble() - 0.5D) * 0.015D, -0.018D, (rand.nextDouble() - 0.5D) * 0.015D);
+		}
+	}
+
 	/** L2 陆上超临界热液黑烟囱：顶面裸露时向上喷吐超临界热气与硫尘粒子，供 Phase 3 捕集罩原位扣接。 */
 	public static class BlockCoreboundVent extends BlockCoreboundSolid {
 		public BlockCoreboundVent(String name) {
@@ -311,9 +362,39 @@ public final class CoreboundBlocks {
 		@Override
 		@SideOnly(Side.CLIENT)
 		public void randomDisplayTick(World world, int x, int y, int z, Random rand) {
-			if(!world.isAirBlock(x, y + 1, z)) return;
+			if(CoreboundPhenomenaManager.isVentCapped(world, x, y, z)) return;
+			int phase = CoreboundPhenomenaManager.getVentEruptionPhase(world.getTotalWorldTime(), x, z);
 			double px = x + 0.25D + rand.nextDouble() * 0.5D;
 			double pz = z + 0.25D + rand.nextDouble() * 0.5D;
+
+			if(phase == CoreboundPhenomenaManager.VENT_ERUPTING) {
+				for(int i = 0; i < 4; i++) {
+					double ox = x + 0.20D + rand.nextDouble() * 0.60D;
+					double oz = z + 0.20D + rand.nextDouble() * 0.60D;
+					world.spawnParticle("cloud", ox, y + 1.15D, oz,
+							(rand.nextDouble() - 0.5D) * 0.05D, 0.42D + rand.nextDouble() * 0.24D, (rand.nextDouble() - 0.5D) * 0.05D);
+					world.spawnParticle("largesmoke", ox, y + 1.08D, oz,
+							(rand.nextDouble() - 0.5D) * 0.06D, 0.34D + rand.nextDouble() * 0.18D, (rand.nextDouble() - 0.5D) * 0.06D);
+				}
+				world.spawnParticle("flame", px, y + 1.12D, pz,
+						(rand.nextDouble() - 0.5D) * 0.04D, 0.26D + rand.nextDouble() * 0.14D, (rand.nextDouble() - 0.5D) * 0.04D);
+				if(rand.nextInt(3) == 0) {
+					world.playSound(x + 0.5D, y + 1.2D, z + 0.5D, "random.fizz", 0.55F, 0.52F + rand.nextFloat() * 0.15F, false);
+				}
+				return;
+			}
+
+			if(phase == CoreboundPhenomenaManager.VENT_PRELUDE) {
+				for(int i = 0; i < 2; i++) {
+					world.spawnParticle("largesmoke", px, y + 1.08D, pz,
+							(rand.nextDouble() - 0.5D) * 0.03D, 0.18D + rand.nextDouble() * 0.08D, (rand.nextDouble() - 0.5D) * 0.03D);
+				}
+				if(rand.nextInt(2) == 0) {
+					world.playSound(x + 0.5D, y + 1.1D, z + 0.5D, "random.fizz", 0.40F, 1.35F + rand.nextFloat() * 0.25F, false);
+				}
+				return;
+			}
+
 			world.spawnParticle("largesmoke", px, y + 1.05D, pz,
 					(rand.nextDouble() - 0.5D) * 0.02D, 0.09D + rand.nextDouble() * 0.05D, (rand.nextDouble() - 0.5D) * 0.02D);
 			if(rand.nextInt(3) == 0) {

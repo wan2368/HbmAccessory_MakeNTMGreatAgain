@@ -7,13 +7,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import com.hbm.entity.missile.EntityMissileShuttle;
+import com.hbm.entity.missile.EntityRocketBase;
+import com.hbm.entity.missile.EntitySatellitePod;
+import com.hbm.entity.missile.EntitySoyuzCapsule;
 import com.hbm.handler.ArmorModHandler;
 import com.hbm.items.ModItems;
 import com.hbm.items.armor.ArmorFSBPowered;
 import com.makentmgreatagain.europa.BlockAirCurtainEmitter;
 import com.makentmgreatagain.europa.BlockPositiveAirScrubber;
 import com.makentmgreatagain.europa.EuropaCleanRoomManager;
-import com.makentmgreatagain.europa.EuropaSpaceCompat;
 import com.makentmgreatagain.europa.ItemEuropaPLSS;
 import com.makentmgreatagain.init.ModNetwork;
 import com.makentmgreatagain.packet.CoreboundStateSyncPacket;
@@ -28,6 +31,15 @@ import cpw.mods.fml.common.gameevent.PlayerEvent.PlayerRespawnEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.common.network.FMLNetworkEvent.ClientDisconnectionFromServerEvent;
 import net.minecraft.block.Block;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityFlying;
+import net.minecraft.entity.item.EntityItem;
+import net.minecraft.entity.item.EntityXPOrb;
+import net.minecraft.entity.monster.EntityMob;
+import net.minecraft.entity.monster.EntitySlime;
+import net.minecraft.entity.monster.IMob;
+import net.minecraft.entity.passive.EntityAmbientCreature;
+import net.minecraft.entity.passive.EntityTameable;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
@@ -35,19 +47,21 @@ import net.minecraft.init.Items;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.ChunkCoordinates;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.MathHelper;
 import net.minecraft.world.World;
+import net.minecraftforge.event.entity.EntityJoinWorldEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingSpawnEvent;
+import net.minecraftforge.event.entity.player.FillBucketEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.terraingen.DecorateBiomeEvent;
 import net.minecraftforge.event.terraingen.OreGenEvent;
 import net.minecraftforge.event.terraingen.PopulateChunkEvent;
 import net.minecraftforge.event.world.BlockEvent;
+import net.minecraftforge.event.world.ChunkEvent;
 import net.minecraftforge.event.world.WorldEvent;
 
 /**
@@ -62,87 +76,44 @@ import net.minecraftforge.event.world.WorldEvent;
  */
 public class CoreboundEventHandler {
 
-	/** 落日七号跨维强行拉回队列：玩家 UUID -> 剩余延迟 tick（避免在切维/登录事件内部重入传送）。 */
-	private static final Map<UUID, Integer> PENDING_DIM_LOCK_RETURN = new HashMap<UUID, Integer>();
-	/** 传送门/跨维拦截提示节流，避免连续刷屏。 */
-	private static final Map<UUID, Long> PORTAL_HINT_COOLDOWN = new HashMap<UUID, Long>();
+	/** 拦截提示节流，避免连续刷屏。 */
+	private static final Map<UUID, Long> BLOCK_HINT_COOLDOWN = new HashMap<UUID, Long>();
 
 	public static void clearAllServerState() {
 		CoreboundMode.setServerSaveActive(false);
 		CoreboundMode.clearClientSyncedState();
 		CoreboundEnvironmentManager.clearAll();
 		CoreboundThermalEngine.clearAll();
+		CoreboundPhenomenaManager.clearAll();
 		CoreboundSaveRecipeController.setActive(false);
-		PENDING_DIM_LOCK_RETURN.clear();
-		PORTAL_HINT_COOLDOWN.clear();
+		BLOCK_HINT_COOLDOWN.clear();
 	}
 
 	private static void sendThrottledBlockMsg(EntityPlayer player, String key) {
 		if(player == null || player.worldObj == null || player.worldObj.isRemote) return;
 		long now = player.worldObj.getTotalWorldTime();
 		UUID uid = player.getUniqueID();
-		Long last = PORTAL_HINT_COOLDOWN.get(uid);
+		Long last = BLOCK_HINT_COOLDOWN.get(uid);
 		if(last != null && now - last.longValue() < 40L) return;
-		PORTAL_HINT_COOLDOWN.put(uid, Long.valueOf(now));
+		BLOCK_HINT_COOLDOWN.put(uid, Long.valueOf(now));
 		ChatComponentTranslation msg = new ChatComponentTranslation(key);
 		msg.getChatStyle().setColor(EnumChatFormatting.RED);
 		player.addChatMessage(msg);
 	}
 
-	/** 服务端每 tick 处理非法跨维延迟拉回（非落日七号存档或队列为空时零开销秒退）。 */
-	@SubscribeEvent
-	public void onServerTick(TickEvent.ServerTickEvent event) {
-		if(!CoreboundMode.isServerSaveActive()) return;
-		if(event == null || event.phase != TickEvent.Phase.END) return;
-		if(PENDING_DIM_LOCK_RETURN.isEmpty()) return;
-
-		MinecraftServer server = MinecraftServer.getServer();
-		if(server == null || server.getConfigurationManager() == null) {
-			PENDING_DIM_LOCK_RETURN.clear();
-			return;
-		}
-
-		List<UUID> ready = null;
-		Iterator<Map.Entry<UUID, Integer>> it = PENDING_DIM_LOCK_RETURN.entrySet().iterator();
-		while(it.hasNext()) {
-			Map.Entry<UUID, Integer> e = it.next();
-			int left = e.getValue().intValue() - 1;
-			if(left <= 0) {
-				if(ready == null) ready = new ArrayList<UUID>(2);
-				ready.add(e.getKey());
-				it.remove();
-			} else {
-				e.setValue(Integer.valueOf(left));
-			}
-		}
-		if(ready == null) return;
-
-		for(int i = 0; i < ready.size(); i++) {
-			EntityPlayerMP mp = findPlayerByUUID(server, ready.get(i));
-			if(mp == null || mp.dimension == 0) continue;
-			boolean ok = EuropaSpaceCompat.transferPlayerToDimensionCoords(
-					mp, 0,
-					CoreboundMode.SPAWN_X + 0.5D,
-					CoreboundMode.SPAWN_Y + 0.1D,
-					CoreboundMode.SPAWN_Z + 0.5D,
-					mp.rotationYaw, mp.rotationPitch);
-			if(ok) {
-				mp.fallDistance = 0.0F;
-				syncClientState(mp);
-				sendThrottledBlockMsg(mp, "mnga.corebound.dimension_locked");
-			}
-		}
-	}
-
 	@SuppressWarnings("unchecked")
-	private static EntityPlayerMP findPlayerByUUID(MinecraftServer server, UUID uid) {
-		if(server == null || uid == null || server.getConfigurationManager() == null) return null;
-		List<EntityPlayerMP> list = server.getConfigurationManager().playerEntityList;
-		for(int i = 0; i < list.size(); i++) {
-			EntityPlayerMP p = list.get(i);
-			if(p != null && uid.equals(p.getUniqueID())) return p;
+	private static void notifyNearbyPlayers(World world, double x, double y, double z, double radius, String key) {
+		if(world == null || world.isRemote || world.playerEntities == null) return;
+		double rSq = radius * radius;
+		for(int i = 0; i < world.playerEntities.size(); i++) {
+			Object obj = world.playerEntities.get(i);
+			if(obj instanceof EntityPlayer) {
+				EntityPlayer p = (EntityPlayer) obj;
+				if(p.getDistanceSq(x, y, z) <= rSq) {
+					sendThrottledBlockMsg(p, key);
+				}
+			}
 		}
-		return null;
 	}
 
 	/** 服务端每 tick 推进外核地磁暴全局时钟与落日七号密闭室气池/动态温控/顶棚闪燃巡检（非落日七号存档零开销秒退）。 */
@@ -152,27 +123,31 @@ public class CoreboundEventHandler {
 		if(event == null || event.phase != TickEvent.Phase.END || event.world == null || event.world.isRemote) return;
 		if(!CoreboundMode.isCoreboundWorld(event.world)) return;
 		CoreboundEnvironmentManager.tickWorldStorm(event.world);
+		CoreboundPhenomenaManager.tickWorldPhenomena(event.world);
 		long wt = event.world.getTotalWorldTime();
+		// 错峰调度 4 项周期巡检，避免全部堆积在 wt % 20 == 0 造成多人服周期性抖动
 		if((wt % 4L) == 0L) {
 			EuropaCleanRoomManager.tickCo2CropBoost(event.world);
 		}
-		if((wt % 10L) == 0L) {
+		if((wt % 10L) == 3L) {
 			EuropaCleanRoomManager.tickResidualZones(event.world);
+		}
+		if((wt % 10L) == 7L) {
 			CoreboundThermalEngine.tickWorldMachines(event.world);
 		}
-		if((wt % 20L) == 0L) {
+		if((wt % 20L) == 13L) {
 			EuropaCleanRoomManager.tickIndoorHazardEntitiesAndFlashover(event.world);
 		}
 	}
 
-	/** 服务端玩家环境物理评估与传送门/跨维兜底（非落日七号存档零开销秒退）。 */
+	/** 服务端玩家环境物理评估与地狱门/末地门封禁（不拦截其他模组跨维传送；非落日七号存档零开销秒退）。 */
 	@SubscribeEvent
 	public void onPlayerTick(TickEvent.PlayerTickEvent event) {
 		if(!CoreboundMode.isServerSaveActive()) return;
 		if(event == null || event.phase != TickEvent.Phase.END) return;
 		if(!(event.player instanceof EntityPlayerMP)) return;
 		EntityPlayerMP mp = (EntityPlayerMP) event.player;
-		// 强制禁止在落日七号内通过任何地狱门/末地门完成倒计时传送
+		// 仅封禁地狱门与末地门传送，不强行拉回其他模组维度
 		if(mp.worldObj != null && CoreboundMode.isCoreboundWorld(mp.worldObj)) {
 			mp.timeUntilPortal = Math.max(mp.timeUntilPortal, 100);
 			int bx = MathHelper.floor_double(mp.posX);
@@ -197,8 +172,8 @@ public class CoreboundEventHandler {
 		if(event == null || event.player == null) return;
 		UUID uid = event.player.getUniqueID();
 		CoreboundEnvironmentManager.onPlayerRemoved(uid);
-		PENDING_DIM_LOCK_RETURN.remove(uid);
-		PORTAL_HINT_COOLDOWN.remove(uid);
+		CoreboundPhenomenaManager.onPlayerRemoved(uid);
+		BLOCK_HINT_COOLDOWN.remove(uid);
 	}
 
 	@SubscribeEvent
@@ -207,8 +182,8 @@ public class CoreboundEventHandler {
 		if(event == null || !(event.entityLiving instanceof EntityPlayer)) return;
 		UUID uid = event.entityLiving.getUniqueID();
 		CoreboundEnvironmentManager.onPlayerRemoved(uid);
-		PENDING_DIM_LOCK_RETURN.remove(uid);
-		PORTAL_HINT_COOLDOWN.remove(uid);
+		CoreboundPhenomenaManager.onPlayerRemoved(uid);
+		BLOCK_HINT_COOLDOWN.remove(uid);
 	}
 
 	/** 维度卸载时清理单维状态（服务端清地磁暴与大气缓存；客户端卸载主世界时清理本地状态，杜绝切档残留）。 */
@@ -224,8 +199,21 @@ public class CoreboundEventHandler {
 		}
 		CoreboundEnvironmentManager.clearDimension(dimId);
 		CoreboundThermalEngine.clearDimension(dimId);
+		CoreboundPhenomenaManager.clearDimension(dimId);
 		EuropaCleanRoomManager.clearDimension(event.world);
 		com.makentmgreatagain.europa.PlanetAtmosphereProfile.clearDimension(dimId);
+	}
+
+	/** 区块卸载时即时清理该区块的过热机器缓存，防内存泄漏（非落日七号存档秒退）。 */
+	@SubscribeEvent
+	public void onChunkUnload(ChunkEvent.Unload event) {
+		if(!CoreboundMode.isServerSaveActive()) return;
+		if(event == null || event.world == null || event.world.isRemote || event.world.provider == null) return;
+		if(!CoreboundMode.isCoreboundWorld(event.world) || event.getChunk() == null) return;
+		CoreboundThermalEngine.onChunkUnload(
+				event.world.provider.dimensionId,
+				event.getChunk().xPosition,
+				event.getChunk().zPosition);
 	}
 
 	/** 客户端退出单人档或断开多人服务器时，立即清空客户端状态并投递主线程卸载落日七号配方层，彻底杜绝跨档/跨服污染。 */
@@ -293,6 +281,15 @@ public class CoreboundEventHandler {
 		}
 	}
 
+	/** 纯无怪：清空落日七号维度自然刷怪表（任何难度下均不刷怪，且省去原版刷怪循环开销）。 */
+	@SubscribeEvent(priority = EventPriority.HIGHEST)
+	public void onPotentialSpawns(WorldEvent.PotentialSpawns event) {
+		if(event == null || event.world == null) return;
+		if(!CoreboundMode.isCoreboundWorld(event.world)) return;
+		if(event.list != null) event.list.clear();
+		event.setCanceled(true);
+	}
+
 	/** 纯无怪：拦截所有自然刷新（非落日七号维度指针判等零开销秒退）。 */
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public void onCheckMobSpawn(LivingSpawnEvent.CheckSpawn event) {
@@ -307,6 +304,69 @@ public class CoreboundEventHandler {
 		if(event == null || event.world == null) return;
 		if(!CoreboundMode.isCoreboundWorld(event.world)) return;
 		event.setCanceled(true);
+	}
+
+	/**
+	 * 落日七号实体入世拦截（覆盖 Y=0..300+ 全高度，含封顶基岩层之上）：
+	 * <ol>
+	 *   <li>彻底拦截一切 HBM 本体与航天版火箭/载人火箭/卫星空投舱实体发射或生成；</li>
+	 *   <li>彻底拦截绕过 CheckSpawn 直接入世的敌对怪、蝙蝠与 HBM 特殊怪物（任何难度均不刷怪）。</li>
+	 * </ol>
+	 */
+	@SubscribeEvent(priority = EventPriority.HIGHEST)
+	public void onEntityJoinWorld(EntityJoinWorldEvent event) {
+		if(!CoreboundMode.isServerSaveActive()) return;
+		if(event == null || event.world == null || event.world.isRemote || event.entity == null) return;
+		if(!CoreboundMode.isCoreboundWorld(event.world)) return;
+
+		Entity e = event.entity;
+		// 极速放行占 95%+ 频次的掉落物、经验球与玩家，零反射/零字符串开销
+		if(e instanceof EntityItem || e instanceof EntityXPOrb || e instanceof EntityPlayer) return;
+
+		if(isBlockedRocketEntity(e)) {
+			if(e.riddenByEntity != null) {
+				e.riddenByEntity.mountEntity(null);
+			}
+			notifyNearbyPlayers(event.world, e.posX, e.posY, e.posZ, 32.0D, "mnga.corebound.rocket_launch_blocked");
+			e.setDead();
+			event.setCanceled(true);
+			return;
+		}
+		if(isBlockedCoreboundMob(e)) {
+			e.setDead();
+			event.setCanceled(true);
+		}
+	}
+
+	private static boolean isBlockedRocketEntity(Entity e) {
+		if(e == null) return false;
+		if(e instanceof EntityRocketBase || e instanceof EntitySatellitePod
+				|| e instanceof EntitySoyuzCapsule || e instanceof EntityMissileShuttle) {
+			return true;
+		}
+		// 反射类名兜底：精准拦截航天版自定义载人火箭/着陆器/轨道舱（排除手持火炮弹头 projectile）
+		for(Class<?> cls = e.getClass(); cls != null && cls != Entity.class; cls = cls.getSuperclass()) {
+			String name = cls.getName();
+			if(name == null || !name.startsWith("com.hbm.")) continue;
+			if(name.startsWith("com.hbm.entity.projectile.")) return false;
+			String lower = name.toLowerCase(java.util.Locale.ENGLISH);
+			if(lower.contains("rocket") || lower.contains("soyuz") || lower.contains("satellite")
+					|| lower.contains("lander") || lower.contains("shuttle") || lower.contains("capsule")) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean isBlockedCoreboundMob(Entity e) {
+		if(e == null || e instanceof EntityPlayer) return false;
+		if(e instanceof EntityTameable && ((EntityTameable) e).isTamed()) return false;
+		if(e instanceof IMob || e instanceof EntityMob || e instanceof EntitySlime
+				|| e instanceof EntityFlying || e instanceof EntityAmbientCreature) {
+			return true;
+		}
+		String clsName = e.getClass().getName();
+		return clsName != null && clsName.startsWith("com.hbm.entity.mob.");
 	}
 
 	/** 屏蔽外部矿石生成（覆盖建图首区块生成阶段）。 */
@@ -333,7 +393,16 @@ public class CoreboundEventHandler {
 		event.setResult(Event.Result.DENY);
 	}
 
-	/** 落日七号维度禁用欧罗巴专属黑科技维生设备（非落日七号存档零开销秒退）。 */
+	/** 落日七号掘进事件：触发 L2–L4 深层无支护岩爆与 L1/L3 高压瓦斯气囊突涌（非落日七号存档零开销秒退）。 */
+	@SubscribeEvent(priority = EventPriority.LOW)
+	public void onCoreboundBlockBreak(BlockEvent.BreakEvent event) {
+		if(!CoreboundMode.isServerSaveActive()) return;
+		if(event == null || event.isCanceled() || event.world == null || event.world.isRemote) return;
+		if(!CoreboundMode.isCoreboundWorld(event.world)) return;
+		CoreboundPhenomenaManager.onNaturalBlockBroken(event.world, event.getPlayer(), event.x, event.y, event.z, event.block);
+	}
+
+	/** 落日七号维度禁用地狱门/末地门、欧罗巴专属黑科技维生设备、白嫖空气/抽水机以及火箭发射/装配设施。 */
 	@SubscribeEvent(priority = EventPriority.HIGH)
 	public void onPlaceBlockedEuropaDevice(BlockEvent.PlaceEvent event) {
 		if(!CoreboundMode.isServerSaveActive()) return;
@@ -345,6 +414,11 @@ public class CoreboundEventHandler {
 			sendThrottledBlockMsg(event.player, "mnga.corebound.portal_blocked");
 			return;
 		}
+		if(CoreboundSaveRecipeController.isBlockedRocketBlock(placed)) {
+			event.setCanceled(true);
+			sendThrottledBlockMsg(event.player, "mnga.corebound.rocket_launch_blocked");
+			return;
+		}
 		if(placed instanceof BlockPositiveAirScrubber || placed instanceof BlockAirCurtainEmitter) {
 			event.setCanceled(true);
 			if(event.player != null) {
@@ -354,33 +428,80 @@ public class CoreboundEventHandler {
 			}
 			return;
 		}
-		// 档位 1 必禁：拦截凭空抽取地表空气或地下水的原版/附属机器，杜绝绕过地心无氧与林伍德石脱羟水循环
-		if(placed == com.hbm.blocks.ModBlocks.machine_intake
-				|| placed == com.hbm.blocks.ModBlocks.pump_steam
-				|| placed == com.hbm.blocks.ModBlocks.pump_electric
-				|| placed == com.makentmgreatagain.init.ModBlocks.environment_pump) {
+		// 档位 1 必禁：拦截凭空抽取地表空气或地下水的原版/航天版/附属机器（含 air_vent）
+		if(CoreboundThermalEngine.isBannedCoreboundLoopholeBlock(placed)) {
 			event.setCanceled(true);
 			sendThrottledBlockMsg(event.player, "mnga.corebound.loophole_device_blocked");
 			return;
 		}
-		if((placed == Blocks.fire || placed == Blocks.lava || placed == Blocks.flowing_lava)
+		if((placed == Blocks.fire || CoreboundBlocks.isCoreboundMoltenFluid(placed))
 				&& event.world.provider != null
 				&& EuropaCleanRoomManager.hasAnyRoomsInDimension(event.world.provider.dimensionId)) {
 			EuropaCleanRoomManager.tryTriggerImmediateIgnitionAt(event.world, event.x, event.y, event.z);
 		}
+		// 高温环境世界交互：水/冰/雪相变、≥180°C 易燃建材烤焦、≥220°C 炸药热敏失稳
+		CoreboundThermalEngine.onBlockPlacedInHeat(event.world, event.x, event.y, event.z, placed);
 	}
 
-	/** 落日七号室内拦截末地传送门激活、黑曜石地狱门点火，并在室内使用打火石/火焰弹/岩浆桶时检测顶棚闪燃。 */
+	/** 严禁普通铁桶直接舀取 2800°C 熔融铁镍外核流体，必须使用环境地下泵通电并注入冷凝胶开采。 */
+	@SubscribeEvent(priority = EventPriority.HIGH)
+	public void onFillMoltenBucket(FillBucketEvent event) {
+		if(event == null || event.world == null || event.target == null || CoreboundBlocks.iron_nickel_fluid == null) return;
+		if(event.target.typeOfHit != net.minecraft.util.MovingObjectPosition.MovingObjectType.BLOCK) return;
+		Block hit = event.world.getBlock(event.target.blockX, event.target.blockY, event.target.blockZ);
+		if(hit != CoreboundBlocks.iron_nickel_fluid) return;
+		event.setCanceled(true);
+		if(!event.world.isRemote && event.entityPlayer != null) {
+			sendThrottledBlockMsg(event.entityPlayer, "mnga.corebound.iron_nickel_bucket_blocked");
+		}
+	}
+
+	/** 落日七号交互事件：过热锁定机器提示（不阻拦手拿）、拦截火箭、地狱/末地门、高温倒水汽化及室内顶棚闪燃。 */
 	@SubscribeEvent
 	public void onPlayerIgniteInteract(PlayerInteractEvent event) {
 		if(!CoreboundMode.isServerSaveActive()) return;
 		if(event == null || event.world == null || event.world.isRemote || event.entityPlayer == null) return;
-		if(event.action != PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK) return;
 		if(!CoreboundMode.isCoreboundWorld(event.world)) return;
+
+		// 玩家右键处于 ≥220°C 过热锁定态的机器（含多方块哑元块）时弹出提示，但绝不取消交互，保留打开 GUI 手动拿取物品
+		if(event.action == PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK && CoreboundThermalEngine.hasAnyOverheatLocked()) {
+			net.minecraft.tileentity.TileEntity clickedTe = event.world.getTileEntity(event.x, event.y, event.z);
+			if(clickedTe == null) {
+				Block cb = event.world.getBlock(event.x, event.y, event.z);
+				if(cb instanceof com.hbm.blocks.BlockDummyable) {
+					int[] corePos = ((com.hbm.blocks.BlockDummyable) cb).findCore(event.world, event.x, event.y, event.z);
+					if(corePos != null) {
+						clickedTe = event.world.getTileEntity(corePos[0], corePos[1], corePos[2]);
+					}
+				}
+			}
+			if(clickedTe != null && com.makentmgreatagain.hook.CoreboundThermalHook.isTileLocked(clickedTe)) {
+				sendThrottledBlockMsg(event.entityPlayer, "mnga.corebound.machine_overheat_locked");
+			}
+		}
+
 		ItemStack held = event.entityPlayer.getHeldItem();
 		if(held == null) return;
 		Item item = held.getItem();
+
+		// 拦截对流体表面（如 L4 熔岩海）触发 RIGHT_CLICK_AIR 的水桶倾倒
+		if(event.action == PlayerInteractEvent.Action.RIGHT_CLICK_AIR) {
+			if(item == Items.water_bucket
+					&& CoreboundThermalEngine.tryVaporizeWaterBucketInAir(event.world, event.entityPlayer, held)) {
+				event.setCanceled(true);
+			}
+			return;
+		}
+		if(event.action != PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK) return;
 		Block target = event.world.getBlock(event.x, event.y, event.z);
+
+		// 禁止在落日七号（含基岩层之上）交互航天版火箭装配台/发射台或使用火箭发射类物品
+		if(CoreboundSaveRecipeController.isBlockedRocketBlock(target)
+				|| CoreboundSaveRecipeController.isBlockedRocketItem(item)) {
+			event.setCanceled(true);
+			sendThrottledBlockMsg(event.entityPlayer, "mnga.corebound.rocket_launch_blocked");
+			return;
+		}
 
 		// 禁止用末影之眼激活末地传送门框
 		if(item == Items.ender_eye && target == Blocks.end_portal_frame) {
@@ -393,6 +514,14 @@ public class CoreboundEventHandler {
 		if((item == Items.flint_and_steel || item == Items.fire_charge) && target == Blocks.obsidian) {
 			event.setCanceled(true);
 			sendThrottledBlockMsg(event.entityPlayer, "mnga.corebound.portal_blocked");
+			return;
+		}
+
+		// 高温区域（≥100°C）倒水桶瞬间沸腾汽化，气密舱内真实注入水蒸气并提供应急降温
+		if(item == Items.water_bucket
+				&& CoreboundThermalEngine.tryVaporizeWaterBucket(event.world, event.entityPlayer,
+						event.x, event.y, event.z, event.face, held)) {
+			event.setCanceled(true);
 			return;
 		}
 
@@ -417,13 +546,12 @@ public class CoreboundEventHandler {
 	public void onPlayerLoggedIn(PlayerLoggedInEvent event) {
 		if(event == null || !(event.player instanceof EntityPlayerMP)) return;
 		EntityPlayerMP player = (EntityPlayerMP) event.player;
-		// 落日七号存档中若玩家在外星/地狱/末地重登，延迟 2 tick 强制拉回地心 dim=0
-		if(CoreboundMode.isServerSaveActive() && player.dimension != 0) {
-			PENDING_DIM_LOCK_RETURN.put(player.getUniqueID(), Integer.valueOf(2));
-			return;
+		// 仅首次入档若被原版出生点逻辑顶到封顶基岩之上时校正至舰桥出生点（不拦截跨维旅行）
+		NBTTagCompound persisted = player.getEntityData().getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG);
+		if(!persisted.getBoolean(NBT_STARTER_HEV_GIVEN)) {
+			rescueIfAboveCeiling(player);
 		}
 		syncClientState(player);
-		rescueIfAboveCeiling(player);
 		grantStarterHevSuitOnce(player);
 	}
 
@@ -487,25 +615,20 @@ public class CoreboundEventHandler {
 	public void onPlayerRespawn(PlayerRespawnEvent event) {
 		if(event == null || !(event.player instanceof EntityPlayerMP)) return;
 		EntityPlayerMP player = (EntityPlayerMP) event.player;
-		syncClientState(player);
 		rescueIfAboveCeiling(player);
+		syncClientState(player);
 	}
 
 	@SubscribeEvent
 	public void onPlayerChangedDimension(PlayerChangedDimensionEvent event) {
 		if(event == null || !(event.player instanceof EntityPlayerMP)) return;
 		EntityPlayerMP player = (EntityPlayerMP) event.player;
-		// 落日七号锁死在地心 dim=0：禁止火箭升空飞往外星/轨道站及一切地狱门/末地门跨维，统一延迟 2 tick 拉回
-		if(CoreboundMode.isServerSaveActive() && player.dimension != 0 && !EuropaSpaceCompat.isInternalTransferActive()) {
-			CoreboundEnvironmentManager.onPlayerRemoved(player.getUniqueID());
-			PENDING_DIM_LOCK_RETURN.put(player.getUniqueID(), Integer.valueOf(2));
-			return;
-		}
+		// 不拦截玩家前往地狱/末地/其他模组维度；离开地心 dim=0 时清理地心环境状态并同步关闭客户端 HUD/雾效
 		if(player.worldObj == null || !CoreboundMode.isCoreboundWorld(player.worldObj)) {
 			CoreboundEnvironmentManager.onPlayerRemoved(player.getUniqueID());
+			CoreboundPhenomenaManager.onPlayerRemoved(player.getUniqueID());
 		}
 		syncClientState(player);
-		rescueIfAboveCeiling(player);
 	}
 
 	private static void syncClientState(EntityPlayerMP player) {
@@ -519,19 +642,19 @@ public class CoreboundEventHandler {
 		byte stormPhase = CoreboundEnvironmentManager.getStormPhase(player.worldObj);
 		short stormSec = (stormPhase == CoreboundEnvironmentManager.STORM_CALM) ? (short) 0
 				: (short) Math.min(Short.MAX_VALUE, CoreboundEnvironmentManager.getStormSecondsLeft(player.worldObj));
-		float outdoorTemp = CoreboundEnvironmentManager.computeOutdoorTempC(player.posY);
+		int px = net.minecraft.util.MathHelper.floor_double(player.posX);
+		int pyEye = net.minecraft.util.MathHelper.floor_double(player.posY + player.getEyeHeight());
+		int pz = net.minecraft.util.MathHelper.floor_double(player.posZ);
+		float outdoorTemp = CoreboundThermalEngine.computeLocalOutdoorTempC(player.worldObj, px, pyEye, pz);
 		float effTemp = outdoorTemp;
 		float effBar = CoreboundEnvironmentManager.computeOutdoorPressureBar(player.posY);
 		byte shelterMode = CoreboundEnvironmentManager.SHELTER_OUTDOOR;
 		int alertFlags = CoreboundEnvironmentManager.ALERT_ANOXIC;
 
-		int px = net.minecraft.util.MathHelper.floor_double(player.posX);
-		int pyEye = net.minecraft.util.MathHelper.floor_double(player.posY + player.getEyeHeight());
-		int pz = net.minecraft.util.MathHelper.floor_double(player.posZ);
 		EuropaCleanRoomManager.RoomBoundsView view = EuropaCleanRoomManager.getRoomAndBoundsAt(player.worldObj, px, pyEye, pz);
 		if(view != null && view.atmosphere != null) {
 			CoreboundRoomPhysics.StratifiedGasSample strat = CoreboundRoomPhysics.sampleAtHeight(view.atmosphere, pyEye, view.minY, view.maxY);
-			effTemp = view.atmosphere.getDynamicTempC(outdoorTemp);
+			effTemp = CoreboundRoomPhysics.sampleRoomTempAtHeight(view.atmosphere, pyEye, view.minY, view.maxY, outdoorTemp);
 			effBar = strat.totalKpa / 100.0F;
 			if(view.atmosphere.getStatus() == com.makentmgreatagain.europa.EuropaRoomAtmosphere.STATUS_DEPRESSURIZING) {
 				shelterMode = CoreboundEnvironmentManager.SHELTER_DEPRESSURIZING;
@@ -542,8 +665,17 @@ public class CoreboundEventHandler {
 			}
 			alertFlags = 0;
 		}
+		byte quakePhase = CoreboundPhenomenaManager.getQuakePhase(player.worldObj);
+		short quakeSec = (quakePhase == CoreboundPhenomenaManager.QUAKE_CALM) ? (short) 0
+				: (short) Math.min(Short.MAX_VALUE, CoreboundPhenomenaManager.getQuakeSecondsLeft(player.worldObj));
+		byte quakeIntByte = CoreboundPhenomenaManager.getQuakeIntensityByte(player.worldObj);
+		short fissureSec = (short) Math.min(Short.MAX_VALUE, CoreboundPhenomenaManager.getFissureBonusSecondsLeft(player.worldObj));
+		byte upwellPhase = CoreboundPhenomenaManager.getUpwellingPhase(player.worldObj);
+		short upwellSec = (upwellPhase == CoreboundPhenomenaManager.UPWELL_CALM) ? (short) 0
+				: (short) Math.min(Short.MAX_VALUE, CoreboundPhenomenaManager.getUpwellingSecondsLeft(player.worldObj));
 		CoreboundEnvironmentManager.sendTelemetryPacket(player, true, dimId, stormPhase, stormSec,
-				(short) Math.round(effTemp), effBar, shelterMode, (byte) alertFlags);
+				(short) Math.round(effTemp), effBar, shelterMode, (byte) alertFlags,
+				quakePhase, quakeSec, quakeIntByte, fissureSec, upwellPhase, upwellSec);
 	}
 
 	/**

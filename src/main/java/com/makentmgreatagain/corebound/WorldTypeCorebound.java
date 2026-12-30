@@ -22,9 +22,8 @@ public class WorldTypeCorebound extends WorldType {
 
 	@Override
 	public boolean getCanBeCreated() {
-		// 专用服务端允许 server.properties level-type=corebound 正常解析；客户端默认隐藏，仅 Shift+Alt 点击世界类型时解锁
-		if(FMLCommonHandler.instance().getSide() == Side.SERVER) return true;
-		return CoreboundMode.isWorldTypeUnlockedInGui();
+		// 正常世界类型，创建世界界面直接可选（无需 Shift+Alt）
+		return true;
 	}
 
 	@Override

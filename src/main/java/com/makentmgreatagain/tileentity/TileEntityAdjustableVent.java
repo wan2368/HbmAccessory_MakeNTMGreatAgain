@@ -96,9 +96,17 @@ public class TileEntityAdjustableVent extends TileEntityLoadedBase implements IF
 		return this.flowRate;
 	}
 
-	/** 流体识别码切换目标排放气体（严格仅允许气态流体，绝不接收液态排入大气）。 */
+	/** 判定给定流体在当前世界是否允许配置/接入可调节通风口（非落日七号严格限气态；落日七号额外放行液态流体用于温差喷淋降温）。 */
+	public static boolean isAllowedFluidInWorld(World world, FluidType ft) {
+		if(ft == null || ft == Fluids.NONE) return false;
+		if(EuropaRoomAtmosphere.isAtmosphericGasFluid(ft)) return true;
+		return CoreboundMode.isCoreboundWorld(world)
+				&& ft.hasTrait(com.hbm.inventory.fluid.trait.FluidTraitSimple.FT_Liquid.class);
+	}
+
+	/** 流体识别码切换目标排放流体（非落日七号严格限气态；落日七号允许任意液态流体用于温差喷淋降温）。 */
 	public boolean setSelectedFluid(FluidType selected) {
-		if(!EuropaRoomAtmosphere.isAtmosphericGasFluid(selected)) return false;
+		if(!isAllowedFluidInWorld(worldObj, selected)) return false;
 		this.tank.setTankType(selected);
 		this.tank.setFill(0);
 		this.markDirty();
@@ -106,6 +114,16 @@ public class TileEntityAdjustableVent extends TileEntityLoadedBase implements IF
 			this.networkPackNT(100);
 		}
 		return true;
+	}
+
+	/** 室外未建压时按指数退避节流锚定探测，防止落日七号大量室外通风口频繁打洞穴 BFS。 */
+	private int roomRetryCooldown = -1;
+	private int roomRetryBackoff = 20;
+
+	private boolean canEmitFluidInCurrentWorld(FluidType ft) {
+		if(ft == null || ft == Fluids.NONE) return false;
+		if(com.makentmgreatagain.hook.LongProcessFluidHook.isDisposalBlocked(ft)) return false;
+		return isAllowedFluidInWorld(worldObj, ft);
 	}
 
 	@Override
@@ -116,16 +134,28 @@ public class TileEntityAdjustableVent extends TileEntityLoadedBase implements IF
 			this.moduleFluidPorts.update(getPorts());
 
 			if(this.onTicks > 0) this.onTicks--;
+			if(this.roomRetryCooldown < 0) {
+				this.roomRetryCooldown = Math.abs((xCoord * 31) ^ zCoord) % 40;
+			} else if(this.roomRetryCooldown > 0) {
+				this.roomRetryCooldown--;
+			}
 
-			// 落日七号自动锚定：只要在密闭舱内放置可调节通风口，即使流量为 0 也会每秒自动巡检并维持气密室锚定
-			if(CoreboundMode.isCoreboundWorld(worldObj) && worldObj.getTotalWorldTime() % 20L == 0L) {
-				findOrActivateRoomAtmosphere(worldObj, xCoord, yCoord, zCoord);
+			// 落日七号自动锚定：密闭舱内自动维持锚定；室外未建压时按指数退避节流
+			if(CoreboundMode.isCoreboundWorld(worldObj) && this.roomRetryCooldown <= 0
+					&& findRoomAtmosphere(worldObj, xCoord, yCoord, zCoord) == null) {
+				EuropaRoomAtmosphere anchored = findOrActivateRoomAtmosphere(worldObj, xCoord, yCoord, zCoord);
+				if(anchored != null) {
+					this.roomRetryBackoff = 20;
+					this.roomRetryCooldown = 0;
+				} else {
+					this.roomRetryCooldown = this.roomRetryBackoff;
+					this.roomRetryBackoff = Math.min(400, this.roomRetryBackoff * 2);
+				}
 			}
 
 			if(this.flowRate > 0 && this.tank.getFill() > 0) {
 				FluidType ft = this.tank.getTankType();
-				if(EuropaRoomAtmosphere.isAtmosphericGasFluid(ft)
-						&& !com.makentmgreatagain.hook.LongProcessFluidHook.isDisposalBlocked(ft)) {
+				if(canEmitFluidInCurrentWorld(ft)) {
 					int toEmit = Math.min(this.flowRate, this.tank.getFill());
 					if(toEmit > 0) {
 						this.tank.setFill(this.tank.getFill() - toEmit);
@@ -140,23 +170,55 @@ public class TileEntityAdjustableVent extends TileEntityLoadedBase implements IF
 				refreshAtmosphereSnapshot();
 				this.networkPackNT(100);
 			}
-		} else if(this.onTicks > 0
-				&& EuropaRoomAtmosphere.isAtmosphericGasFluid(this.tank.getTankType())
-				&& !com.makentmgreatagain.hook.LongProcessFluidHook.isDisposalBlocked(this.tank.getTankType())) {
+		} else if(this.onTicks > 0 && canEmitFluidInCurrentWorld(this.tank.getTankType())) {
 			spawnParticles();
 		}
 	}
 
 	private void emitToEnvironment(FluidType ft, int amountMb) {
-		if(!EuropaRoomAtmosphere.isAtmosphericGasFluid(ft)) return;
+		boolean isCorebound = CoreboundMode.isCoreboundWorld(worldObj);
+		boolean isAtmGas = EuropaRoomAtmosphere.isAtmosphericGasFluid(ft);
+		boolean isLiquid = ft != null && ft.hasTrait(com.hbm.inventory.fluid.trait.FluidTraitSimple.FT_Liquid.class);
+		if(!isAtmGas && !(isCorebound && isLiquid)) return;
+
 		if(EuropaCleanRoomManager.isMultiGasSystemEnabled(worldObj)) {
-			EuropaRoomAtmosphere room = findOrActivateRoomAtmosphere(worldObj, xCoord, yCoord, zCoord);
+			EuropaRoomAtmosphere room = findRoomAtmosphere(worldObj, xCoord, yCoord, zCoord);
+			if(room == null && this.roomRetryCooldown <= 0) {
+				room = findOrActivateRoomAtmosphere(worldObj, xCoord, yCoord, zCoord);
+				if(room != null) {
+					this.roomRetryBackoff = 20;
+					this.roomRetryCooldown = 0;
+				} else {
+					this.roomRetryCooldown = this.roomRetryBackoff;
+					this.roomRetryBackoff = Math.min(400, this.roomRetryBackoff * 2);
+				}
+			}
 			if(room != null) {
-				room.injectVentGasUnlimited(ft, (float) amountMb);
+				this.roomRetryBackoff = 20;
+				if(isAtmGas) {
+					room.injectVentGasUnlimited(ft, (float) amountMb);
+				}
+				// 落日七号通用液态流体直喷降温：只要流体为液态且自身温度低于当前室温，按温差与流量吸热降温（受流体温度下限与 70°C 瞬时上限约束）
+				if(isCorebound && isLiquid) {
+					float outTemp = com.makentmgreatagain.corebound.CoreboundThermalEngine.computeLocalOutdoorTempC(
+							worldObj, xCoord, yCoord, zCoord);
+					float roomTempC = room.getDynamicTempC(outTemp);
+					if(ft.temperature < roomTempC) {
+						float deltaT = roomTempC - ft.temperature;
+						float volScale = Math.max(1.0F, room.getBaseCapacity() / 96000.0F);
+						float coolImpulse = (amountMb / 100.0F) * (deltaT / 22.0F) / volScale;
+						room.addVentLiquidCooling(coolImpulse, (float) ft.temperature);
+					}
+					// 高温室（≥100°C）喷水额外闪蒸成水蒸气入舱
+					if(ft == Fluids.WATER && roomTempC >= 100.0F) {
+						room.injectVentGasUnlimited(Fluids.STEAM, (float) amountMb);
+					}
+				}
 				return;
 			}
 		}
 
+		if(!isAtmGas) return;
 		// 室外或非多组分系统维度：航天版同步写入行星大气，同时保留室外污染释放
 		if(EuropaSpaceCompat.isSpaceModLoaded()) {
 			EuropaSpaceCompat.emitGasToSpaceAtmosphere(worldObj, ft, (double) amountMb);
@@ -407,7 +469,7 @@ public class TileEntityAdjustableVent extends TileEntityLoadedBase implements IF
 	public FluidTank[] getReceivingTanks() {
 		if(this.tank == null) return FluidTank.EMPTY_ARRAY;
 		FluidType ft = this.tank.getTankType();
-		if(!EuropaRoomAtmosphere.isAtmosphericGasFluid(ft)
+		if(!isAllowedFluidInWorld(worldObj, ft)
 				|| com.makentmgreatagain.hook.LongProcessFluidHook.isDisposalBlocked(ft)) {
 			return FluidTank.EMPTY_ARRAY;
 		}
@@ -417,7 +479,7 @@ public class TileEntityAdjustableVent extends TileEntityLoadedBase implements IF
 	@Override
 	public boolean canConnect(FluidType type, ForgeDirection dir) {
 		return this.tank != null
-				&& EuropaRoomAtmosphere.isAtmosphericGasFluid(type)
+				&& isAllowedFluidInWorld(worldObj, type)
 				&& type == this.tank.getTankType();
 	}
 }

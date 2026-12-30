@@ -102,7 +102,9 @@ public class BlockEnvironmentPump extends BlockDummyable implements ITooltipProv
 		int steps = EnvironmentPumpMedia.penaltySteps(world, pos[1]);
 		long cost = pump.getEffectivePower();
 		BiomeGenBase biome = world.getBiomeGenForCoords(pos[0], pos[2]);
-		String biomeName = biome == null ? "-" : biome.biomeName;
+		String biomeName = com.makentmgreatagain.corebound.CoreboundMode.isCoreboundWorld(world)
+				? I18nUtil.resolveKey("mnga.corebound.layer." + com.makentmgreatagain.corebound.CoreboundMode.getLayerAtY(pos[1]))
+				: (biome == null ? "-" : biome.biomeName);
 
 		// 群系与开采等级
 		text.add(color(0x55ffff) + I18nUtil.resolveKey("info.environment_pump.biome") + ": " + biomeName
@@ -209,6 +211,7 @@ public class BlockEnvironmentPump extends BlockDummyable implements ITooltipProv
 	private String status(TileEntityEnvironmentPump pump) {
 		if(pump.draining) return I18nUtil.resolveKey("info.environment_pump.draining");
 		if(!pump.onGround) return I18nUtil.resolveKey("info.environment_pump.noground");
+		if(!pump.coreboundSeaValid) return I18nUtil.resolveKey("info.environment_pump.no_core_sea");
 		if(pump.getEffectiveOutputAmount() <= 0) return I18nUtil.resolveKey("info.environment_pump.toofar");
 		if(pump.getPower() < pump.getEffectivePower()) return I18nUtil.resolveKey("info.environment_pump.nopower");
 		if(pump.inputTanks[0].getTankType() != Fluids.NONE && pump.inputTanks[0].getFill() < pump.getEffectiveInputAmount())

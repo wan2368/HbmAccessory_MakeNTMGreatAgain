@@ -206,6 +206,11 @@ public final class RecipeSyncFallbackHook {
 			runStep("EuropaSaveRecipeController.reapply", new Runnable() {
 				@Override public void run() { EuropaSaveRecipeController.reapplyAfterFullInitialize(); }
 			});
+			runStep("CoreboundSaveRecipeController.reapply", new Runnable() {
+				@Override public void run() {
+					com.makentmgreatagain.corebound.CoreboundSaveRecipeController.reapplyAfterFullInitialize();
+				}
+			});
 			runStep("RecipeLedger.applyDisabledOnly", new Runnable() {
 				@Override public void run() { RecipeLedger.get().applyDisabledOnly(); }
 			});

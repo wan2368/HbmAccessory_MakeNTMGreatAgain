@@ -1482,7 +1482,7 @@ public final class ModFluids {
 
     /**
      * 地心岩气（Corebound Rock Gas）：「落日七号」深地高温无氧高压混气（CO2 + N2 + 含硫/瓦斯组分），
-     * 室外进气机唯一可抽气体，经化工厂或冷凝分离可得二氧化碳、二氧化硫与天然气。
+     * 室外进气机唯一可抽气体，经两级分馏塔或重整器可得二氧化硫、液氮、二氧化碳与天然气。
      */
     public static final FluidDef COREBOUND_ROCK_GAS = def("COREBOUND_ROCK_GAS", 2122, 0x9E7C52, "corebound_rock_gas")
             .gaseous()
@@ -1491,6 +1491,33 @@ public final class ModFluids {
             .corrosive(15)
             .trait(new FT_Poison(true, 1))
             .gasTank(0x9E7C52, 0x4A3824);
+
+    /**
+     * 脱硫岩气（Desulfurized Rock Gas）：「落日七号」地心岩气经一级分馏脱除二氧化硫后的洁净无氧混气（约 65% N₂ + 35% CO₂），
+     * 经二级分馏塔即可拆出液氮与二氧化碳。
+     */
+    public static final FluidDef DESULFURIZED_ROCK_GAS = def("DESULFURIZED_ROCK_GAS", 2124, 0x7A8C96, "desulfurized_rock_gas")
+            .gaseous()
+            .temp(45)
+            .hazard(1, 0, 0, EnumSymbol.NONE)
+            .gasTank(0x7A8C96, 0x3A4852)
+            .tankTexture("tank_DESULFURIZED_ROCK_GAS");
+
+    /**
+     * 熔融铁镍流体（Molten Iron-Nickel Alloy）：「落日七号」L4 液态外核海原生金属熔体（2800°C），
+     * 仅可由「环境地下泵」在 L4 外核海旁输入「冷凝胶」开采，精炼只产出铁、镍（航天版）、钴、铂。
+     * 容器门槛同高密度地核原浆：{@link FT_CoreTank} 禁止普通储罐盛装（强灌会当场炸罐），仅认大型/巨尻/反物质储罐与铅罐。
+     */
+    public static final FluidDef COREBOUND_IRON_NICKEL = def("COREBOUND_IRON_NICKEL", 2123, 0xB83C14, "corebound_iron_nickel")
+            .liquid()
+            .viscous()
+            .temp(2800)
+            .hazard(2, 0, 3, EnumSymbol.NOWATER)
+            .corrosive(60)
+            .polluting(new FT_Polluting().release(PollutionType.HEAVYMETAL,
+                    com.hbm.handler.pollution.PollutionHandler.HEAVY_METAL_PER_SECOND * 0.15F))
+            .trait(new FT_CoreTank())
+            .leadContainer();
 
     /**
      * 最简示例（复制这一行改参数即可）：
