@@ -5675,8 +5675,7 @@ public class ModRecipes {
 		step("ntmCompatMachines",          com.makentmgreatagain.compat.NTMCompat::registerMachineRecipes);
 		step("undergroundDrillAssembly",   ModRecipes::addUndergroundDrillAssemblyRecipe);
 		step("phasedArrayLaserMinerAss",   ModRecipes::addPhasedArrayLaserMinerAssemblyRecipe);
-		step("gasHeatExchangeCoolerAss",   ModRecipes::addGasHeatExchangeCoolerAssemblyRecipe);
-		step("gasCollectionTowerAss",      ModRecipes::addGasCollectionTowerAssemblyRecipe);
+		// gas_heat_exchange_cooler 与 gas_collection_tower 均为落日七号专属设备，改由 CoreboundSaveRecipeController 动态注入/卸载
 
 		MakeNTMGreatAgain.LOG.info("postInit 兜底注入完成（若 config/hbmRecipes 存在玩家版配置，本次注入即为生效来源）");
 	}
@@ -8622,67 +8621,19 @@ public class ModRecipes {
 	}
 
 	/**
-	 * 气体吸收冷却塔（2×2×2）装配机配方（中前期解锁，不卡 Desh，保证落日七号进 L2 前可制）：
-	 * 钢板 + 铜线圈 + 铝板 + 马达 + 模拟电路板 + 钢储罐。
+	 * 气体吸收冷却塔（2×2×2）已收口为落日七号专属设备，其装配机配方由
+	 * {@link com.makentmgreatagain.corebound.CoreboundSaveRecipeController} 在进入落日七号存档时注入。
 	 */
 	public static void addGasHeatExchangeCoolerAssemblyRecipe() {
-		if(AssemblyMachineRecipes.INSTANCE == null || ModBlocks.machine_gas_heat_exchange_cooler == null) return;
-		String key = "makentmgreatagain.ass.gas_heat_exchange_cooler";
-		if(hasGenericRecipe(AssemblyMachineRecipes.INSTANCE, key)) return;
-		GenericRecipe recipe = new GenericRecipe(key)
-				.setup(400, 500L)
-				.outputItems(new ItemStack(ModBlocks.machine_gas_heat_exchange_cooler, 1))
-				.inputItems(
-						new OreDictStack(STEEL.plate(), 12),
-						new ComparableStack(com.hbm.items.ModItems.coil_copper, 8),
-						new ComparableStack(com.hbm.items.ModItems.plate_aluminium, 6),
-						new ComparableStack(com.hbm.items.ModItems.motor, 2),
-						new ComparableStack(com.hbm.items.ModItems.circuit, 2, EnumCircuitType.ANALOG),
-						new ComparableStack(com.hbm.items.ModItems.tank_steel, 2));
-
-		if(GeneralConfig.enableExpensiveMode) {
-			recipe.inputItems(
-					new OreDictStack(STEEL.plate(), 24),
-					new ComparableStack(com.hbm.items.ModItems.coil_copper, 16),
-					new ComparableStack(com.hbm.items.ModItems.plate_aluminium, 12),
-					new ComparableStack(com.hbm.items.ModItems.motor, 4),
-					new ComparableStack(com.hbm.items.ModItems.circuit, 2, EnumCircuitType.BASIC),
-					new ComparableStack(com.hbm.items.ModItems.tank_steel, 4));
-		}
-
-		RecipeRegistrar.add(AssemblyMachineRecipes.INSTANCE, recipe);
+		// 仅保留空方法签名以防外部旧调用报错
 	}
 
 	/**
-	 * 气体收集塔（2×6×2）装配机配方（中前期解锁，不卡 Desh，全存档通用）：
-	 * 钢板 + 铝板 + 铜线圈 + 马达 + 模拟电路板 + 钢储罐。
+	 * 大气反应吸收塔（2×6×2）已收口为落日七号专属设备，其装配机配方由
+	 * {@link com.makentmgreatagain.corebound.CoreboundSaveRecipeController} 在进入落日七号存档时注入。
 	 */
 	public static void addGasCollectionTowerAssemblyRecipe() {
-		if(AssemblyMachineRecipes.INSTANCE == null || ModBlocks.machine_gas_collection_tower == null) return;
-		String key = "makentmgreatagain.ass.gas_collection_tower";
-		if(hasGenericRecipe(AssemblyMachineRecipes.INSTANCE, key)) return;
-		GenericRecipe recipe = new GenericRecipe(key)
-				.setup(400, 500L)
-				.outputItems(new ItemStack(ModBlocks.machine_gas_collection_tower, 1))
-				.inputItems(
-						new OreDictStack(STEEL.plate(), 16),
-						new ComparableStack(com.hbm.items.ModItems.plate_aluminium, 8),
-						new ComparableStack(com.hbm.items.ModItems.coil_copper, 4),
-						new ComparableStack(com.hbm.items.ModItems.motor, 2),
-						new ComparableStack(com.hbm.items.ModItems.circuit, 2, EnumCircuitType.ANALOG),
-						new ComparableStack(com.hbm.items.ModItems.tank_steel, 4));
-
-		if(GeneralConfig.enableExpensiveMode) {
-			recipe.inputItems(
-					new OreDictStack(STEEL.plate(), 32),
-					new ComparableStack(com.hbm.items.ModItems.plate_aluminium, 16),
-					new ComparableStack(com.hbm.items.ModItems.coil_copper, 8),
-					new ComparableStack(com.hbm.items.ModItems.motor, 4),
-					new ComparableStack(com.hbm.items.ModItems.circuit, 2, EnumCircuitType.BASIC),
-					new ComparableStack(com.hbm.items.ModItems.tank_steel, 6));
-		}
-
-		RecipeRegistrar.add(AssemblyMachineRecipes.INSTANCE, recipe);
+		// 仅保留空方法签名以防外部旧调用报错
 	}
 
 	/**

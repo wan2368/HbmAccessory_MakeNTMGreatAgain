@@ -138,10 +138,6 @@ public class BlockCoreboundIronNickel extends BlockFluidClassic {
 				double py = y + 0.95D;
 				double pz = z + rand.nextDouble();
 				world.spawnParticle("lava", px, py, pz, 0.0D, 0.02D, 0.0D);
-				if(rand.nextInt(3) == 0) {
-					world.playSound(px, py, pz, "liquid.lavapop", 0.18F + rand.nextFloat() * 0.12F,
-							0.82F + rand.nextFloat() * 0.20F, false);
-				}
 			} else if(rand.nextInt(26) == 0) {
 				world.spawnParticle("flame",
 						x + rand.nextDouble(), y + 0.92D, z + rand.nextDouble(),

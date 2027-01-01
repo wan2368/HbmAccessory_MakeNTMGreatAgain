@@ -151,16 +151,7 @@ public class ArcFurnaceTransformer implements IClassTransformer {
 	}
 
 	private static ClassWriter newSafeFrameWriter(ClassReader reader) {
-		return new ClassWriter(reader, ClassWriter.COMPUTE_FRAMES) {
-			@Override
-			protected String getCommonSuperClass(String type1, String type2) {
-				try {
-					return super.getCommonSuperClass(type1, type2);
-				} catch (Throwable t) {
-					return "java/lang/Object";
-				}
-			}
-		};
+		return new SafeFrameClassWriter(reader);
 	}
 
 	/** 规则三：SlotArcFurnace.isItemValid(ItemStack) 开头放行可加热的定制锻刀剑胚 */

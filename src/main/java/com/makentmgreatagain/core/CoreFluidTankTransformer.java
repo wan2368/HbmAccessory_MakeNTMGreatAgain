@@ -85,9 +85,10 @@ public class CoreFluidTankTransformer implements IClassTransformer {
             ins.add(new JumpInsnNode(Opcodes.IFEQ, cont));                  // 放行 → 继续原逻辑
             ins.add(new InsnNode(Opcodes.RETURN));                          // 已处理 → 直接返回
             ins.add(cont);
-            // 跳转目标帧 = 方法入口帧（局部变量未变、栈为空）。
-            // 只用 COMPUTE_MAXS，不重算帧，这一帧必须手动补，否则生产环境 VerifyError。
-            ins.add(new FrameNode(Opcodes.F_SAME, 0, null, 0, null));
+            // 仅在 Java 6+ 且原始首指令无前置 FrameNode 时补 F_SAME，防止重复 FrameNode 导致 VerifyError
+            if((node.version & 0xFFFF) >= Opcodes.V1_6 && !(first instanceof FrameNode)) {
+                ins.add(new FrameNode(Opcodes.F_SAME, 0, null, 0, null));
+            }
 
             m.instructions.insertBefore(first, ins);
             count++;

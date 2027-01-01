@@ -157,42 +157,44 @@ public final class ScrubberRangeRenderer {
 
 		GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
 		GL11.glPushMatrix();
-		GL11.glDisable(GL11.GL_TEXTURE_2D);
-		GL11.glDisable(GL11.GL_LIGHTING);
-		GL11.glDisable(GL11.GL_FOG);
-		GL11.glDisable(GL11.GL_DEPTH_TEST);
-		GL11.glDisable(GL11.GL_CULL_FACE);
-		GL11.glDepthMask(false);
-		GL11.glEnable(GL11.GL_BLEND);
-		GL11.glEnable(GL11.GL_LINE_SMOOTH);
-		OpenGlHelper.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, 1, 0);
+		try {
+			GL11.glDisable(GL11.GL_TEXTURE_2D);
+			GL11.glDisable(GL11.GL_LIGHTING);
+			GL11.glDisable(GL11.GL_FOG);
+			GL11.glDisable(GL11.GL_DEPTH_TEST);
+			GL11.glDisable(GL11.GL_CULL_FACE);
+			GL11.glDepthMask(false);
+			GL11.glEnable(GL11.GL_BLEND);
+			GL11.glEnable(GL11.GL_LINE_SMOOTH);
+			OpenGlHelper.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, 1, 0);
 
-		Tessellator t = Tessellator.instance;
+			Tessellator t = Tessellator.instance;
 
-		synchronized(ACTIVE) {
-			Iterator<Entry> it = ACTIVE.values().iterator();
-			while(it.hasNext()) {
-				Entry e = it.next();
-				if(now >= e.expireMs || e.dim != curDim) {
-					it.remove();
-					continue;
+			synchronized(ACTIVE) {
+				Iterator<Entry> it = ACTIVE.values().iterator();
+				while(it.hasNext()) {
+					Entry e = it.next();
+					if(now >= e.expireMs || e.dim != curDim) {
+						it.remove();
+						continue;
+					}
+					renderEntry(t, e, now, cx, cy, cz);
 				}
-				renderEntry(t, e, now, cx, cy, cz);
-			}
-			Iterator<LeakEntry> lit = ACTIVE_LEAKS.values().iterator();
-			while(lit.hasNext()) {
-				LeakEntry le = lit.next();
-				if(now >= le.expireMs || le.dim != curDim) {
-					lit.remove();
-					continue;
+				Iterator<LeakEntry> lit = ACTIVE_LEAKS.values().iterator();
+				while(lit.hasNext()) {
+					LeakEntry le = lit.next();
+					if(now >= le.expireMs || le.dim != curDim) {
+						lit.remove();
+						continue;
+					}
+					renderLeakEntry(t, le, now, cx, cy, cz);
 				}
-				renderLeakEntry(t, le, now, cx, cy, cz);
 			}
+		} finally {
+			GL11.glPopMatrix();
+			GL11.glPopAttrib();
+			GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 		}
-
-		GL11.glPopMatrix();
-		GL11.glPopAttrib();
-		GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 	}
 
 	private static void renderLeakEntry(Tessellator t, LeakEntry le, long now, double cx, double cy, double cz) {

@@ -271,6 +271,21 @@ public final class LongProcessFluidHook {
         return tanksObj;
     }
 
+    /** 供焚毁炉 onDestroy(ItemStack) 回调：销毁史诗销毁罐时解锁「禁止套娃」成就。 */
+    public static void onAnnihilatorDestroyItem(Object tileObj, Object stackObj) {
+        if (!(tileObj instanceof TileEntity) || !(stackObj instanceof ItemStack)) return;
+        TileEntity te = (TileEntity) tileObj;
+        ItemStack stack = (ItemStack) stackObj;
+        World w = te.getWorldObj();
+        if (w == null || w.isRemote) return;
+        if (com.makentmgreatagain.init.ModItems.inf_destroy_mk3 != null
+                && stack.getItem() == com.makentmgreatagain.init.ModItems.inf_destroy_mk3) {
+            com.makentmgreatagain.init.ModAchievements.unlockNearby(
+                    w, te.xCoord + 0.5D, te.yCoord + 0.5D, te.zCoord + 0.5D, 32.0D,
+                    com.makentmgreatagain.init.ModAchievements.no_matryoshka);
+        }
+    }
+
     private static boolean isVanillaDrainSteamWaterlogged(TileEntityMachineDrain d, FluidType type, boolean ignoreRisk) {
         if (!isLongProcessActive() || !ignoreRisk || !isSteamFluid(type) || d == null) return false;
         World w = d.getWorldObj();

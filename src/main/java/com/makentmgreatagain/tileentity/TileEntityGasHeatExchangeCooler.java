@@ -74,6 +74,7 @@ public class TileEntityGasHeatExchangeCooler extends TileEntityMachineBase
 	public float activeCoolingC;
 	public float ambientTempC = 22.0F;
 	public float requiredTempC = GasHeatExchangeCoolerRecipes.MIN_OPERATING_TEMP_C;
+	public float floorTempC = 16.0F;
 	public float animProgress;     // 0.0..100.0，驱动 GUI 换热火焰箭头动画（暂停时原地定格）
 	public float animRatePerTick;  // 当前每 tick 进度步长（供客户端 60 FPS 平滑插值，停机为 0）
 
@@ -126,6 +127,15 @@ public class TileEntityGasHeatExchangeCooler extends TileEntityMachineBase
 	}
 
 	@Override
+	public boolean canInsertItem(int slot, ItemStack stack, int side) {
+		// 禁止漏斗/管道等自动化向输入槽强塞流体识别码导致静默切换清空冷媒罐（玩家手动放槽不受影响）
+		if(slot == SLOT_INPUT && stack != null && stack.getItem() instanceof IItemFluidIdentifier) {
+			return false;
+		}
+		return isItemValidForSlot(slot, stack);
+	}
+
+	@Override
 	public boolean canExtractItem(int slot, ItemStack stack, int side) {
 		return slot == SLOT_OUTPUT;
 	}
@@ -135,7 +145,7 @@ public class TileEntityGasHeatExchangeCooler extends TileEntityMachineBase
 		return new int[] { SLOT_INPUT, SLOT_OUTPUT };
 	}
 
-	/** 2×2 底座后侧与侧方电力/流体通用接口（对应模型 Ports_rear 与 Power_port）。 */
+	/** 2×2 底座后侧与侧方电力/流体通用接口（同坐标多方向合并进单个 PortDef，避免 TilePort.manyToMany 吞掉 Power_port 导电口）。 */
 	public PortDef[] getPorts() {
 		if(cachedPorts == null) {
 			ForgeDirection dir = ForgeDirection.getOrientation(this.getBlockMetadata() - BlockDummyable.offset);
@@ -151,10 +161,8 @@ public class TileEntityGasHeatExchangeCooler extends TileEntityMachineBase
 			int fx2 = xCoord + left.offsetX, fz2 = zCoord + left.offsetZ;
 
 			cachedPorts = new PortDef[] {
-				PortDef.make(bx1, yCoord, bz1, back),
-				PortDef.make(bx2, yCoord, bz2, back),
-				PortDef.make(bx1, yCoord, bz1, right),
-				PortDef.make(bx2, yCoord, bz2, left),
+				PortDef.make(bx1, yCoord, bz1, back, right),
+				PortDef.make(bx2, yCoord, bz2, back, left),
 				PortDef.make(xCoord, yCoord, zCoord, right),
 				PortDef.make(fx2, yCoord, fz2, left)
 			};
@@ -162,23 +170,27 @@ public class TileEntityGasHeatExchangeCooler extends TileEntityMachineBase
 		return cachedPorts;
 	}
 
-	/** 快捷切换左罐冷媒类型（仅接受注册的冷媒流体，同型不清空）。 */
+	/** 快捷切换左罐冷媒类型（仅接受注册冷媒；同型不清空，右罐含余液时绝不无条件清零吞液）。 */
 	public boolean setCoolantType(FluidType type) {
 		FluidCoolantEntry entry = GasHeatExchangeCoolerRecipes.matchFluid(type);
 		if(entry == null) return false;
+		boolean changed = false;
 		if(tanks[0].getTankType() != entry.input) {
 			tanks[0].setTankType(entry.input);
 			tanks[0].setFill(0);
 			if(this.lastTrackMode == MODE_FLUID) {
 				this.animProgress = 0.0F;
 			}
+			changed = true;
 		}
-		if(entry.output != Fluids.NONE && tanks[1].getTankType() != entry.output) {
+		if(entry.output != Fluids.NONE && tanks[1].getFill() <= 0 && tanks[1].getTankType() != entry.output) {
 			tanks[1].setTankType(entry.output);
-			tanks[1].setFill(0);
+			changed = true;
 		}
-		this.markDirty();
-		return true;
+		if(changed) {
+			this.markDirty();
+		}
+		return changed;
 	}
 
 	/** 供客户端 GUI 读取经过 partialTicks 帧间插值的丝滑进度（0..100，暂停时原地定格）。 */
@@ -320,6 +332,7 @@ public class TileEntityGasHeatExchangeCooler extends TileEntityMachineBase
 		byte mode = MODE_IDLE;
 		byte blocked = BLOCKED_NONE;
 		float reqTemp = GasHeatExchangeCoolerRecipes.MIN_OPERATING_TEMP_C;
+		float floorTemp = 16.0F;
 		float indoorC = 0.0F;
 		float outdoorC = 0.0F;
 		float stepRate = 0.0F;
@@ -343,10 +356,13 @@ public class TileEntityGasHeatExchangeCooler extends TileEntityMachineBase
 				blocked = BLOCKED_NO_INPUT;
 				this.animProgress = 0.0F;
 			} else {
-				reqTemp = curFluidEntry.minTempC;
-				float effectiveMinTemp = (wasOn && this.activeMode == MODE_FLUID)
-						? Math.max(38.0F, reqTemp - TEMP_HYSTERESIS_C) : reqTemp;
-				if(this.ambientTempC < effectiveMinTemp) {
+				reqTemp = curFluidEntry.minStartTempC;
+				floorTemp = curFluidEntry.minFloorTempC;
+				// 启停滞回：未运行须达到 minStartTempC 启动，运行中压回 minFloorTempC 以下才进入保温待机
+				boolean tempOk = (wasOn && this.activeMode == MODE_FLUID)
+						? (this.ambientTempC > floorTemp)
+						: (this.ambientTempC >= reqTemp);
+				if(!tempOk) {
 					blocked = BLOCKED_TEMP_TOO_LOW;
 				} else if(this.power < curFluidEntry.powerPerTick) {
 					blocked = BLOCKED_NO_POWER;
@@ -399,11 +415,13 @@ public class TileEntityGasHeatExchangeCooler extends TileEntityMachineBase
 				this.solidProgress = 0.0F;
 				this.animProgress = 0.0F;
 			} else {
-				reqTemp = solid.minTempC;
+				reqTemp = solid.minStartTempC;
+				floorTemp = solid.minFloorTempC;
 				this.solidDuration = solid.baseDurationTicks;
-				float effectiveMinTemp = (wasOn && this.activeMode == MODE_SOLID)
-						? Math.max(38.0F, reqTemp - TEMP_HYSTERESIS_C) : reqTemp;
-				if(this.ambientTempC < effectiveMinTemp) {
+				boolean tempOk = (wasOn && this.activeMode == MODE_SOLID)
+						? (this.ambientTempC > floorTemp)
+						: (this.ambientTempC >= reqTemp);
+				if(!tempOk) {
 					// 低温暂停：原地保留已加工进度，等温度回升继续跑
 					blocked = BLOCKED_TEMP_TOO_LOW;
 				} else if(this.power < solid.powerPerTick) {
@@ -460,6 +478,7 @@ public class TileEntityGasHeatExchangeCooler extends TileEntityMachineBase
 		this.activeMode = mode;
 		this.blockedReason = blocked;
 		this.requiredTempC = reqTemp;
+		this.floorTempC = floorTemp;
 		this.animRatePerTick = ran ? stepRate : 0.0F;
 
 		if(!ran) {
@@ -473,13 +492,13 @@ public class TileEntityGasHeatExchangeCooler extends TileEntityMachineBase
 
 			if(corebound && ((worldObj.getTotalWorldTime() + xCoord + zCoord) % 20L) == 0L) {
 				if(sealed) {
-					room.addMachineCoolingDelta(indoorC);
-					// 同步上报室内平滑扩散冷羽，营造机旁更凉、冷气渐次向四周蔓延的真实温度场
+					room.addMachineCoolingDelta(indoorC, floorTemp);
+					// 同步上报室内平滑扩散冷羽，受该冷媒最低底线约束
 					CoreboundThermalEngine.registerIndoorCoolerPulse(
-							worldObj, xCoord, yCoord + 1, zCoord, INDOOR_PLUME_RADIUS, Math.min(24.0F, indoorC * 0.42F));
+							worldObj, xCoord, yCoord + 1, zCoord, INDOOR_PLUME_RADIUS, Math.min(24.0F, indoorC * 0.42F), floorTemp);
 				} else {
 					CoreboundThermalEngine.registerOutdoorCoolerPulse(
-							worldObj, xCoord, yCoord + 1, zCoord, OUTDOOR_COOL_RADIUS, outdoorC);
+							worldObj, xCoord, yCoord + 1, zCoord, OUTDOOR_COOL_RADIUS, outdoorC, floorTemp);
 				}
 			}
 		}
@@ -541,6 +560,7 @@ public class TileEntityGasHeatExchangeCooler extends TileEntityMachineBase
 		buf.writeFloat(this.activeCoolingC);
 		buf.writeFloat(this.ambientTempC);
 		buf.writeFloat(this.requiredTempC);
+		buf.writeFloat(this.floorTempC);
 		buf.writeFloat(this.animProgress);
 		buf.writeFloat(this.animRatePerTick);
 	}
@@ -559,9 +579,12 @@ public class TileEntityGasHeatExchangeCooler extends TileEntityMachineBase
 		this.activeCoolingC = buf.readFloat();
 		this.ambientTempC = buf.readFloat();
 		this.requiredTempC = buf.readFloat();
+		this.floorTempC = buf.readFloat();
 		this.animProgress = buf.readFloat();
 		this.animRatePerTick = buf.readFloat();
-		if(!this.clientAnimInit || !this.isOn || !prevOn) {
+		boolean wrappedSolid = this.isOn && prevOn && this.activeMode == MODE_SOLID
+				&& (this.animProgress < this.clientAnim - 45.0F);
+		if(!this.clientAnimInit || !this.isOn || !prevOn || wrappedSolid) {
 			this.clientAnim = this.animProgress;
 			this.prevClientAnim = this.animProgress;
 			this.clientAnimInit = true;

@@ -525,6 +525,10 @@ public class CommonProxy {
 	public void setCoreboundClientState(boolean inCorebound, int dimensionId) {
 	}
 
+	/** 播放「世界尽头的篝火 / 最后的烟火」Travelers' Encore 完整 BGM：仅客户端生效，专用服务端空实现。 */
+	public void playTravelersEncoreBgm() {
+	}
+
 	/** 「地心失联：落日七号」环境遥测与自然现象状态同步至客户端：专用服务端空实现。 */
 	public void setCoreboundClientTelemetry(byte stormPhase, short stormSeconds, short tempC,
 			float pressureBar, byte shelterMode, byte alertFlags,
@@ -576,5 +580,9 @@ public class CommonProxy {
 
 	/** 客户端接收服务端单刻合包的 BufBatchPacket 并按序回放至各 IBufPacketReceiver（专用服务端空实现）。 */
 	public void handleBufBatchClient(int dimensionId, boolean compressed, int rawLength, byte[] wireData) {
+	}
+
+	/** 触发核爆屏幕抖动（通过客户端主线程执行，专用服务端空实现，避免 NukeShakePacket 直接引用客户端类）。 */
+	public void startNukeScreenShake(int durationMs, float degrees) {
 	}
 }

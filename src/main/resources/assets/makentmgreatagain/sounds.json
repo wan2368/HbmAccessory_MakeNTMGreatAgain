@@ -114,5 +114,14 @@
             "hbm:block/spark5",
             "hbm:block/spark6"
         ]
+    },
+    "bgm.travelers_encore": {
+        "category": "record",
+        "sounds": [
+            {
+                "name": "makentmgreatagain:bgm/travelers_encore",
+                "stream": true
+            }
+        ]
     }
 }

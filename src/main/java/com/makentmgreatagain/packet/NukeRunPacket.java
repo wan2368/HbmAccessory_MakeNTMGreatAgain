@@ -53,6 +53,11 @@ public class NukeRunPacket {
 		if(task != null) MAIN_THREAD_TASKS.offer(task);
 	}
 
+	/** 停服时清空残留的待执行任务，避免旧存档玩家/世界引用跨档泄漏。 */
+	public static void clearPendingTasks() {
+		MAIN_THREAD_TASKS.clear();
+	}
+
 	/** C → S：运行键。普通点击 = 启动 / 取消，Shift 点击 = 开关自动模式 */
 	public static class Request implements IMessage {
 

@@ -1370,21 +1370,59 @@ public class EuropaLostEventHandler {
 				? ModFluids.ACID_NUCLEAR_SEAWATER.type : Fluids.WATER;
 
 		List<TileEntityMachinePumpBase> toBreak = null;
-		int size = world.loadedTileEntityList.size();
-		for(int i = 0; i < size; i++) {
-			Object obj = world.loadedTileEntityList.get(i);
-			if(!(obj instanceof TileEntityMachinePumpBase)) continue;
-			TileEntityMachinePumpBase pump = (TileEntityMachinePumpBase) obj;
-			if(pump.isInvalid()) continue;
-
-			if(pump.water != null && pump.water.getTankType() != acidSea) {
-				pump.water.setTankType(acidSea);
-				pump.water.setFill(0);
+		boolean fullSweep = (world.getTotalWorldTime() % 100L) < 10L;
+		if(!fullSweep && world.playerEntities != null && !world.playerEntities.isEmpty()) {
+			// 常规周期仅扫在线玩家周边 ±6 区块的 chunkTileEntityMap，每 5 秒全图兜底一次区块加载区
+			java.util.HashSet<Long> visited = new java.util.HashSet<Long>();
+			for(int pi = 0; pi < world.playerEntities.size(); pi++) {
+				Object po = world.playerEntities.get(pi);
+				if(!(po instanceof EntityPlayer)) continue;
+				EntityPlayer pl = (EntityPlayer) po;
+				int pcx = ((int) Math.floor(pl.posX)) >> 4;
+				int pcz = ((int) Math.floor(pl.posZ)) >> 4;
+				for(int dx = -6; dx <= 6; dx++) {
+					for(int dz = -6; dz <= 6; dz++) {
+						int cx = pcx + dx;
+						int cz = pcz + dz;
+						long key = (((long) cx) << 32) | (cz & 0xFFFFFFFFL);
+						if(!visited.add(key)) continue;
+						if(!world.blockExists(cx << 4, 64, cz << 4)) continue;
+						net.minecraft.world.chunk.Chunk ch = world.getChunkFromChunkCoords(cx, cz);
+						if(ch == null || ch.chunkTileEntityMap == null || ch.chunkTileEntityMap.isEmpty()) continue;
+						for(Object obj : ch.chunkTileEntityMap.values()) {
+							if(!(obj instanceof TileEntityMachinePumpBase)) continue;
+							TileEntityMachinePumpBase pump = (TileEntityMachinePumpBase) obj;
+							if(pump.isInvalid()) continue;
+							if(pump.water != null && pump.water.getTankType() != acidSea) {
+								pump.water.setTankType(acidSea);
+								pump.water.setFill(0);
+							}
+							if(pump.isOn || (pump.water != null && pump.water.getFill() > 0)) {
+								if(pump.water != null) pump.water.setFill(0);
+								if(toBreak == null) toBreak = new ArrayList<TileEntityMachinePumpBase>(4);
+								toBreak.add(pump);
+							}
+						}
+					}
+				}
 			}
-			if(pump.isOn || (pump.water != null && pump.water.getFill() > 0)) {
-				if(pump.water != null) pump.water.setFill(0);
-				if(toBreak == null) toBreak = new ArrayList<TileEntityMachinePumpBase>(4);
-				toBreak.add(pump);
+		} else {
+			int size = world.loadedTileEntityList.size();
+			for(int i = 0; i < size; i++) {
+				Object obj = world.loadedTileEntityList.get(i);
+				if(!(obj instanceof TileEntityMachinePumpBase)) continue;
+				TileEntityMachinePumpBase pump = (TileEntityMachinePumpBase) obj;
+				if(pump.isInvalid()) continue;
+
+				if(pump.water != null && pump.water.getTankType() != acidSea) {
+					pump.water.setTankType(acidSea);
+					pump.water.setFill(0);
+				}
+				if(pump.isOn || (pump.water != null && pump.water.getFill() > 0)) {
+					if(pump.water != null) pump.water.setFill(0);
+					if(toBreak == null) toBreak = new ArrayList<TileEntityMachinePumpBase>(4);
+					toBreak.add(pump);
+				}
 			}
 		}
 
@@ -2052,6 +2090,9 @@ public class EuropaLostEventHandler {
 				public void run() {
 					EuropaSaveRecipeController.setActive(false);
 					EuropaLostMode.clearClientSyncedState();
+					com.makentmgreatagain.corebound.CoreboundMode.clearClientSyncedState();
+					com.makentmgreatagain.corebound.CoreboundSaveRecipeController.setActive(false);
+					PlanetAtmosphereProfile.clearAll();
 					com.makentmgreatagain.hook.RecipeSyncFallbackHook.clearRemoteAuthority();
 				}
 			});

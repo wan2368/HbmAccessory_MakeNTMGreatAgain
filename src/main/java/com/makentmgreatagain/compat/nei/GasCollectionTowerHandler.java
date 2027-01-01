@@ -100,33 +100,15 @@ public class GasCollectionTowerHandler extends TemplateRecipeHandler {
 	}
 
 	private static FluidType resolveEnvironmentFluid(int envType) {
-		switch(envType) {
-		case GasCollectionTowerRecipes.ENV_COREBOUND_ROCK_GAS:
+		if(envType == GasCollectionTowerRecipes.ENV_COREBOUND_ROCK_GAS) {
 			return (ModFluids.COREBOUND_ROCK_GAS != null && ModFluids.COREBOUND_ROCK_GAS.type != null)
 					? ModFluids.COREBOUND_ROCK_GAS.type : Fluids.CARBONDIOXIDE;
-		case GasCollectionTowerRecipes.ENV_EUROPA_EELOO_AIR:
-			return (ModFluids.EELOO_AIR != null && ModFluids.EELOO_AIR.type != null)
-					? ModFluids.EELOO_AIR.type : Fluids.CARBONDIOXIDE;
-		case GasCollectionTowerRecipes.ENV_OXYGENATED_AIR:
-			return Fluids.AIR;
-		case GasCollectionTowerRecipes.ENV_NITROGEN_AIR: {
-			FluidType n2 = (ModFluids.NITROGEN != null && ModFluids.NITROGEN.type != null)
-					? ModFluids.NITROGEN.type : Fluids.fromName("NITROGEN");
-			return (n2 != null && n2 != Fluids.NONE) ? n2 : Fluids.AIR;
 		}
-		case GasCollectionTowerRecipes.ENV_CO2_RICH:
-			return Fluids.CARBONDIOXIDE;
-		case GasCollectionTowerRecipes.ENV_EVE_ACIDIC: {
-			FluidType eve = Fluids.fromName("EVEAIR");
-			return (eve != null && eve != Fluids.NONE) ? eve : Fluids.SOURGAS;
-		}
-		case GasCollectionTowerRecipes.ENV_TEKTO_HYDROCARBON: {
-			FluidType tekto = Fluids.fromName("TEKTOAIR");
-			return (tekto != null && tekto != Fluids.NONE) ? tekto : Fluids.GAS;
-		}
-		default:
-			return Fluids.NONE;
-		}
+		return Fluids.NONE;
+	}
+
+	private static boolean isCoreboundRecipeVisible() {
+		return com.makentmgreatagain.corebound.CoreboundSaveRecipeController.isActive();
 	}
 
 	private static boolean isMachine(ItemStack stack) {
@@ -145,6 +127,7 @@ public class GasCollectionTowerHandler extends TemplateRecipeHandler {
 
 	private void buildAll() {
 		arecipes.clear();
+		if(!isCoreboundRecipeVisible()) return;
 		for(FluidAbsorptionRecipe r : GasCollectionTowerRecipes.getFluidRecipes()) {
 			arecipes.add(new TowerCachedRecipe(r));
 		}
@@ -163,7 +146,7 @@ public class GasCollectionTowerHandler extends TemplateRecipeHandler {
 	@Override
 	public void loadCraftingRecipes(ItemStack result) {
 		arecipes.clear();
-		if(result == null) return;
+		if(!isCoreboundRecipeVisible() || result == null) return;
 		for(FluidAbsorptionRecipe r : GasCollectionTowerRecipes.getFluidRecipes()) {
 			if(sameFluid(r.fluidOutput, result)) arecipes.add(new TowerCachedRecipe(r));
 		}
@@ -182,7 +165,7 @@ public class GasCollectionTowerHandler extends TemplateRecipeHandler {
 	@Override
 	public void loadUsageRecipes(ItemStack ingredient) {
 		arecipes.clear();
-		if(ingredient == null) return;
+		if(!isCoreboundRecipeVisible() || ingredient == null) return;
 		if(isMachine(ingredient)) {
 			buildAll();
 			return;
@@ -219,16 +202,10 @@ public class GasCollectionTowerHandler extends TemplateRecipeHandler {
 	}
 
 	private static int resolveEnvAccentColor(int envType) {
-		switch(envType) {
-		case GasCollectionTowerRecipes.ENV_COREBOUND_ROCK_GAS: return 0xFFD07428; // 落日七号 · 琥珀橙
-		case GasCollectionTowerRecipes.ENV_EUROPA_EELOO_AIR:   return 0xFF7CB846; // 欧罗巴 · 酸雾绿
-		case GasCollectionTowerRecipes.ENV_OXYGENATED_AIR:     return 0xFF3A8FD4; // 含氧大气 · 晴空蓝
-		case GasCollectionTowerRecipes.ENV_NITROGEN_AIR:       return 0xFF5A7FA8; // 富氮大气 · 钢蓝
-		case GasCollectionTowerRecipes.ENV_CO2_RICH:           return 0xFFC85A3A; // Duna · 铁锈红
-		case GasCollectionTowerRecipes.ENV_EVE_ACIDIC:         return 0xFF9B59B6; // Eve · 硫酸紫
-		case GasCollectionTowerRecipes.ENV_TEKTO_HYDROCARBON:  return 0xFF2AA198; // Tekto · 烃青
-		default:                                               return 0xFF777777;
+		if(envType == GasCollectionTowerRecipes.ENV_COREBOUND_ROCK_GAS) {
+			return 0xFFD07428; // 落日七号 · 琥珀橙
 		}
+		return 0xFF777777;
 	}
 
 	@Override

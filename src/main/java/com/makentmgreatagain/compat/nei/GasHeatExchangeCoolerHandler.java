@@ -48,7 +48,7 @@ public class GasHeatExchangeCoolerHandler extends TemplateRecipeHandler {
 					: null;
 			this.machine = new PositionedStack(new ItemStack(ModBlocks.machine_gas_heat_exchange_cooler), MACHINE_X, MACHINE_Y);
 			this.headerLine = I18nUtil.resolveKey("nei.gas_cooler.temp_req_fmt",
-					Math.round(e.minTempC), String.format(Locale.US, "%,d", e.powerPerTick));
+					Math.round(e.minStartTempC), Math.round(e.minFloorTempC), String.format(Locale.US, "%,d", e.powerPerTick));
 			this.coolingLine = I18nUtil.resolveKey("nei.gas_cooler.cooling_range_fmt",
 					Math.round(e.minIndoorCoolingC), Math.round(e.maxIndoorCoolingC));
 		}
@@ -64,7 +64,7 @@ public class GasHeatExchangeCoolerHandler extends TemplateRecipeHandler {
 			}
 			this.machine = new PositionedStack(new ItemStack(ModBlocks.machine_gas_heat_exchange_cooler), MACHINE_X, MACHINE_Y);
 			this.headerLine = I18nUtil.resolveKey("nei.gas_cooler.temp_req_fmt",
-					Math.round(e.minTempC), String.format(Locale.US, "%,d", e.powerPerTick));
+					Math.round(e.minStartTempC), Math.round(e.minFloorTempC), String.format(Locale.US, "%,d", e.powerPerTick));
 			this.coolingLine = I18nUtil.resolveKey("nei.gas_cooler.cooling_range_fmt",
 					Math.round(e.minIndoorCoolingC), Math.round(e.maxIndoorCoolingC));
 		}
@@ -98,8 +98,13 @@ public class GasHeatExchangeCoolerHandler extends TemplateRecipeHandler {
 		return Fluids.fromID(stack.getItemDamage()) == type;
 	}
 
+	private static boolean isCoreboundRecipeVisible() {
+		return com.makentmgreatagain.corebound.CoreboundSaveRecipeController.isActive();
+	}
+
 	private void buildAll() {
 		arecipes.clear();
+		if(!isCoreboundRecipeVisible()) return;
 		for(FluidCoolantEntry e : GasHeatExchangeCoolerRecipes.getFluidEntries()) {
 			arecipes.add(new CoolerCachedRecipe(e));
 		}
@@ -118,7 +123,7 @@ public class GasHeatExchangeCoolerHandler extends TemplateRecipeHandler {
 	@Override
 	public void loadCraftingRecipes(ItemStack result) {
 		arecipes.clear();
-		if(result == null) return;
+		if(!isCoreboundRecipeVisible() || result == null) return;
 		for(FluidCoolantEntry e : GasHeatExchangeCoolerRecipes.getFluidEntries()) {
 			if(sameFluid(e.output, result)) arecipes.add(new CoolerCachedRecipe(e));
 		}
@@ -140,7 +145,7 @@ public class GasHeatExchangeCoolerHandler extends TemplateRecipeHandler {
 	@Override
 	public void loadUsageRecipes(ItemStack ingredient) {
 		arecipes.clear();
-		if(ingredient == null) return;
+		if(!isCoreboundRecipeVisible() || ingredient == null) return;
 		if(isMachine(ingredient)) {
 			buildAll();
 			return;

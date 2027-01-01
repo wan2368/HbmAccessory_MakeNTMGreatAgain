@@ -1577,9 +1577,46 @@ public final class CoreboundBaseBuilder {
 		return book;
 	}
 
+	private static java.util.Map<String, String> serverZhBookCache = null;
+
 	private static String translateBookText(String key) {
-		String raw = StatCollector.translateToLocal(key);
+		String raw = null;
+		// 独立服务端（默认仅加载 en_US.lang）在中文系统环境下优先读取自带 zh_CN.lang 剧情书，避免全服成书变英文
+		if(cpw.mods.fml.common.FMLCommonHandler.instance().getSide() == cpw.mods.fml.relauncher.Side.SERVER
+				&& java.util.Locale.getDefault().getLanguage().startsWith("zh")) {
+			raw = lookupServerZhBookKey(key);
+		}
+		if(raw == null) {
+			raw = StatCollector.translateToLocal(key);
+		}
 		return raw != null ? raw.replace("\\n", "\n") : "";
+	}
+
+	private static synchronized String lookupServerZhBookKey(String key) {
+		if(serverZhBookCache == null) {
+			serverZhBookCache = new java.util.HashMap<String, String>(48);
+			java.io.InputStream in = CoreboundBaseBuilder.class.getResourceAsStream(
+					"/assets/makentmgreatagain/lang/zh_CN.lang");
+			if(in != null) {
+				try {
+					java.io.BufferedReader br = new java.io.BufferedReader(
+							new java.io.InputStreamReader(in, "UTF-8"));
+					String line;
+					while((line = br.readLine()) != null) {
+						if(line.startsWith("mnga.corebound.book.")) {
+							int eq = line.indexOf('=');
+							if(eq > 0) {
+								serverZhBookCache.put(line.substring(0, eq).trim(), line.substring(eq + 1));
+							}
+						}
+					}
+					br.close();
+				} catch(Throwable ignored) {
+					try { in.close(); } catch(Throwable ignored2) {}
+				}
+			}
+		}
+		return serverZhBookCache.get(key);
 	}
 
 	private static ItemStack createCrewDutyLogBook() {

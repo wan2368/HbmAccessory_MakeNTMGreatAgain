@@ -165,9 +165,21 @@ public class ItemAtmosphereDetector extends Item {
 
 	/** 服务端逐玩家气密扫描防连点冷却（20 tick = 1 秒，保护多人服免受高频 BFS 滥用）。 */
 	private static final long SCAN_COOLDOWN_TICKS = 20L;
+	/** 服务端全局单 tick 气密扫描预算上限，防止多人同 tick 连点造成主线程尖峰。 */
+	private static final int MAX_GLOBAL_SCANS_PER_TICK = 2;
 	/** 漏气标红高亮持续时长（10 秒，与正压空气洗涤机风格一致且便于大型厂房走位封堵）。 */
 	private static final int LEAK_HIGHLIGHT_DURATION_MS = 10000;
 	private static final Map<UUID, Long> LAST_SCAN_TICK = new HashMap<UUID, Long>();
+	private static long globalScanTickStamp = Long.MIN_VALUE;
+	private static int globalScanCountThisTick = 0;
+
+	public static void clearAllServerState() {
+		synchronized(LAST_SCAN_TICK) {
+			LAST_SCAN_TICK.clear();
+			globalScanTickStamp = Long.MIN_VALUE;
+			globalScanCountThisTick = 0;
+		}
+	}
 
 	@Override
 	public ItemStack onItemRightClick(ItemStack stack, World world, EntityPlayer player) {
@@ -192,6 +204,14 @@ public class ItemAtmosphereDetector extends Item {
 			if(prev != null && nowTick >= prev.longValue() && (nowTick - prev.longValue()) < SCAN_COOLDOWN_TICKS) {
 				return;
 			}
+			if(nowTick != globalScanTickStamp) {
+				globalScanTickStamp = nowTick;
+				globalScanCountThisTick = 0;
+			}
+			if(globalScanCountThisTick >= MAX_GLOBAL_SCANS_PER_TICK) {
+				return;
+			}
+			globalScanCountThisTick++;
 			if(LAST_SCAN_TICK.size() > 256) {
 				LAST_SCAN_TICK.clear();
 			}

@@ -206,7 +206,7 @@ public class EuropaEnvironmentTransformer implements IClassTransformer {
 					ins.add(new InsnNode(Opcodes.ICONST_0));
 					ins.add(new InsnNode(Opcodes.IRETURN));
 					ins.add(cont);
-					addSameFrameIfNeeded(ins, node);
+					addSameFrameIfNeeded(ins, node, first);
 					m.instructions.insertBefore(first, ins);
 					patched = true;
 				}
@@ -265,7 +265,7 @@ public class EuropaEnvironmentTransformer implements IClassTransformer {
 					ins.add(new InsnNode(Opcodes.ICONST_0));
 					ins.add(new InsnNode(Opcodes.IRETURN));
 					ins.add(cont);
-					addSameFrameIfNeeded(ins, node);
+					addSameFrameIfNeeded(ins, node, first);
 					m.instructions.insertBefore(first, ins);
 					patched = true;
 				}
@@ -304,7 +304,7 @@ public class EuropaEnvironmentTransformer implements IClassTransformer {
 				ins.add(new InsnNode(Opcodes.ICONST_0));
 				ins.add(new InsnNode(Opcodes.IRETURN));
 				ins.add(cont);
-				addSameFrameIfNeeded(ins, node);
+				addSameFrameIfNeeded(ins, node, first);
 				m.instructions.insertBefore(first, ins);
 				patched = true;
 			}
@@ -391,7 +391,7 @@ public class EuropaEnvironmentTransformer implements IClassTransformer {
 					ins.add(new JumpInsnNode(Opcodes.IFNE, cont));
 					ins.add(new InsnNode(Opcodes.RETURN));
 					ins.add(cont);
-					addSameFrameIfNeeded(ins, node);
+					addSameFrameIfNeeded(ins, node, first);
 					m.instructions.insertBefore(first, ins);
 					patched = true;
 				}
@@ -564,7 +564,7 @@ public class EuropaEnvironmentTransformer implements IClassTransformer {
 					ins.add(new JumpInsnNode(Opcodes.IFEQ, cont));
 					ins.add(new InsnNode(Opcodes.RETURN));
 					ins.add(cont);
-					addSameFrameIfNeeded(ins, node);
+					addSameFrameIfNeeded(ins, node, first);
 					m.instructions.insertBefore(first, ins);
 					patched = true;
 				}
@@ -601,7 +601,7 @@ public class EuropaEnvironmentTransformer implements IClassTransformer {
 					ins.add(new JumpInsnNode(Opcodes.IFEQ, cont));
 					ins.add(new InsnNode(Opcodes.RETURN));
 					ins.add(cont);
-					addSameFrameIfNeeded(ins, node);
+					addSameFrameIfNeeded(ins, node, first);
 					m.instructions.insertBefore(first, ins);
 					patchedInc = true;
 				}
@@ -644,7 +644,7 @@ public class EuropaEnvironmentTransformer implements IClassTransformer {
 					ins.add(new JumpInsnNode(Opcodes.IFEQ, cont));
 					ins.add(new InsnNode(Opcodes.RETURN));
 					ins.add(cont);
-					addSameFrameIfNeeded(ins, node);
+					addSameFrameIfNeeded(ins, node, first);
 					m.instructions.insertBefore(first, ins);
 					patched = true;
 				}
@@ -700,7 +700,7 @@ public class EuropaEnvironmentTransformer implements IClassTransformer {
 					ins.add(new InsnNode(Opcodes.ICONST_0));
 					ins.add(new InsnNode(Opcodes.IRETURN));
 					ins.add(cont);
-					addSameFrameIfNeeded(ins, node);
+					addSameFrameIfNeeded(ins, node, first);
 					m.instructions.insertBefore(first, ins);
 					patched = true;
 				}
@@ -727,7 +727,7 @@ public class EuropaEnvironmentTransformer implements IClassTransformer {
 					ins.add(new InsnNode(Opcodes.ICONST_0));
 					ins.add(new InsnNode(Opcodes.IRETURN));
 					ins.add(cont);
-					addSameFrameIfNeeded(ins, node);
+					addSameFrameIfNeeded(ins, node, first);
 					m.instructions.insertBefore(first, ins);
 					patched = true;
 				}
@@ -744,7 +744,7 @@ public class EuropaEnvironmentTransformer implements IClassTransformer {
 					ins.add(new JumpInsnNode(Opcodes.IFEQ, cont));
 					ins.add(new InsnNode(Opcodes.RETURN));
 					ins.add(cont);
-					addSameFrameIfNeeded(ins, node);
+					addSameFrameIfNeeded(ins, node, first);
 					m.instructions.insertBefore(first, ins);
 					patched = true;
 				}
@@ -787,7 +787,7 @@ public class EuropaEnvironmentTransformer implements IClassTransformer {
 					ins.add(new InsnNode(Opcodes.ICONST_0));
 					ins.add(new InsnNode(Opcodes.IRETURN));
 					ins.add(cont);
-					addSameFrameIfNeeded(ins, node);
+					addSameFrameIfNeeded(ins, node, first);
 					m.instructions.insertBefore(first, ins);
 					patched = true;
 				}
@@ -908,7 +908,7 @@ public class EuropaEnvironmentTransformer implements IClassTransformer {
 					ins.add(new InsnNode(Opcodes.LCONST_0));
 					ins.add(new InsnNode(Opcodes.LRETURN));
 					ins.add(cont);
-					addSameFrameIfNeeded(ins, node);
+					addSameFrameIfNeeded(ins, node, first);
 					m.instructions.insertBefore(first, ins);
 					patched = true;
 				}
@@ -934,7 +934,7 @@ public class EuropaEnvironmentTransformer implements IClassTransformer {
 					ins.add(new JumpInsnNode(Opcodes.IFEQ, cont));
 					ins.add(new InsnNode(Opcodes.RETURN));
 					ins.add(cont);
-					addSameFrameIfNeeded(ins, node);
+					addSameFrameIfNeeded(ins, node, first);
 					m.instructions.insertBefore(first, ins);
 					patched = true;
 				}
@@ -1006,7 +1006,7 @@ public class EuropaEnvironmentTransformer implements IClassTransformer {
 					ins.add(new InsnNode(Opcodes.ACONST_NULL));
 					ins.add(new InsnNode(Opcodes.ARETURN));
 					ins.add(cont);
-					addSameFrameIfNeeded(ins, node);
+					addSameFrameIfNeeded(ins, node, first);
 					m.instructions.insertBefore(first, ins);
 					patched = true;
 				}
@@ -1035,7 +1035,7 @@ public class EuropaEnvironmentTransformer implements IClassTransformer {
 					ins.add(new JumpInsnNode(Opcodes.IFEQ, cont));
 					ins.add(new InsnNode(Opcodes.RETURN));
 					ins.add(cont);
-					addSameFrameIfNeeded(ins, node);
+					addSameFrameIfNeeded(ins, node, first);
 					m.instructions.insertBefore(first, ins);
 					patched = true;
 				}
@@ -1159,8 +1159,8 @@ public class EuropaEnvironmentTransformer implements IClassTransformer {
 		return insn;
 	}
 
-	private static void addSameFrameIfNeeded(InsnList ins, ClassNode node) {
-		if((node.version & 0xFFFF) >= Opcodes.V1_6) {
+	private static void addSameFrameIfNeeded(InsnList ins, ClassNode node, AbstractInsnNode first) {
+		if((node.version & 0xFFFF) >= Opcodes.V1_6 && !(first instanceof FrameNode)) {
 			ins.add(new FrameNode(Opcodes.F_SAME, 0, null, 0, null));
 		}
 	}

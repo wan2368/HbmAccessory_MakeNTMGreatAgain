@@ -81,6 +81,10 @@ public class BlockGasCollectionTower extends BlockDummyable implements ILookOver
 
 	@Override
 	public boolean onBlockActivated(World world, int x, int y, int z, EntityPlayer player, int side, float hitX, float hitY, float hitZ) {
+		boolean holdingId = player.getHeldItem() != null
+				&& player.getHeldItem().getItem() instanceof IItemFluidIdentifier;
+		// 潜行且未手持流体识别码时放行原版放置逻辑（允许贴附接管/拉杆/线缆/漏斗）
+		if(player.isSneaking() && !holdingId) return false;
 		if(world.isRemote) return true;
 
 		int[] pos = this.findCore(world, x, y, z);
@@ -91,19 +95,17 @@ public class BlockGasCollectionTower extends BlockDummyable implements ILookOver
 
 		TileEntityGasCollectionTower tower = (TileEntityGasCollectionTower) te;
 
-		if(player.isSneaking() && player.getHeldItem() != null
-				&& player.getHeldItem().getItem() instanceof IItemFluidIdentifier) {
+		if(player.isSneaking() && holdingId) {
 			FluidType type = ((IItemFluidIdentifier) player.getHeldItem().getItem())
 					.getType(world, pos[0], pos[1], pos[2], player.getHeldItem());
 			int changed = tower.applyFluidIdentifier(type);
-			if(changed == 1) {
-				player.addChatComponentMessage(new ChatComponentText(
-						EnumChatFormatting.AQUA + I18nUtil.resolveKey("info.gas_tower.solvent_set")
-						+ " " + I18nUtil.resolveKey(type.getUnlocalizedName())));
-			} else if(changed == 2) {
-				player.addChatComponentMessage(new ChatComponentText(
-						EnumChatFormatting.YELLOW + I18nUtil.resolveKey("info.gas_tower.target_set")
-						+ " " + I18nUtil.resolveKey(type.getUnlocalizedName())));
+			if(changed == 1 && type != null) {
+				net.minecraft.util.ChatComponentTranslation msg =
+						new net.minecraft.util.ChatComponentTranslation("info.gas_tower.solvent_set");
+				msg.getChatStyle().setColor(EnumChatFormatting.AQUA);
+				msg.appendText(" ");
+				msg.appendSibling(new net.minecraft.util.ChatComponentTranslation(type.getUnlocalizedName()));
+				player.addChatComponentMessage(msg);
 			}
 			return true;
 		}

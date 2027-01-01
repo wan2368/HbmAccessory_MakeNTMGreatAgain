@@ -36,6 +36,7 @@ import com.hbm.tileentity.machine.TileEntityMachinePrecAss;
 import com.hbm.tileentity.machine.TileEntityMachineRotaryFurnace;
 import com.hbm.tileentity.machine.TileEntityMachineSolderingStation;
 import com.hbm.tileentity.machine.storage.TileEntityBatteryBase;
+import com.hbm.tileentity.machine.storage.TileEntityBatterySocket;
 import com.hbm.tileentity.machine.storage.TileEntityMachineBattery;
 import com.makentmgreatagain.europa.EuropaCleanRoomManager;
 import com.makentmgreatagain.europa.EuropaRoomAtmosphere;
@@ -140,9 +141,11 @@ public final class CoreboundThermalEngine {
 		float currentRadius;
 		float targetCoolingC;
 		float currentCoolingC;
+		float minFloorTempC;
 		long expireTick;
 
-		LocalCoolerEntry(int dimId, int x, int y, int z, boolean indoor, float targetRadius, float targetCoolingC, long expireTick) {
+		LocalCoolerEntry(int dimId, int x, int y, int z, boolean indoor, float targetRadius,
+				float targetCoolingC, float minFloorTempC, long expireTick) {
 			this.dimId = dimId;
 			this.x = x;
 			this.y = y;
@@ -152,6 +155,7 @@ public final class CoreboundThermalEngine {
 			this.currentRadius = Math.min(targetRadius, 2.5F);
 			this.targetCoolingC = targetCoolingC;
 			this.currentCoolingC = targetCoolingC * 0.25F;
+			this.minFloorTempC = minFloorTempC;
 			this.expireTick = expireTick;
 		}
 	}
@@ -250,7 +254,7 @@ public final class CoreboundThermalEngine {
 		}
 	}
 
-	/** 区块卸载回调：立即清理已卸载区块的过热、热源缓存与半封闭热源条目，杜绝内存泄漏。 */
+	/** 区块卸载回调：立即清理已卸载区块的过热、热源缓存、半封闭热源、相变冷块与局地冷羽，杜绝内存泄漏与 512 上限饱和。 */
 	public static void onChunkUnload(int dimId, int cx, int cz) {
 		if(dimId != 0) return;
 		Long cKey = Long.valueOf(packChunk(cx, cz));
@@ -260,6 +264,24 @@ public final class CoreboundThermalEngine {
 			while(it.hasNext()) {
 				UnsealedHeatEntry e = it.next();
 				if(e == null || ((e.x >> 4) == cx && (e.z >> 4) == cz)) {
+					it.remove();
+				}
+			}
+		}
+		if(!INDOOR_COLD_BLOCKS.isEmpty()) {
+			Iterator<ColdBlockEntry> it = INDOOR_COLD_BLOCKS.values().iterator();
+			while(it.hasNext()) {
+				ColdBlockEntry e = it.next();
+				if(e == null || (e.dimId == dimId && (e.x >> 4) == cx && (e.z >> 4) == cz)) {
+					it.remove();
+				}
+			}
+		}
+		if(!LOCAL_COOLERS.isEmpty()) {
+			Iterator<LocalCoolerEntry> it = LOCAL_COOLERS.values().iterator();
+			while(it.hasNext()) {
+				LocalCoolerEntry e = it.next();
+				if(e == null || (e.dimId == dimId && (e.x >> 4) == cx && (e.z >> 4) == cz)) {
 					it.remove();
 				}
 			}
@@ -412,6 +434,26 @@ public final class CoreboundThermalEngine {
 		return combined;
 	}
 
+	/** 当 CHUNK_HEAT_CACHE 超过 2048 区块时，先清理超时条目再仅驱逐最旧一批，避免 7+ 分散玩家同时在线时全表 clear 引发 O(N^2) 颠簸。 */
+	private static void trimChunkHeatCache(long now) {
+		if(CHUNK_HEAT_CACHE.size() < 2048) return;
+		Iterator<Map.Entry<Long, ChunkHeatSnapshot>> it = CHUNK_HEAT_CACHE.entrySet().iterator();
+		while(it.hasNext()) {
+			ChunkHeatSnapshot s = it.next().getValue();
+			if(s == null || now < s.tick || (now - s.tick) > 100L) {
+				it.remove();
+			}
+		}
+		if(CHUNK_HEAT_CACHE.size() < 2048) return;
+		int drop = CHUNK_HEAT_CACHE.size() - 1536;
+		Iterator<Long> kit = CHUNK_HEAT_CACHE.keySet().iterator();
+		while(kit.hasNext() && drop > 0) {
+			kit.next();
+			kit.remove();
+			drop--;
+		}
+	}
+
 	/** 读取或惰性构建单区块活跃热源快照（TTL = 20 tick，单区块上限 48 个活跃热源，跳过所有代理与冷机）。 */
 	@SuppressWarnings("unchecked")
 	private static ChunkHeatSnapshot getOrBuildChunkHeatSnapshot(World world, int cx, int cz) {
@@ -424,7 +466,7 @@ public final class CoreboundThermalEngine {
 		if(!isChunkLoadedFast(world, cx, cz)) return null;
 		Chunk ch = world.getChunkFromChunkCoords(cx, cz);
 		if(snap == null) {
-			if(CHUNK_HEAT_CACHE.size() >= 512) CHUNK_HEAT_CACHE.clear();
+			trimChunkHeatCache(now);
 			snap = new ChunkHeatSnapshot();
 			CHUNK_HEAT_CACHE.put(cKey, snap);
 		}
@@ -653,26 +695,43 @@ public final class CoreboundThermalEngine {
 	}
 
 	/**
-	 * 供室外主动制冷机每秒上报一次局地冷源脉冲（平滑扩散，停机自动渐弱消散，零 TE 拆毁残留风险）。
+	 * 供室外主动制冷机每秒上报一次局地冷源脉冲（兼容旧调用，默认底线 16°C）。
 	 */
 	public static void registerOutdoorCoolerPulse(World world, int x, int y, int z, float radius, float maxCoolingC) {
-		registerLocalCoolerPulseInternal(world, x, y, z, false, radius, maxCoolingC);
+		registerLocalCoolerPulseInternal(world, x, y, z, false, radius, maxCoolingC, 16.0F);
 	}
 
 	/**
-	 * 供室内主动制冷机每秒上报一次局地冷羽脉冲（平滑向四周扩散，营造“机旁更凉、远角滞后略暖”的真实室内冷风场）。
+	 * 供室外主动制冷机每秒上报一次带制冷底线的局地冷源脉冲。
+	 */
+	public static void registerOutdoorCoolerPulse(World world, int x, int y, int z,
+			float radius, float maxCoolingC, float minFloorTempC) {
+		registerLocalCoolerPulseInternal(world, x, y, z, false, radius, maxCoolingC, minFloorTempC);
+	}
+
+	/**
+	 * 供室内主动制冷机每秒上报一次局地冷羽脉冲（兼容旧调用，默认底线 16°C）。
 	 */
 	public static void registerIndoorCoolerPulse(World world, int x, int y, int z, float radius, float localPlumeC) {
-		registerLocalCoolerPulseInternal(world, x, y, z, true, radius, localPlumeC);
+		registerLocalCoolerPulseInternal(world, x, y, z, true, radius, localPlumeC, 16.0F);
+	}
+
+	/**
+	 * 供室内主动制冷机每秒上报一次带制冷底线的局地冷羽脉冲。
+	 */
+	public static void registerIndoorCoolerPulse(World world, int x, int y, int z,
+			float radius, float localPlumeC, float minFloorTempC) {
+		registerLocalCoolerPulseInternal(world, x, y, z, true, radius, localPlumeC, minFloorTempC);
 	}
 
 	private static void registerLocalCoolerPulseInternal(World world, int x, int y, int z,
-			boolean indoor, float radius, float maxCoolingC) {
+			boolean indoor, float radius, float maxCoolingC, float minFloorTempC) {
 		if(!CoreboundMode.isServerSaveActive() || world == null || world.isRemote) return;
 		if(!CoreboundMode.isCoreboundWorld(world)) return;
 		if(radius < 1.0F || maxCoolingC <= 0.0F) return;
 		float clampedR = Math.min(24.0F, radius);
 		float clampedCool = Math.min(indoor ? 32.0F : 180.0F, maxCoolingC);
+		float clampedFloor = Math.max(-50.0F, minFloorTempC);
 		long key = packPos(x, y, z);
 		long expire = world.getTotalWorldTime() + 60L;
 		LocalCoolerEntry ex = LOCAL_COOLERS.get(Long.valueOf(key));
@@ -680,12 +739,13 @@ public final class CoreboundThermalEngine {
 			ex.indoor = indoor;
 			ex.targetRadius = clampedR;
 			ex.targetCoolingC = clampedCool;
+			ex.minFloorTempC = clampedFloor;
 			ex.expireTick = expire;
 			return;
 		}
 		if(LOCAL_COOLERS.size() >= 128) return;
 		LOCAL_COOLERS.put(Long.valueOf(key), new LocalCoolerEntry(
-				world.provider.dimensionId, x, y, z, indoor, clampedR, clampedCool, expire));
+				world.provider.dimensionId, x, y, z, indoor, clampedR, clampedCool, clampedFloor, expire));
 	}
 
 	/**
@@ -736,7 +796,9 @@ public final class CoreboundThermalEngine {
 		}
 
 		float res = bulkTemp + delta;
-		return res < 16.0F ? 16.0F : res;
+		float minFloor = (!LOCAL_COOLERS.isEmpty())
+				? getLowestLocalCoolerFloor(world, x, y, z, true, exCoolX, exCoolY, exCoolZ) : 16.0F;
+		return res < minFloor ? minFloor : res;
 	}
 
 	/**
@@ -775,8 +837,9 @@ public final class CoreboundThermalEngine {
 		float combined = base + sampleLocalHotspotBonus(world, x, y, z);
 		if(!world.isRemote && !LOCAL_COOLERS.isEmpty()) {
 			float cool = sampleLocalCoolerReduction(world, x, y, z, false, excludeCoolerX, excludeCoolerY, excludeCoolerZ);
-			if(cool > 0.0F && combined > 16.0F) {
-				combined = Math.max(16.0F, combined - cool);
+			float minFloor = getLowestLocalCoolerFloor(world, x, y, z, false, excludeCoolerX, excludeCoolerY, excludeCoolerZ);
+			if(cool > 0.0F && combined > minFloor) {
+				combined = Math.max(minFloor, combined - cool);
 			}
 		}
 		float cavityHeat = (!world.isRemote && !UNSEALED_CAVITY_HEAT.isEmpty())
@@ -818,6 +881,25 @@ public final class CoreboundThermalEngine {
 			if(total >= cap) return cap;
 		}
 		return total;
+	}
+
+	/** 返回覆盖指定坐标的活跃冷源中最低制冷底线（未命中时默认 16°C）。 */
+	private static float getLowestLocalCoolerFloor(World world, int x, int y, int z, boolean wantIndoor,
+			int exX, int exY, int exZ) {
+		if(world == null || world.provider == null || LOCAL_COOLERS.isEmpty()) return 16.0F;
+		int dim = world.provider.dimensionId;
+		float lowest = 16.0F;
+		for(LocalCoolerEntry e : LOCAL_COOLERS.values()) {
+			if(e == null || e.dimId != dim || e.indoor != wantIndoor) continue;
+			if(e.currentCoolingC <= 0.1F || e.currentRadius <= 0.5F) continue;
+			if(e.x == exX && e.y == exY && e.z == exZ) continue;
+			float dx = x - e.x;
+			float dy = y - e.y;
+			float dz = z - e.z;
+			if(dx * dx + dy * dy + dz * dz >= e.currentRadius * e.currentRadius) continue;
+			if(e.minFloorTempC < lowest) lowest = e.minFloorTempC;
+		}
+		return lowest;
 	}
 
 	/**
@@ -980,7 +1062,13 @@ public final class CoreboundThermalEngine {
 		if(!CoreboundMode.isServerSaveActive()) return;
 		if(world == null || world.isRemote || !CoreboundMode.isCoreboundWorld(world)) return;
 		List<EntityPlayer> players = world.playerEntities;
-		if(players == null || players.isEmpty()) return;
+		boolean hasPlayers = (players != null && !players.isEmpty());
+		// 若主世界无玩家在线，仍需推进已锁定/过热/冷源/热监控区块（兼容区块加载器基地降温解锁，避免挂死）；若无任何状态则秒退
+		if(!hasPlayers && PAUSED_BY_CHUNK.isEmpty() && LOCKED_BY_CHUNK.isEmpty()
+				&& HOT_WATCH_BLOCKS.isEmpty() && INDOOR_COLD_BLOCKS.isEmpty()
+				&& LOCAL_COOLERS.isEmpty() && UNSEALED_CAVITY_HEAT.isEmpty()) {
+			return;
+		}
 
 		cycleCount++;
 		long now = world.getTotalWorldTime();
@@ -996,55 +1084,57 @@ public final class CoreboundThermalEngine {
 		List<TileEntity> bannedLoopholes = null;
 		int[] unsealedBfsBudget = new int[] { 4 }; // 每次 0.5s 周期最多执行 4 次限容测容，硬封顶 CPU 开销
 
-		for(int pi = 0; pi < players.size(); pi++) {
-			EntityPlayer p = players.get(pi);
-			if(p == null) continue;
-			int pcx = MathHelper.floor_double(p.posX) >> 4;
-			int pcz = MathHelper.floor_double(p.posZ) >> 4;
+		if(hasPlayers) {
+			for(int pi = 0; pi < players.size(); pi++) {
+				EntityPlayer p = players.get(pi);
+				if(p == null) continue;
+				int pcx = MathHelper.floor_double(p.posX) >> 4;
+				int pcz = MathHelper.floor_double(p.posZ) >> 4;
 
-			for(int dx = -4; dx <= 4; dx++) {
-				for(int dz = -4; dz <= 4; dz++) {
-					int cx = pcx + dx;
-					int cz = pcz + dz;
-					Long cKey = Long.valueOf(packChunk(cx, cz));
-					if(!visitedChunks.add(cKey)) continue;
-					if(!isChunkLoadedFast(world, cx, cz)) continue;
+				for(int dx = -4; dx <= 4; dx++) {
+					for(int dz = -4; dz <= 4; dz++) {
+						int cx = pcx + dx;
+						int cz = pcz + dz;
+						Long cKey = Long.valueOf(packChunk(cx, cz));
+						if(!visitedChunks.add(cKey)) continue;
+						if(!isChunkLoadedFast(world, cx, cz)) continue;
 
-					Chunk ch = world.getChunkFromChunkCoords(cx, cz);
-					if(ch == null || ch.chunkTileEntityMap == null || ch.chunkTileEntityMap.isEmpty()) {
-						CHUNK_HEAT_CACHE.remove(cKey);
-						if(updateChunkBucket(PAUSED_BY_CHUNK, cKey, null)) stateChanged = true;
-						if(updateChunkBucket(LOCKED_BY_CHUNK, cKey, null)) stateChanged = true;
-						continue;
-					}
-
-					// Pass 1：单次遍历刷新区块热源快照（跳过 95%+ 哑元代理/管道/冷机）
-					ChunkHeatSnapshot snap = CHUNK_HEAT_CACHE.get(cKey);
-					if(snap == null) {
-						if(CHUNK_HEAT_CACHE.size() >= 512) CHUNK_HEAT_CACHE.clear();
-						snap = new ChunkHeatSnapshot();
-						CHUNK_HEAT_CACHE.put(cKey, snap);
-					}
-					snap.tick = now;
-					snap.count = 0;
-					Collection<TileEntity> rawTes = ch.chunkTileEntityMap.values();
-					for(Object obj : rawTes) {
-						if(!(obj instanceof TileEntity)) continue;
-						TileEntity te = (TileEntity) obj;
-						if(te.isInvalid()) continue;
-						float hu = CoreboundRoomPhysics.evaluateTileHeatUnits(te);
-						if(hu > 0.0F && snap.count < snap.xs.length) {
-							int idx = snap.count;
-							snap.xs[idx] = te.xCoord;
-							snap.ys[idx] = te.yCoord;
-							snap.zs[idx] = te.zCoord;
-							snap.hus[idx] = hu;
-							snap.count = idx + 1;
+						Chunk ch = world.getChunkFromChunkCoords(cx, cz);
+						if(ch == null || ch.chunkTileEntityMap == null || ch.chunkTileEntityMap.isEmpty()) {
+							CHUNK_HEAT_CACHE.remove(cKey);
+							if(updateChunkBucket(PAUSED_BY_CHUNK, cKey, null)) stateChanged = true;
+							if(updateChunkBucket(LOCKED_BY_CHUNK, cKey, null)) stateChanged = true;
+							continue;
 						}
-					}
 
-					activeChunks.add(ch);
-					activeChunkKeys.add(cKey);
+						// Pass 1：单次遍历刷新区块热源快照（跳过 95%+ 哑元代理/管道/冷机）
+						ChunkHeatSnapshot snap = CHUNK_HEAT_CACHE.get(cKey);
+						if(snap == null) {
+							trimChunkHeatCache(now);
+							snap = new ChunkHeatSnapshot();
+							CHUNK_HEAT_CACHE.put(cKey, snap);
+						}
+						snap.tick = now;
+						snap.count = 0;
+						Collection<TileEntity> rawTes = ch.chunkTileEntityMap.values();
+						for(Object obj : rawTes) {
+							if(!(obj instanceof TileEntity)) continue;
+							TileEntity te = (TileEntity) obj;
+							if(te.isInvalid()) continue;
+							float hu = CoreboundRoomPhysics.evaluateTileHeatUnits(te);
+							if(hu > 0.0F && snap.count < snap.xs.length) {
+								int idx = snap.count;
+								snap.xs[idx] = te.xCoord;
+								snap.ys[idx] = te.yCoord;
+								snap.zs[idx] = te.zCoord;
+								snap.hus[idx] = hu;
+								snap.count = idx + 1;
+							}
+						}
+
+						activeChunks.add(ch);
+						activeChunkKeys.add(cKey);
+					}
 				}
 			}
 		}
@@ -1195,7 +1285,7 @@ public final class CoreboundThermalEngine {
 		tickAndPruneLocalCoolers(world);
 		if((cycleCount % 2) == 0) {
 			tickIndoorColdBlocks(world);
-		} else {
+		} else if(hasPlayers) {
 			tickHotFloorFoodCooking(world, players);
 		}
 	}
@@ -1425,7 +1515,7 @@ public final class CoreboundThermalEngine {
 		if(kind == 0) return;
 		long key = packPos(x, y, z);
 		if(INDOOR_COLD_BLOCKS.containsKey(Long.valueOf(key))) return;
-		if(INDOOR_COLD_BLOCKS.size() >= 256) return;
+		if(INDOOR_COLD_BLOCKS.size() >= 512) return;
 		// 基准寿命预算：干冰 200（约 3~5 分钟）、浮冰 170（约 3~4 分钟）、冰 120（约 2~3 分钟），越热烧越快
 		float budget = (kind == 1) ? 200.0F : (kind == 2 ? 170.0F : 120.0F);
 		INDOOR_COLD_BLOCKS.put(Long.valueOf(key), new ColdBlockEntry(world.provider.dimensionId, x, y, z, kind, budget));
@@ -1449,7 +1539,11 @@ public final class CoreboundThermalEngine {
 		while(it.hasNext()) {
 			ColdBlockEntry e = it.next().getValue();
 			if(e == null || e.dimId != dim) continue;
-			if(!isChunkLoadedFast(world, e.x >> 4, e.z >> 4)) continue;
+			if(!isChunkLoadedFast(world, e.x >> 4, e.z >> 4)) {
+				// 区块已卸载则立即淘汰释放配额，区块重新加载后由干冰 updateTick 与房间重检自动补登
+				it.remove();
+				continue;
+			}
 			Block cur = world.getBlock(e.x, e.y, e.z);
 			if(classifyColdBlockKind(cur) != e.kind) {
 				it.remove();
@@ -1712,6 +1806,7 @@ public final class CoreboundThermalEngine {
 				int ix = MathHelper.floor_double(ei.posX);
 				int iy = MathHelper.floor_double(ei.posY);
 				int iz = MathHelper.floor_double(ei.posZ);
+				if(!isChunkLoadedFast(world, ix >> 4, iz >> 4)) continue;
 				float tempC = queryEffectiveTempC(world, ix, iy, iz);
 				// 炽热硅盐熔渣表面即使在 L2 也足够烫熟生食
 				Block floor = (iy > 1) ? world.getBlock(ix, iy - 1, iz) : null;
@@ -1812,15 +1907,54 @@ public final class CoreboundThermalEngine {
 			if(am.assemblerModule != null && am.assemblerModule.progress > 0.02D) {
 				am.assemblerModule.progress = Math.max(0.0D, am.assemblerModule.progress - 0.04D * dragFrac);
 			}
+		} else if(te instanceof TileEntityMachineAssemblyFactory) {
+			TileEntityMachineAssemblyFactory af = (TileEntityMachineAssemblyFactory) te;
+			if(af.assemblerModule != null) {
+				for(int i = 0; i < af.assemblerModule.length; i++) {
+					if(af.assemblerModule[i] != null && af.assemblerModule[i].progress > 0.02D) {
+						af.assemblerModule[i].progress = Math.max(0.0D, af.assemblerModule[i].progress - 0.04D * dragFrac);
+					}
+				}
+			}
 		} else if(te instanceof TileEntityMachinePrecAss) {
 			TileEntityMachinePrecAss pa = (TileEntityMachinePrecAss) te;
 			if(pa.assemblerModule != null && pa.assemblerModule.progress > 0.02D) {
 				pa.assemblerModule.progress = Math.max(0.0D, pa.assemblerModule.progress - 0.04D * dragFrac);
 			}
+		} else if(te instanceof TileEntityMachinePUREX) {
+			TileEntityMachinePUREX px = (TileEntityMachinePUREX) te;
+			if(px.purexModule != null && px.purexModule.progress > 0.02D) {
+				px.purexModule.progress = Math.max(0.0D, px.purexModule.progress - 0.04D * dragFrac);
+			}
 		} else if(te instanceof TileEntityMachineCentrifuge) {
 			TileEntityMachineCentrifuge c = (TileEntityMachineCentrifuge) te;
 			if(c.progress > 4) {
 				c.progress = Math.max(0, c.progress - (int) Math.round(10.0D * dragFrac));
+			}
+		} else if(te instanceof TileEntityMachineGasCent) {
+			TileEntityMachineGasCent gc = (TileEntityMachineGasCent) te;
+			if(gc.progress > 4) {
+				gc.progress = Math.max(0, gc.progress - (int) Math.round(10.0D * dragFrac));
+			}
+		} else if(te instanceof TileEntityMachineMixer) {
+			TileEntityMachineMixer mx = (TileEntityMachineMixer) te;
+			if(mx.progress > 4) {
+				mx.progress = Math.max(0, mx.progress - (int) Math.round(10.0D * dragFrac));
+			}
+		} else if(te instanceof TileEntityMachineCrystallizer) {
+			TileEntityMachineCrystallizer cr = (TileEntityMachineCrystallizer) te;
+			if(cr.progress > 4) {
+				cr.progress = (short) Math.max(0, cr.progress - (int) Math.round(10.0D * dragFrac));
+			}
+		} else if(te instanceof TileEntityMachineSolderingStation) {
+			TileEntityMachineSolderingStation ss = (TileEntityMachineSolderingStation) te;
+			if(ss.progress > 4) {
+				ss.progress = Math.max(0, ss.progress - (int) Math.round(10.0D * dragFrac));
+			}
+		} else if(te instanceof TileEntityMachineArcWelder) {
+			TileEntityMachineArcWelder aw = (TileEntityMachineArcWelder) te;
+			if(aw.progress > 4) {
+				aw.progress = Math.max(0, aw.progress - (int) Math.round(10.0D * dragFrac));
 			}
 		} else if(te instanceof TileEntityElectrolyser) {
 			TileEntityElectrolyser el = (TileEntityElectrolyser) te;
@@ -1830,6 +1964,19 @@ public final class CoreboundThermalEngine {
 			TileEntityElectrolyzerReborn er = (TileEntityElectrolyzerReborn) te;
 			if(er.progress > 4) {
 				er.progress = Math.max(0, er.progress - (int) Math.round(10.0D * dragFrac));
+			}
+		} else if(te instanceof TileEntityAcidOreWasher) {
+			TileEntityAcidOreWasher aw = (TileEntityAcidOreWasher) te;
+			if(aw.progress > 4.0F) {
+				aw.progress = Math.max(0.0F, aw.progress - (float) (10.0D * dragFrac));
+			}
+		} else if(te instanceof TileEntityBatterySocket) {
+			// 超级电容插槽 getPower() 含 scPowerMult 波动倍率，必须读取真实物品底仓电量后再扣减，绝不误把折算值回写蒸发 90% 电量
+			TileEntityBatterySocket sock = (TileEntityBatterySocket) te;
+			long realCur = TileEntityBatterySocket.powerFromStack(sock.slots[0]);
+			if(realCur > 0L) {
+				long loss = Math.max(50L, Math.round(realCur * (0.0004D + sev * 0.0004D)));
+				sock.setPower(Math.max(0L, realCur - loss));
 			}
 		} else if(te instanceof TileEntityBatteryBase) {
 			// 高温电池轻微热自放电（每 0.5 秒损失 ~0.04%~0.08% 电量）
@@ -1887,6 +2034,12 @@ public final class CoreboundThermalEngine {
 			((TileEntityElectrolyzerReborn) te).progress = 0;
 		} else if(te instanceof TileEntityAcidOreWasher) {
 			((TileEntityAcidOreWasher) te).progress = 0.0F;
+		} else if(te instanceof TileEntityBatterySocket) {
+			TileEntityBatterySocket sock = (TileEntityBatterySocket) te;
+			long realCur = TileEntityBatterySocket.powerFromStack(sock.slots[0]);
+			if(realCur > 0L) {
+				sock.setPower(Math.max(0L, realCur - Math.max(200L, Math.round(realCur * 0.0025D))));
+			}
 		} else if(te instanceof TileEntityBatteryBase) {
 			TileEntityBatteryBase bat = (TileEntityBatteryBase) te;
 			long cur = bat.getPower();

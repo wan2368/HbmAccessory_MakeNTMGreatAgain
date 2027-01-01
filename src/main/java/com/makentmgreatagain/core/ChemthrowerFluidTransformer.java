@@ -171,7 +171,7 @@ public final class ChemthrowerFluidTransformer implements IClassTransformer {
 			ins.add(new JumpInsnNode(Opcodes.IFEQ, cont));
 			ins.add(new InsnNode(Opcodes.RETURN));
 			ins.add(cont);
-			addSameFrameIfNeeded(ins, node);
+			addSameFrameIfNeeded(ins, node, first);
 			m.instructions.insertBefore(first, ins);
 			patched++;
 		}
@@ -225,7 +225,7 @@ public final class ChemthrowerFluidTransformer implements IClassTransformer {
 		ins.add(new MethodInsnNode(Opcodes.INVOKESPECIAL, superOwner, superName, "()V", false));
 		ins.add(new InsnNode(Opcodes.RETURN));
 		ins.add(cont);
-		addSameFrameIfNeeded(ins, node);
+		addSameFrameIfNeeded(ins, node, first);
 		m.instructions.insertBefore(first, ins);
 		return true;
 	}
@@ -244,7 +244,7 @@ public final class ChemthrowerFluidTransformer implements IClassTransformer {
 		ins.add(new JumpInsnNode(Opcodes.IFEQ, cont));
 		ins.add(new InsnNode(Opcodes.RETURN));
 		ins.add(cont);
-		addSameFrameIfNeeded(ins, node);
+		addSameFrameIfNeeded(ins, node, first);
 		m.instructions.insertBefore(first, ins);
 		return true;
 	}
@@ -262,7 +262,7 @@ public final class ChemthrowerFluidTransformer implements IClassTransformer {
 		ins.add(new JumpInsnNode(Opcodes.IFEQ, cont));
 		ins.add(new InsnNode(Opcodes.RETURN));
 		ins.add(cont);
-		addSameFrameIfNeeded(ins, node);
+		addSameFrameIfNeeded(ins, node, first);
 		m.instructions.insertBefore(first, ins);
 		return true;
 	}
@@ -318,14 +318,14 @@ public final class ChemthrowerFluidTransformer implements IClassTransformer {
 
 	private static AbstractInsnNode firstRealInsn(MethodNode m) {
 		AbstractInsnNode n = m.instructions.getFirst();
-		while(n != null && (n instanceof LabelNode || n instanceof LineNumberNode || n instanceof FrameNode)) {
+		while(n != null && (n instanceof LabelNode || n instanceof LineNumberNode)) {
 			n = n.getNext();
 		}
 		return n;
 	}
 
-	private static void addSameFrameIfNeeded(InsnList ins, ClassNode node) {
-		if((node.version & 0xFFFF) >= Opcodes.V1_6) {
+	private static void addSameFrameIfNeeded(InsnList ins, ClassNode node, AbstractInsnNode first) {
+		if((node.version & 0xFFFF) >= Opcodes.V1_6 && !(first instanceof FrameNode)) {
 			ins.add(new FrameNode(Opcodes.F_SAME, 0, null, 0, null));
 		}
 	}

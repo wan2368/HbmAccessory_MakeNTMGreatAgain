@@ -85,6 +85,7 @@ public class CoreboundEventHandler {
 		CoreboundEnvironmentManager.clearAll();
 		CoreboundThermalEngine.clearAll();
 		CoreboundPhenomenaManager.clearAll();
+		CoreboundCampfireManager.clearAll();
 		CoreboundSaveRecipeController.setActive(false);
 		BLOCK_HINT_COOLDOWN.clear();
 	}
@@ -124,6 +125,7 @@ public class CoreboundEventHandler {
 		if(!CoreboundMode.isCoreboundWorld(event.world)) return;
 		CoreboundEnvironmentManager.tickWorldStorm(event.world);
 		CoreboundPhenomenaManager.tickWorldPhenomena(event.world);
+		CoreboundCampfireManager.tickWorld(event.world);
 		long wt = event.world.getTotalWorldTime();
 		// 错峰调度 4 项周期巡检，避免全部堆积在 wt % 20 == 0 造成多人服周期性抖动
 		if((wt % 4L) == 0L) {
@@ -147,20 +149,24 @@ public class CoreboundEventHandler {
 		if(event == null || event.phase != TickEvent.Phase.END) return;
 		if(!(event.player instanceof EntityPlayerMP)) return;
 		EntityPlayerMP mp = (EntityPlayerMP) event.player;
-		// 仅封禁地狱门与末地门传送，不强行拉回其他模组维度
+		// 仅封禁地狱门与末地门传送，不强行设置全局 timeUntilPortal（防止误锁暮色森林等第三方模组传送门）
 		if(mp.worldObj != null && CoreboundMode.isCoreboundWorld(mp.worldObj)) {
-			mp.timeUntilPortal = Math.max(mp.timeUntilPortal, 100);
 			int bx = MathHelper.floor_double(mp.posX);
 			int by = MathHelper.floor_double(mp.posY);
 			int bz = MathHelper.floor_double(mp.posZ);
 			Block feet = mp.worldObj.getBlock(bx, by, bz);
 			Block head = mp.worldObj.getBlock(bx, by + 1, bz);
+			boolean hitVanillaPortal = false;
 			if(feet == Blocks.portal || feet == Blocks.end_portal) {
 				mp.worldObj.setBlockToAir(bx, by, bz);
-				sendThrottledBlockMsg(mp, "mnga.corebound.portal_blocked");
+				hitVanillaPortal = true;
 			}
 			if(head == Blocks.portal || head == Blocks.end_portal) {
 				mp.worldObj.setBlockToAir(bx, by + 1, bz);
+				hitVanillaPortal = true;
+			}
+			if(hitVanillaPortal) {
+				mp.timeUntilPortal = Math.max(mp.timeUntilPortal, 100);
 				sendThrottledBlockMsg(mp, "mnga.corebound.portal_blocked");
 			}
 		}
@@ -173,6 +179,7 @@ public class CoreboundEventHandler {
 		UUID uid = event.player.getUniqueID();
 		CoreboundEnvironmentManager.onPlayerRemoved(uid);
 		CoreboundPhenomenaManager.onPlayerRemoved(uid);
+		CoreboundCampfireManager.onPlayerRemoved(uid);
 		BLOCK_HINT_COOLDOWN.remove(uid);
 	}
 
@@ -183,6 +190,7 @@ public class CoreboundEventHandler {
 		UUID uid = event.entityLiving.getUniqueID();
 		CoreboundEnvironmentManager.onPlayerRemoved(uid);
 		CoreboundPhenomenaManager.onPlayerRemoved(uid);
+		CoreboundCampfireManager.onPlayerRemoved(uid);
 		BLOCK_HINT_COOLDOWN.remove(uid);
 	}
 
@@ -195,11 +203,13 @@ public class CoreboundEventHandler {
 			if(dimId == 0) {
 				CoreboundMode.clearClientSyncedState();
 			}
+			com.makentmgreatagain.europa.PlanetAtmosphereProfile.clearDimension(dimId);
 			return;
 		}
 		CoreboundEnvironmentManager.clearDimension(dimId);
 		CoreboundThermalEngine.clearDimension(dimId);
 		CoreboundPhenomenaManager.clearDimension(dimId);
+		CoreboundCampfireManager.clearDimension(dimId);
 		EuropaCleanRoomManager.clearDimension(event.world);
 		com.makentmgreatagain.europa.PlanetAtmosphereProfile.clearDimension(dimId);
 	}
@@ -552,7 +562,7 @@ public class CoreboundEventHandler {
 
 	private static final String NBT_STARTER_HEV_GIVEN = "mnga_corebound_hev_given";
 
-	@SubscribeEvent
+	@SubscribeEvent(priority = EventPriority.HIGH)
 	public void onPlayerLoggedIn(PlayerLoggedInEvent event) {
 		if(event == null || !(event.player instanceof EntityPlayerMP)) return;
 		EntityPlayerMP player = (EntityPlayerMP) event.player;
@@ -563,6 +573,18 @@ public class CoreboundEventHandler {
 		}
 		syncClientState(player);
 		grantStarterHevSuitOnce(player);
+		com.makentmgreatagain.init.ModAchievements.tryGrantPendingAchievementRewards(player);
+	}
+
+	/** 监听原生成就解锁事件（含 /achievement give），在解锁「世界尽头的篝火」或「最后的烟火」时立即发放唱片。 */
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public void onAchievementUnlock(net.minecraftforge.event.entity.player.AchievementEvent event) {
+		if(event == null || event.isCanceled()) return;
+		if(!(event.entityPlayer instanceof EntityPlayerMP)) return;
+		if(event.achievement == com.makentmgreatagain.init.ModAchievements.world_end_campfire
+				|| event.achievement == com.makentmgreatagain.init.ModAchievements.last_fireworks) {
+			com.makentmgreatagain.init.ModAchievements.grantTravelersEncoreDiscOnce((EntityPlayerMP) event.entityPlayer);
+		}
 	}
 
 	/**
@@ -637,6 +659,7 @@ public class CoreboundEventHandler {
 		if(player.worldObj == null || !CoreboundMode.isCoreboundWorld(player.worldObj)) {
 			CoreboundEnvironmentManager.onPlayerRemoved(player.getUniqueID());
 			CoreboundPhenomenaManager.onPlayerRemoved(player.getUniqueID());
+			CoreboundCampfireManager.onPlayerRemoved(player.getUniqueID());
 		}
 		syncClientState(player);
 	}
@@ -644,9 +667,10 @@ public class CoreboundEventHandler {
 	private static void syncClientState(EntityPlayerMP player) {
 		if(player == null || player.worldObj == null || player.worldObj.provider == null) return;
 		boolean active = CoreboundMode.isCoreboundWorld(player.worldObj);
+		boolean saveActive = CoreboundMode.isServerSaveActive();
 		int dimId = player.worldObj.provider.dimensionId;
 		if(!active) {
-			ModNetwork.NETWORK.sendTo(new CoreboundStateSyncPacket(false, dimId), player);
+			ModNetwork.NETWORK.sendTo(new CoreboundStateSyncPacket(false, saveActive, dimId), player);
 			return;
 		}
 		byte stormPhase = CoreboundEnvironmentManager.getStormPhase(player.worldObj);

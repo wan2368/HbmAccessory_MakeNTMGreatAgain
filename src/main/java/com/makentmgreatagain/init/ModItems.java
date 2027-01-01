@@ -375,6 +375,8 @@ public class ModItems {
 	public static Item pepper_spray;
 	/** 工业矿灯插件（头盔附加槽改装件：纯客户端动态局部光，不与防毒面具冲突、零服务端开销） */
 	public static Item miner_headlamp;
+	/** 终局彩蛋音乐唱片：TravelersEncore（解锁「世界尽头的篝火」或「最后的烟火」后获得） */
+	public static Item record_travelers_encore;
 	/** 耐酸钛铅气垫船（免疫酸腐核海水，可在海面高速跨海巡航并低速登岸滑行） */
 	public static Item acid_hoverboat;
 	/** 气象探测预警仪（HBM 勘探仪风格，右键检测气压与强风酸雾暴预计来袭时间，误差 <= 25%） */
@@ -1845,6 +1847,10 @@ public class ModItems {
 
         miner_headlamp = new com.makentmgreatagain.europa.ItemMinerHeadlampMod();
         GameRegistry.registerItem(miner_headlamp, "miner_headlamp");
+
+        record_travelers_encore = new com.makentmgreatagain.items.ItemMngaRecord(
+                "travelers_encore", "bgm.travelers_encore", "item.record.travelers_encore.unlock_hint");
+        GameRegistry.registerItem(record_travelers_encore, "record_travelers_encore");
 
         acid_hoverboat = new com.makentmgreatagain.europa.ItemAcidHoverboat();
         GameRegistry.registerItem(acid_hoverboat, "acid_hoverboat");

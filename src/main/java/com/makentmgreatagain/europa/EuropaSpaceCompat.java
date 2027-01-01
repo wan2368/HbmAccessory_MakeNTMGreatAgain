@@ -1867,25 +1867,36 @@ public final class EuropaSpaceCompat {
 
 	/**
 	 * 航天版（NTM:Space）舱内散热器/空调/冷却机兼容识别：若玩家在落日七号气密室内摆放了航天版散热或空调设备，自动贡献主动制冷量 (°C)。
+	 * 严格排除本附属自家冷却塔/制冷机（防双倍叠算）以及无电 RBMK 冷却块（防被动白嫖降温）。
 	 */
 	public static float evaluateSpaceCoolerTileC(net.minecraft.tileentity.TileEntity te) {
 		if(te == null || te.isInvalid() || !isSpaceModLoaded()) return 0.0F;
+		String fullName = te.getClass().getName();
+		if(fullName == null || fullName.startsWith("com.makentmgreatagain.")) return 0.0F;
 		String cls = te.getClass().getSimpleName();
 		if(cls == null) return 0.0F;
 		String low = cls.toLowerCase(java.util.Locale.US);
+		if(low.contains("rbmk")) return 0.0F;
 		if(low.contains("airconditioner") || low.contains("cooler") || low.contains("radiator")) {
+			boolean verifiedActive = false;
 			try {
 				Field fOn = te.getClass().getField("isOn");
-				if(fOn.getType() == boolean.class && !fOn.getBoolean(te)) return 0.0F;
+				if(fOn.getType() == boolean.class) {
+					if(!fOn.getBoolean(te)) return 0.0F;
+					verifiedActive = true;
+				}
 			} catch(Throwable ignored) {}
 			try {
 				Field fPow = te.getClass().getField("power");
-				if((fPow.getType() == long.class && fPow.getLong(te) <= 0L)
-						|| (fPow.getType() == int.class && fPow.getInt(te) <= 0)) {
-					return 0.0F;
+				if(fPow.getType() == long.class) {
+					if(fPow.getLong(te) <= 0L) return 0.0F;
+					verifiedActive = true;
+				} else if(fPow.getType() == int.class) {
+					if(fPow.getInt(te) <= 0) return 0.0F;
+					verifiedActive = true;
 				}
 			} catch(Throwable ignored) {}
-			return 24.0F;
+			return verifiedActive ? 24.0F : 0.0F;
 		}
 		return 0.0F;
 	}

@@ -6,12 +6,14 @@ import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
+import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FrameNode;
 import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.JumpInsnNode;
 import org.objectweb.asm.tree.LabelNode;
+import org.objectweb.asm.tree.LineNumberNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.VarInsnNode;
@@ -44,6 +46,11 @@ public final class RadiationVomitTransformer implements IClassTransformer {
 				if(args.length != 1 || args[0].getSort() != Type.OBJECT) continue;
 				if(Type.getReturnType(method.desc).getSort() != Type.BOOLEAN) continue;
 
+				AbstractInsnNode first = method.instructions.getFirst();
+				while(first != null && (first instanceof LabelNode || first instanceof LineNumberNode)) {
+					first = first.getNext();
+				}
+				if(first == null) continue;
 				LabelNode continueLabel = new LabelNode();
 				InsnList ins = new InsnList();
 				ins.add(new VarInsnNode(Opcodes.ALOAD, 0));
@@ -52,8 +59,10 @@ public final class RadiationVomitTransformer implements IClassTransformer {
 				ins.add(new InsnNode(Opcodes.ICONST_0));
 				ins.add(new InsnNode(Opcodes.IRETURN));
 				ins.add(continueLabel);
-				ins.add(new FrameNode(Opcodes.F_SAME, 0, null, 0, null));
-				method.instructions.insert(ins);
+				if((node.version & 0xFFFF) >= Opcodes.V1_6 && !(first instanceof FrameNode)) {
+					ins.add(new FrameNode(Opcodes.F_SAME, 0, null, 0, null));
+				}
+				method.instructions.insertBefore(first, ins);
 				patched++;
 			}
 

@@ -854,6 +854,20 @@ public final class EuropaCleanRoomManager {
 		}
 	}
 
+	/** 停服时彻底清空全部维度的气密室与空间索引缓存，防止单人切档或热重启残留。 */
+	public static void clearAll() {
+		synchronized(CLEAN_ZONES) {
+			CLEAN_ZONES.clear();
+			RESIDUAL_ZONES.clear();
+			SPATIAL_INDEX_BY_DIM.clear();
+		}
+		synchronized(FAILED_ACTIVATE_COOLDOWN) {
+			FAILED_ACTIVATE_COOLDOWN.clear();
+		}
+		PlanetAtmosphereProfile.clearAll();
+		ItemAtmosphereDetector.clearAllServerState();
+	}
+
 	/** 世界卸载时清理缓存，避免跨存档残留。 */
 	public static void clearDimension(World world) {
 		if(world == null || world.provider == null) return;
@@ -920,7 +934,8 @@ public final class EuropaCleanRoomManager {
 
 		float sourceHaze = sourceAtmosphere.getEffectiveHaze();
 		List<CleanCellVolume> handled = null;
-		int maxSubRooms = 4;
+		// 限制单 tick 分舱泛洪上限为 2 次，防止大房间同时切分造成瞬时主线程卡顿
+		int maxSubRooms = 2;
 		int preserved = 0;
 
 		for(int dy = 0; dy < oldCells.sizeY && preserved < maxSubRooms; dy++) {
@@ -1082,6 +1097,7 @@ public final class EuropaCleanRoomManager {
 		int snapSize = snapshot.size();
 		int startIdx = (snapSize > 0) ? (residualScanCursor % snapSize) : 0;
 		int residualBfsUsed = 0;
+		int firstDeferredIdx = -1;
 
 		for(int step = 0; step < snapSize; step++) {
 			int i = (startIdx + step) % snapSize;
@@ -1146,6 +1162,7 @@ public final class EuropaCleanRoomManager {
 			}
 			// 单 tick 全服 BFS 预算闸门：最多 2 间残留室同时跑拓扑泛洪，其余顺延下轮公平轮询，气池与室温照常结算不断档
 			if(!firstScan && residualBfsUsed >= MAX_RESIDUAL_BFS_PER_TICK) {
+				if(firstDeferredIdx < 0) firstDeferredIdx = i;
 				if(settleSecond && rz.atmosphere != null) {
 					if(rz.sealed) {
 						rz.atmosphere.tickPassiveSecond();
@@ -1315,7 +1332,7 @@ public final class EuropaCleanRoomManager {
 		}
 
 		if(snapSize > 0) {
-			residualScanCursor = (startIdx + Math.max(1, residualBfsUsed)) & 0x7FFFFFFF;
+			residualScanCursor = ((firstDeferredIdx >= 0) ? firstDeferredIdx : (startIdx + 1)) & 0x7FFFFFFF;
 		}
 		if(dirty) {
 			saveResidualZones(world);
@@ -1742,29 +1759,33 @@ public final class EuropaCleanRoomManager {
 		return true;
 	}
 
-	/** 检查洁净室内是否存在活跃明火、熔岩或正在燃烧/拉弧的工业设备（不强制加载区块）。 */
+	/** 检查洁净室内是否存在活跃明火、熔岩或正在燃烧/拉弧的工业设备（仅查覆盖区块 TE 表，绝不扫全图、不强制加载区块）。 */
 	private static int[] findActiveIgnitionSource(World world, CleanCellVolume cells,
 			Chunk[] chunkRef, int[] chunkPos, long now) {
-		List tiles = world.loadedTileEntityList;
-		if(tiles != null && !tiles.isEmpty()) {
-			int minX = cells.minX - 1, maxX = cells.minX + cells.sizeX;
-			int minY = cells.minY - 1, maxY = cells.minY + cells.sizeY;
-			int minZ = cells.minZ - 1, maxZ = cells.minZ + cells.sizeZ;
-			for(int i = 0; i < tiles.size(); i++) {
-				Object o = tiles.get(i);
-				if(!(o instanceof TileEntity)) continue;
-				TileEntity te = (TileEntity) o;
-				if(te.isInvalid()) continue;
-				int tx = te.xCoord, ty = te.yCoord, tz = te.zCoord;
-				if(tx < minX || tx > maxX || ty < minY || ty > maxY || tz < minZ || tz > maxZ) continue;
-				if(!cells.contains(tx, ty, tz) && !cells.contains(tx, ty + 1, tz)) continue;
-				if(isActiveIgnitionTile(te)) {
-					return new int[] { tx, ty, tz };
+		int minX = cells.minX - 1, maxX = cells.minX + cells.sizeX;
+		int minY = cells.minY - 1, maxY = cells.minY + cells.sizeY;
+		int minZ = cells.minZ - 1, maxZ = cells.minZ + cells.sizeZ;
+		int minCx = minX >> 4, maxCx = maxX >> 4;
+		int minCz = minZ >> 4, maxCz = maxZ >> 4;
+		for(int cx = minCx; cx <= maxCx; cx++) {
+			for(int cz = minCz; cz <= maxCz; cz++) {
+				Chunk ch = getLoadedChunkCached(world, cx << 4, cz << 4, chunkRef, chunkPos);
+				if(ch == null || ch.chunkTileEntityMap == null || ch.chunkTileEntityMap.isEmpty()) continue;
+				for(Object o : ch.chunkTileEntityMap.values()) {
+					if(!(o instanceof TileEntity)) continue;
+					TileEntity te = (TileEntity) o;
+					if(te.isInvalid()) continue;
+					int tx = te.xCoord, ty = te.yCoord, tz = te.zCoord;
+					if(tx < minX || tx > maxX || ty < minY || ty > maxY || tz < minZ || tz > maxZ) continue;
+					if(!cells.contains(tx, ty, tz) && !cells.contains(tx, ty + 1, tz)) continue;
+					if(isActiveIgnitionTile(te)) {
+						return new int[] { tx, ty, tz };
+					}
 				}
 			}
 		}
 
-		// 1) 确定性近距扫描：优先扫室内或贴近室内的每位玩家周围 ±8 格（Y: -4..+6），确保玩家面前的明火 1 秒内必定被捕获
+		// 1) 确定性近距扫描：优先扫室内或贴近室内的每位玩家周围 ±6 格（Y: -3..+4），确保玩家面前的明火 1 秒内必定被捕获
 		int cMaxX = cells.minX + cells.sizeX - 1;
 		int cMaxY = cells.minY + cells.sizeY - 1;
 		int cMaxZ = cells.minZ + cells.sizeZ - 1;
@@ -1777,17 +1798,17 @@ public final class EuropaCleanRoomManager {
 				int px = MathHelper.floor_double(p.posX);
 				int py = MathHelper.floor_double(p.posY);
 				int pz = MathHelper.floor_double(p.posZ);
-				if(px < cells.minX - 8 || px > cMaxX + 8
-						|| py < cells.minY - 6 || py > cMaxY + 6
-						|| pz < cells.minZ - 8 || pz > cMaxZ + 8) {
+				if(px < cells.minX - 6 || px > cMaxX + 6
+						|| py < cells.minY - 4 || py > cMaxY + 4
+						|| pz < cells.minZ - 6 || pz > cMaxZ + 6) {
 					continue;
 				}
-				int x0 = Math.max(cells.minX, px - 8);
-				int x1 = Math.min(cMaxX, px + 8);
-				int y0 = Math.max(Math.max(1, cells.minY), py - 4);
-				int y1 = Math.min(Math.min(254, cMaxY), py + 6);
-				int z0 = Math.max(cells.minZ, pz - 8);
-				int z1 = Math.min(cMaxZ, pz + 8);
+				int x0 = Math.max(cells.minX, px - 6);
+				int x1 = Math.min(cMaxX, px + 6);
+				int y0 = Math.max(Math.max(1, cells.minY), py - 3);
+				int y1 = Math.min(Math.min(254, cMaxY), py + 4);
+				int z0 = Math.max(cells.minZ, pz - 6);
+				int z1 = Math.min(cMaxZ, pz + 6);
 				for(int bx = x0; bx <= x1; bx++) {
 					for(int bz = z0; bz <= z1; bz++) {
 						Chunk ch = getLoadedChunkCached(world, bx, bz, chunkRef, chunkPos);

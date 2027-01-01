@@ -104,10 +104,13 @@ public final class CoreboundSaveRecipeController {
 	private static boolean installed = false;
 
 	private static final List<IRecipe> ADDED_CRAFTING = new ArrayList<IRecipe>();
-	private static final List<IRecipe> HIDDEN_CRAFTING = new ArrayList<IRecipe>();
+	private static final List<IRecipe> HIDDEN_CRAFTING_INTAKES = new ArrayList<IRecipe>();
+	private static final List<IRecipe> HIDDEN_CRAFTING_ROCKETS = new ArrayList<IRecipe>();
+	private static final Set<String> RELOADED_IN_CURRENT_INIT = new HashSet<String>();
 	private static final List<AnvilConstructionRecipe> ADDED_ANVIL = new ArrayList<AnvilConstructionRecipe>();
 	private static final List<AnvilConstructionRecipe> HIDDEN_ANVIL = new ArrayList<AnvilConstructionRecipe>();
 	private static final List<GenericRecipe> HIDDEN_ASSEMBLY = new ArrayList<GenericRecipe>();
+	private static final Set<String> ADDED_ASSEMBLY_IDS = new HashSet<String>();
 	private static final List<GenericRecipe> HIDDEN_PRECASS = new ArrayList<GenericRecipe>();
 	private static final List<ItemStack> ADDED_SMELTING = new ArrayList<ItemStack>();
 	private static final Map<ComparableStack, ItemStack> SHREDDER_BACKUP = new HashMap<ComparableStack, ItemStack>();
@@ -147,6 +150,7 @@ public final class CoreboundSaveRecipeController {
 	/** 幂等启用或彻底卸载「落日七号」存档专属配方层。 */
 	public static synchronized void setActive(boolean enable) {
 		active = enable;
+		RELOADED_IN_CURRENT_INIT.clear();
 		if(enable && !installed) {
 			installCoreboundRecipes();
 			installed = true;
@@ -162,28 +166,122 @@ public final class CoreboundSaveRecipeController {
 
 	/**
 	 * 供 {@link com.makentmgreatagain.hook.RecipeSyncFallbackHook#afterInitialize()} 在每次
-	 * {@code SerializableRecipe.initialize()}（{@code /ntmreload}、多人服同步包、自定义 JSON 重载）结束后统一重挂，
-	 * 防止自定义 JSON / 服务端同步包清空落日七号机器配方或复活禁用漏洞泵。
+	 * {@code SerializableRecipe.initialize()}（{@code /ntmreload}、多人服同步包、自定义 JSON 重载）结束后统一补齐。
+	 *
+	 * <p>对于本次 {@code initialize()} 期间已通过 {@link #onRecipesReloaded(String)} 安装并建好原始备份/隐藏列表的表，
+	 * 严格跳过不重复写入（防止清空 tracking 后二次覆盖导致铁砧/搅拌机配方重复、原版禁用配方丢失或跨档串配方）；
+	 * 仅对未被回调覆盖的表（自定义 JSON 跳过监听器或未单挂监听的表）按需清旧表并补挂。</p>
 	 */
 	public static synchronized void reapplyAfterFullInitialize() {
-		clearHbmMachineTracking();
-		if(active) {
-			installHbmMachineRecipesAndHides();
-			installLargeChemicalRecipes();
-			AcidOreWasherRecipes.setCoreboundRecipesEnabled(true);
-			UndergroundDrillRecipes.rebuild();
-			installed = true;
-		} else {
+		if(!active) {
+			RELOADED_IN_CURRENT_INIT.clear();
+			clearHbmMachineTracking();
 			uninstallLargeChemicalRecipes();
 			AcidOreWasherRecipes.setCoreboundRecipesEnabled(false);
 			UndergroundDrillRecipes.rebuild();
+			installed = false;
+			return;
 		}
+		if(!RELOADED_IN_CURRENT_INIT.contains("AnvilRecipes")) {
+			ADDED_ANVIL.clear();
+			HIDDEN_ANVIL.clear();
+			installAnvilRecipes();
+			hideTier1AnvilPumps();
+		}
+		if(!RELOADED_IN_CURRENT_INIT.contains("AssemblyMachineRecipes")) {
+			HIDDEN_ASSEMBLY.clear();
+			ADDED_ASSEMBLY_IDS.clear();
+			hideCoreboundBlockedAssemblyRecipes();
+			installCoreboundAssemblyRecipes();
+		}
+		if(!RELOADED_IN_CURRENT_INIT.contains("PrecAssRecipes")) {
+			HIDDEN_PRECASS.clear();
+			hideCoreboundBlockedPrecAssRecipes();
+		}
+		if(!RELOADED_IN_CURRENT_INIT.contains("ShredderRecipes")) {
+			SHREDDER_BACKUP.clear();
+			installShredderRecipes();
+		}
+		if(!RELOADED_IN_CURRENT_INIT.contains("RockMillRecipes")) {
+			ADDED_ROCKMILL_IDS.clear();
+			installRockMillRecipes();
+		}
+		if(!RELOADED_IN_CURRENT_INIT.contains("CombinationRecipes")) {
+			COMBINATION_BACKUP.clear();
+			installCombinationRecipes();
+		}
+		if(!RELOADED_IN_CURRENT_INIT.contains("FractionRecipes")) {
+			FRACTION_BACKUP.clear();
+			installFractionRecipes();
+		}
+		if(!RELOADED_IN_CURRENT_INIT.contains("MixerRecipes")) {
+			ADDED_MIXER.clear();
+			installMixerRecipes();
+		}
+		if(!RELOADED_IN_CURRENT_INIT.contains("LiquefactionRecipes")) {
+			LIQUEFACTION_BACKUP.clear();
+			installLiquefactionRecipes();
+		}
+		if(!RELOADED_IN_CURRENT_INIT.contains("SolidificationRecipes")) {
+			SOLIDIFICATION_BACKUP.clear();
+			installSolidificationRecipes();
+		}
+		if(!RELOADED_IN_CURRENT_INIT.contains("BlastFurnaceRecipesNT")) {
+			ADDED_BLAST_IDS.clear();
+			installBlastFurnaceRecipes();
+		}
+		if(!RELOADED_IN_CURRENT_INIT.contains("ChemicalPlantRecipes")) {
+			ADDED_CHEM_IDS.clear();
+			HIDDEN_CHEM.clear();
+			installChemicalPlantRecipes();
+			hideTier1ChemAirRecipes();
+		}
+		if(!RELOADED_IN_CURRENT_INIT.contains("CentrifugeRecipes")) {
+			CENTRIFUGE_BACKUP.clear();
+			installCentrifugeRecipes();
+		}
+		if(!RELOADED_IN_CURRENT_INIT.contains("CrystallizerRecipes")) {
+			ADDED_CRYSTALLIZER_KEYS.clear();
+			installCrystallizerUpgradeRecipes();
+		}
+		if(!RELOADED_IN_CURRENT_INIT.contains("ReformingRecipes")) {
+			REFORMING_BACKUP.clear();
+			installReformingUpgradeRecipes();
+		}
+		if(!RELOADED_IN_CURRENT_INIT.contains("HydrotreatingRecipes")) {
+			HYDROTREATING_BACKUP.clear();
+			installHydrotreatingUpgradeRecipes();
+		}
+		if(!RELOADED_IN_CURRENT_INIT.contains("ArcFurnaceRecipes")) {
+			ADDED_ARC_FURNACE.clear();
+			ADDED_ARC_SOLID_KEYS.clear();
+			ADDED_ARC_LIQUID_KEYS.clear();
+			installArcFurnaceRecipes();
+		}
+		if(!RELOADED_IN_CURRENT_INIT.contains("PyroOvenRecipes")) {
+			ADDED_PYRO_OVEN.clear();
+			installPyroOvenRecipes();
+		}
+		if(!RELOADED_IN_CURRENT_INIT.contains("SILEXRecipes")) {
+			SILEX_BACKUP.clear();
+			installSilexRecipes();
+		}
+		if(!RELOADED_IN_CURRENT_INIT.contains("PressRecipes")) {
+			PRESS_BACKUP.clear();
+			installPressRecipes();
+		}
+		RELOADED_IN_CURRENT_INIT.clear();
+		installLargeChemicalRecipes();
+		AcidOreWasherRecipes.setCoreboundRecipesEnabled(true);
+		UndergroundDrillRecipes.rebuild();
+		installed = true;
 	}
 
 	private static void clearHbmMachineTracking() {
 		ADDED_ANVIL.clear();
 		HIDDEN_ANVIL.clear();
 		HIDDEN_ASSEMBLY.clear();
+		ADDED_ASSEMBLY_IDS.clear();
 		HIDDEN_PRECASS.clear();
 		SHREDDER_BACKUP.clear();
 		ADDED_ROCKMILL_IDS.clear();
@@ -211,6 +309,7 @@ public final class CoreboundSaveRecipeController {
 		installAnvilRecipes();
 		hideTier1AnvilPumps();
 		hideCoreboundBlockedAssemblyRecipes();
+		installCoreboundAssemblyRecipes();
 		hideCoreboundBlockedPrecAssRecipes();
 		installShredderRecipes();
 		installRockMillRecipes();
@@ -242,7 +341,9 @@ public final class CoreboundSaveRecipeController {
 			hideTier1AnvilPumps();
 		} else if("AssemblyMachineRecipes".equals(recipeClassName)) {
 			HIDDEN_ASSEMBLY.clear();
+			ADDED_ASSEMBLY_IDS.clear();
 			hideCoreboundBlockedAssemblyRecipes();
+			installCoreboundAssemblyRecipes();
 		} else if("PrecAssRecipes".equals(recipeClassName)) {
 			HIDDEN_PRECASS.clear();
 			hideCoreboundBlockedPrecAssRecipes();
@@ -304,6 +405,7 @@ public final class CoreboundSaveRecipeController {
 		} else {
 			return;
 		}
+		RELOADED_IN_CURRENT_INIT.add(recipeClassName);
 		installed = true;
 	}
 
@@ -322,6 +424,7 @@ public final class CoreboundSaveRecipeController {
 		restoreTier1CraftingIntakes();
 		uninstallAnvilRecipes();
 		restoreTier1AnvilPumps();
+		uninstallCoreboundAssemblyRecipes();
 		restoreCoreboundBlockedAssemblyRecipes();
 		restoreCoreboundBlockedPrecAssRecipes();
 		uninstallSmeltingRecipes();
@@ -462,6 +565,87 @@ public final class CoreboundSaveRecipeController {
 					new ItemStack(ModItems.biomass, 1),
 					new ItemStack(ModItems.biomass, 1)));
 		}
+
+		// 9) 硅华陶瓷洁净舱建材套（仅落日七号存档可用：78% 隔热、L3/L4 耐压、抗地震坍塌）
+		if(CoreboundBlocks.sinter_terrace != null && CoreboundBlocks.sinter_brick != null) {
+			// 4× 热液硅华阶岩 → 4× 硅华陶瓷砖
+			addCrafting(list, new ShapedOreRecipe(
+					new ItemStack(CoreboundBlocks.sinter_brick, 4),
+					"SS", "SS",
+					'S', CoreboundBlocks.sinter_terrace));
+
+			// 硅华陶瓷砖衍生结构件：楼梯、台阶、围墙
+			if(CoreboundBlocks.sinter_brick_stairs != null) {
+				addCrafting(list, new ShapedOreRecipe(
+						new ItemStack(CoreboundBlocks.sinter_brick_stairs, 4),
+						"B  ", "BB ", "BBB",
+						'B', CoreboundBlocks.sinter_brick));
+			}
+			if(CoreboundBlocks.sinter_brick_slab != null) {
+				addCrafting(list, new ShapedOreRecipe(
+						new ItemStack(CoreboundBlocks.sinter_brick_slab, 6),
+						"BBB",
+						'B', CoreboundBlocks.sinter_brick));
+				addCrafting(list, new ShapedOreRecipe(
+						new ItemStack(CoreboundBlocks.sinter_brick, 1),
+						"S", "S",
+						'S', CoreboundBlocks.sinter_brick_slab));
+			}
+			if(CoreboundBlocks.sinter_brick_wall != null) {
+				addCrafting(list, new ShapedOreRecipe(
+						new ItemStack(CoreboundBlocks.sinter_brick_wall, 6),
+						"BBB", "BBB",
+						'B', CoreboundBlocks.sinter_brick));
+			}
+
+			// 无损 4 块互转环：硅华陶瓷砖 → 抛光硅华洁净板 → 硅华防滑地砖 → 硅华陶瓷砖
+			if(CoreboundBlocks.sinter_panel != null && CoreboundBlocks.sinter_tile != null) {
+				addCrafting(list, new ShapedOreRecipe(
+						new ItemStack(CoreboundBlocks.sinter_panel, 4),
+						"BB", "BB",
+						'B', CoreboundBlocks.sinter_brick));
+				addCrafting(list, new ShapedOreRecipe(
+						new ItemStack(CoreboundBlocks.sinter_tile, 4),
+						"PP", "PP",
+						'P', CoreboundBlocks.sinter_panel));
+				addCrafting(list, new ShapedOreRecipe(
+						new ItemStack(CoreboundBlocks.sinter_brick, 4),
+						"TT", "TT",
+						'T', CoreboundBlocks.sinter_tile));
+			}
+
+			// 2× 硅华陶瓷砖（竖摆）↔ 2× 硅华承重立柱
+			if(CoreboundBlocks.sinter_pillar != null) {
+				addCrafting(list, new ShapedOreRecipe(
+						new ItemStack(CoreboundBlocks.sinter_pillar, 2),
+						"B", "B",
+						'B', CoreboundBlocks.sinter_brick));
+				addCrafting(list, new ShapelessOreRecipe(
+						new ItemStack(CoreboundBlocks.sinter_brick, 1),
+						new ItemStack(CoreboundBlocks.sinter_pillar, 1)));
+			}
+
+			// 4× 硅华陶瓷砖 + 光源（含水林伍德石 / 萤石粉 / 火把）→ 4× 硅华暖光嵌灯砖
+			if(CoreboundBlocks.sinter_lamp != null) {
+				if(CoreboundBlocks.ringwoodite_crystal != null) {
+					addCrafting(list, new ShapedOreRecipe(
+							new ItemStack(CoreboundBlocks.sinter_lamp, 4),
+							" B ", "BLB", " B ",
+							'B', CoreboundBlocks.sinter_brick,
+							'L', CoreboundBlocks.ringwoodite_crystal));
+				}
+				addCrafting(list, new ShapedOreRecipe(
+						new ItemStack(CoreboundBlocks.sinter_lamp, 4),
+						" B ", "BLB", " B ",
+						'B', CoreboundBlocks.sinter_brick,
+						'L', Items.glowstone_dust));
+				addCrafting(list, new ShapedOreRecipe(
+						new ItemStack(CoreboundBlocks.sinter_lamp, 4),
+						" B ", "BLB", " B ",
+						'B', CoreboundBlocks.sinter_brick,
+						'L', Blocks.torch));
+			}
+		}
 	}
 
 	private static void addCrafting(List<IRecipe> list, IRecipe rec) {
@@ -560,9 +744,12 @@ public final class CoreboundSaveRecipeController {
 			IRecipe rec = it.next();
 			if(rec == null) continue;
 			ItemStack out = rec.getRecipeOutput();
-			if(out != null && out.getItem() != null
-					&& (banned.contains(out.getItem()) || isBlockedRocketItem(out.getItem()))) {
-				HIDDEN_CRAFTING.add(rec);
+			if(out == null || out.getItem() == null) continue;
+			if(banned.contains(out.getItem())) {
+				HIDDEN_CRAFTING_INTAKES.add(rec);
+				it.remove();
+			} else if(isBlockedRocketItem(out.getItem())) {
+				HIDDEN_CRAFTING_ROCKETS.add(rec);
 				it.remove();
 			}
 		}
@@ -570,19 +757,29 @@ public final class CoreboundSaveRecipeController {
 
 	@SuppressWarnings("unchecked")
 	private static void restoreTier1CraftingIntakes() {
-		if(HIDDEN_CRAFTING.isEmpty()) return;
-		// 若欧罗巴失联配方层当前处于激活态，不强行还原共同禁用的空气进气机/通风口，避免跨模式串味
-		if(!com.makentmgreatagain.europa.EuropaSaveRecipeController.isActive()) {
-			List<IRecipe> list = CraftingManager.getInstance().getRecipeList();
-			if(list != null) {
-				for(IRecipe rec : HIDDEN_CRAFTING) {
+		List<IRecipe> list = CraftingManager.getInstance().getRecipeList();
+		if(!HIDDEN_CRAFTING_INTAKES.isEmpty()) {
+			// 若欧罗巴失联配方层当前处于激活态，不强行还原共同禁用的空气进气机/通风口，避免跨模式串味
+			if(!com.makentmgreatagain.europa.EuropaSaveRecipeController.isActive() && list != null) {
+				for(IRecipe rec : HIDDEN_CRAFTING_INTAKES) {
 					if(rec != null && !list.contains(rec)) {
 						list.add(rec);
 					}
 				}
 			}
+			HIDDEN_CRAFTING_INTAKES.clear();
 		}
-		HIDDEN_CRAFTING.clear();
+		if(!HIDDEN_CRAFTING_ROCKETS.isEmpty()) {
+			// 火箭组件合成仅在落日七号禁用，切换至欧罗巴或普通档时必须无条件还原
+			if(list != null) {
+				for(IRecipe rec : HIDDEN_CRAFTING_ROCKETS) {
+					if(rec != null && !list.contains(rec)) {
+						list.add(rec);
+					}
+				}
+			}
+			HIDDEN_CRAFTING_ROCKETS.clear();
+		}
 	}
 
 	/** 档位 1 必关：隐藏原版铁砧「蒸汽抽水机」「电动抽水机」，防止铺泥土白嫖无限地下水绕过含水林伍德石。 */
@@ -688,6 +885,86 @@ public final class CoreboundSaveRecipeController {
 			}
 		}
 		HIDDEN_ASSEMBLY.clear();
+	}
+
+	/** 落日七号存档专属装配机配方：气体吸收冷却塔（2×2×2）与大气反应吸收塔（2×6×2），退出落日七号存档即卸载还原。 */
+	private static void installCoreboundAssemblyRecipes() {
+		if(AssemblyMachineRecipes.INSTANCE == null) return;
+		boolean expensive = com.hbm.config.GeneralConfig.enableExpensiveMode;
+
+		// 1. 气体吸收冷却塔（2×2×2）：导热翅片 + 盘管 + 隔热 + 风冷
+		if(com.makentmgreatagain.init.ModBlocks.machine_gas_heat_exchange_cooler != null) {
+			String coolerKey = "makentmgreatagain.ass.gas_heat_exchange_cooler";
+			removeGeneric(AssemblyMachineRecipes.INSTANCE, coolerKey);
+			ItemStack thermalNormal = (CoreboundBlocks.thermal_brick != null)
+					? new ItemStack(CoreboundBlocks.thermal_brick, 4)
+					: new ItemStack(ModItems.ingot_firebrick, 4);
+			ItemStack thermalExpensive = (CoreboundBlocks.thermal_brick != null)
+					? new ItemStack(CoreboundBlocks.thermal_brick, 8)
+					: new ItemStack(ModItems.ingot_firebrick, 8);
+			GenericRecipe coolerRecipe = new GenericRecipe(coolerKey)
+					.setup(400, 500L)
+					.outputItems(new ItemStack(com.makentmgreatagain.init.ModBlocks.machine_gas_heat_exchange_cooler, 1))
+					.inputItems(
+							new com.hbm.inventory.RecipesCommon.OreDictStack(com.hbm.inventory.OreDictManager.STEEL.plate(), 12),
+							new ComparableStack(ModItems.plate_copper, 8),
+							new ComparableStack(ModItems.plate_aluminium, 6),
+							new ComparableStack(thermalNormal),
+							new ComparableStack(ModItems.pipes_steel, 4),
+							new ComparableStack(ModItems.motor, 2),
+							new ComparableStack(ModItems.circuit, 2, EnumCircuitType.ANALOG));
+			if(expensive) {
+				coolerRecipe.inputItems(
+						new com.hbm.inventory.RecipesCommon.OreDictStack(com.hbm.inventory.OreDictManager.STEEL.plate(), 24),
+						new ComparableStack(ModItems.plate_copper, 16),
+						new ComparableStack(ModItems.plate_aluminium, 12),
+						new ComparableStack(thermalExpensive),
+						new ComparableStack(ModItems.pipes_steel, 8),
+						new ComparableStack(ModItems.motor, 4),
+						new ComparableStack(ModItems.circuit, 2, EnumCircuitType.BASIC));
+			}
+			AssemblyMachineRecipes.INSTANCE.register(coolerRecipe);
+			ADDED_ASSEMBLY_IDS.add(coolerKey);
+		}
+
+		// 2. 大气反应吸收塔（2×6×2）：铅衬防酸 + 橡胶密封 + 聚合物填料 + 高压塔罐
+		if(com.makentmgreatagain.init.ModBlocks.machine_gas_collection_tower != null) {
+			String towerKey = "makentmgreatagain.ass.gas_collection_tower";
+			removeGeneric(AssemblyMachineRecipes.INSTANCE, towerKey);
+			GenericRecipe towerRecipe = new GenericRecipe(towerKey)
+					.setup(500, 800L)
+					.outputItems(new ItemStack(com.makentmgreatagain.init.ModBlocks.machine_gas_collection_tower, 1))
+					.inputItems(
+							new com.hbm.inventory.RecipesCommon.OreDictStack(com.hbm.inventory.OreDictManager.STEEL.plate(), 16),
+							new com.hbm.inventory.RecipesCommon.OreDictStack(com.hbm.inventory.OreDictManager.PB.plate(), 12),
+							new com.hbm.inventory.RecipesCommon.OreDictStack(com.hbm.inventory.OreDictManager.RUBBER.ingot(), 8),
+							new ComparableStack(ModItems.ingot_polymer, 4),
+							new ComparableStack(ModItems.coil_copper, 6),
+							new ComparableStack(ModItems.tank_steel, 4),
+							new ComparableStack(ModItems.circuit, 2, EnumCircuitType.BASIC));
+			if(expensive) {
+				towerRecipe.inputItems(
+						new com.hbm.inventory.RecipesCommon.OreDictStack(com.hbm.inventory.OreDictManager.STEEL.plate(), 32),
+						new com.hbm.inventory.RecipesCommon.OreDictStack(com.hbm.inventory.OreDictManager.PB.plate(), 24),
+						new com.hbm.inventory.RecipesCommon.OreDictStack(com.hbm.inventory.OreDictManager.RUBBER.ingot(), 16),
+						new ComparableStack(ModItems.ingot_polymer, 8),
+						new ComparableStack(ModItems.coil_copper, 12),
+						new ComparableStack(ModItems.tank_steel, 6),
+						new ComparableStack(ModItems.circuit, 2, EnumCircuitType.ADVANCED));
+			}
+			AssemblyMachineRecipes.INSTANCE.register(towerRecipe);
+			ADDED_ASSEMBLY_IDS.add(towerKey);
+		}
+	}
+
+	private static void uninstallCoreboundAssemblyRecipes() {
+		if(ADDED_ASSEMBLY_IDS.isEmpty()) return;
+		if(AssemblyMachineRecipes.INSTANCE != null) {
+			for(String id : ADDED_ASSEMBLY_IDS) {
+				removeGeneric(AssemblyMachineRecipes.INSTANCE, id);
+			}
+		}
+		ADDED_ASSEMBLY_IDS.clear();
 	}
 
 	/** 落日七号存档内禁用航天版与本体运载火箭相关精密装配机配方（退出存档即完整还原）。 */
@@ -1153,6 +1430,48 @@ public final class CoreboundSaveRecipeController {
 						).setIconToFirstIngredient());
 			}
 		}
+
+		// ---- F. 新增地貌过渡岩「石磨」干/湿磨回收（杜绝无用废石） ----
+		if(CoreboundBlocks.ringwoodite_vein_rock != null && CoreboundBlocks.ringwoodite_rock != null
+				&& CoreboundBlocks.ringwoodite_dust != null) {
+			regRockMill(new GenericRecipe("mnga.corebound.rock.ringwoodite_vein.dry").setup(duraDry, power)
+					.inputItems(new ComparableStack(CoreboundBlocks.ringwoodite_vein_rock, 1))
+					.outputItems(
+							new ChanceOutput(new ItemStack(CoreboundBlocks.ringwoodite_rock, 1), 1.0F),
+							new ChanceOutput(new ItemStack(CoreboundBlocks.ringwoodite_dust, 1), 0.25F)
+					).setIconToFirstIngredient());
+
+			regRockMill(new GenericRecipe("mnga.corebound.rock.ringwoodite_vein.wet").setup(duraWet, power)
+					.inputItems(new ComparableStack(CoreboundBlocks.ringwoodite_vein_rock, 1))
+					.inputFluids(new FluidStack(Fluids.WATER, 250))
+					.outputFluids(new FluidStack(Fluids.COLLOID, 250))
+					.outputItems(
+							new ChanceOutput(new ItemStack(CoreboundBlocks.ringwoodite_rock, 1), 1.0F),
+							new ChanceOutput(new ItemStack(CoreboundBlocks.ringwoodite_dust, 1), 0.55F)
+					).setIconToFirstIngredient());
+		}
+
+		if(CoreboundBlocks.cracked_magma_crust != null && CoreboundBlocks.mantle_basalt != null
+				&& ModItems.powder_iron != null) {
+			regRockMill(new GenericRecipe("mnga.corebound.rock.cracked_crust.dry").setup(duraDry, power)
+					.inputItems(new ComparableStack(CoreboundBlocks.cracked_magma_crust, 1))
+					.outputItems(
+							new ChanceOutput(new ItemStack(CoreboundBlocks.mantle_basalt, 1), 1.0F),
+							new ChanceOutput(new ItemStack(ModItems.powder_iron, 1), 0.20F)
+					).setIconToFirstIngredient());
+
+			if(ModItems.sulfur != null) {
+				regRockMill(new GenericRecipe("mnga.corebound.rock.cracked_crust.wet").setup(duraWet, power)
+						.inputItems(new ComparableStack(CoreboundBlocks.cracked_magma_crust, 1))
+						.inputFluids(new FluidStack(Fluids.WATER, 250))
+						.outputFluids(new FluidStack(Fluids.COLLOID, 250))
+						.outputItems(
+								new ChanceOutput(new ItemStack(CoreboundBlocks.mantle_basalt, 1), 1.0F),
+								new ChanceOutput(new ItemStack(ModItems.powder_iron, 1), 0.45F),
+								new ChanceOutput(new ItemStack(ModItems.sulfur, 1), 0.25F)
+						).setIconToFirstIngredient());
+			}
+		}
 	}
 
 	private static void regRockMill(GenericRecipe rec) {
@@ -1318,6 +1637,17 @@ public final class CoreboundSaveRecipeController {
 
 	private static void appendMixer(FluidType outType, MixerRecipes.MixerRecipe rec) {
 		MixerRecipes.MixerRecipe[] existing = MixerRecipes.recipes.get(outType);
+		if(existing != null) {
+			for(int i = 0; i < existing.length; i++) {
+				MixerRecipes.MixerRecipe cur = existing[i];
+				if(cur instanceof CoreboundMixerRecipe && cur.output == rec.output
+						&& cur.processTime == rec.processTime
+						&& ((cur.solidInput == null && rec.solidInput == null)
+								|| (cur.solidInput != null && cur.solidInput.equals(rec.solidInput)))) {
+					return;
+				}
+			}
+		}
 		int baseLen = existing != null ? existing.length : 0;
 		MixerRecipes.MixerRecipe[] merged = new MixerRecipes.MixerRecipe[baseLen + 1];
 		if(baseLen > 0) System.arraycopy(existing, 0, merged, 0, baseLen);

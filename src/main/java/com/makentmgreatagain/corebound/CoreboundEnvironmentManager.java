@@ -519,7 +519,7 @@ public final class CoreboundEnvironmentManager {
 			byte quakePhase, short quakeSec, byte quakeIntByte, short fissureSec, byte upwellPhase, short upwellSec) {
 		if(player == null || ModNetwork.NETWORK == null) return;
 		ModNetwork.NETWORK.sendTo(new CoreboundStateSyncPacket(
-				active, dimId, stormPhase, stormSec, tempC, pressureBar, shelterMode, alertFlags,
+				active, CoreboundMode.isServerSaveActive(), dimId, stormPhase, stormSec, tempC, pressureBar, shelterMode, alertFlags,
 				quakePhase, quakeSec, quakeIntByte, fissureSec, upwellPhase, upwellSec), player);
 	}
 

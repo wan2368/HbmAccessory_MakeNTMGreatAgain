@@ -69,7 +69,7 @@ public class BedrockOreGuardTransformer implements IClassTransformer {
                         + m.name + m.desc + " 参数表与预期不符，跳过该方法");
                 continue;
             }
-            insertGuard(m);
+            insertGuard(node, m);
             count++;
         }
 
@@ -122,7 +122,7 @@ public class BedrockOreGuardTransformer implements IClassTransformer {
      * <p>generate / generateAuto 都是 void；世界生成的调用方不看返回值，
      * 直接 RETURN 就等于「这一处什么都不生成」，星球的 depthRock 岩层改造一并跳过。</p>
      */
-    private static void insertGuard(MethodNode m) {
+    private static void insertGuard(ClassNode node, MethodNode m) {
         AbstractInsnNode first = m.instructions.getFirst();
         while (first != null && (first instanceof LabelNode || first instanceof LineNumberNode)) {
             first = first.getNext();
@@ -140,8 +140,10 @@ public class BedrockOreGuardTransformer implements IClassTransformer {
         ins.add(new JumpInsnNode(Opcodes.IFNE, cont));
         ins.add(new InsnNode(Opcodes.RETURN));
         ins.add(cont);
-        // 跳转目标帧 = 方法入口帧（局部变量未变、栈为空）
-        ins.add(new FrameNode(Opcodes.F_SAME, 0, null, 0, null));
+        // 仅在 Java 6+ 且原始首指令无前置 FrameNode 时补 F_SAME，防止多 Coremod 叠加 VerifyError
+        if ((node.version & 0xFFFF) >= Opcodes.V1_6 && !(first instanceof FrameNode)) {
+            ins.add(new FrameNode(Opcodes.F_SAME, 0, null, 0, null));
+        }
 
         m.instructions.insertBefore(first, ins);
     }

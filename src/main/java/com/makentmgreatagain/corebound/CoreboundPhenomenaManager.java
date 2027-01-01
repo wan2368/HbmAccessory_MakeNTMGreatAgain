@@ -414,7 +414,8 @@ public final class CoreboundPhenomenaManager {
 		if(world.getTileEntity(x, y, z) != null) return true;
 		if(b instanceof BlockDummyable) return true;
 		if(b instanceof CoreboundBlocks.BlockCoreboundReinforcedCT) return true;
-		if(b == CoreboundBlocks.thermal_brick || b == CoreboundBlocks.wreck_hull || b == ModBlocks.steel_scaffold) {
+		if(b == CoreboundBlocks.thermal_brick || b == CoreboundBlocks.wreck_hull
+				|| CoreboundBlocks.isSinterCeramicBlock(b) || ModBlocks.steel_scaffold == b) {
 			return true;
 		}
 		// 严防损坏各类门/气闸/管道/线缆/储罐/金属装甲
@@ -1597,7 +1598,8 @@ public final class CoreboundPhenomenaManager {
 							p.motionY = Math.max(p.motionY, 0.56D);
 							p.fallDistance = 0.0F;
 							p.velocityChanged = true;
-							if((wt % 10L) == 0L) {
+							// 外层在 (wt % 5 == 2) 调度，此处判断 (wt % 10 == 2) 精确达成每 0.5 秒一次烫伤与嘶鸣
+							if((wt % 10L) == 2L) {
 								boolean heatProof = ArmorUtil.checkForAsbestos(p) || EuropaSpaceCompat.hasSpaceThermalProtection(p);
 								float dmg = heatProof ? 0.5F : (ArmorUtil.checkForHazmat(p) ? 1.5F : 3.0F);
 								p.attackEntityFrom(DamageSource.onFire, dmg);

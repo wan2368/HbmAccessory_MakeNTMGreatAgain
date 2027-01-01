@@ -123,6 +123,15 @@ public class TileEntityGasCollectionTower extends TileEntityMachineBase
 	}
 
 	@Override
+	public boolean canInsertItem(int slot, ItemStack stack, int side) {
+		// 禁止漏斗/管道等自动化向输入槽强塞流体识别码导致静默切换清空储罐（玩家手动放槽不受影响）
+		if(slot == SLOT_INPUT && stack != null && stack.getItem() instanceof IItemFluidIdentifier) {
+			return false;
+		}
+		return isItemValidForSlot(slot, stack);
+	}
+
+	@Override
 	public boolean canExtractItem(int slot, ItemStack stack, int side) {
 		return slot == SLOT_OUTPUT;
 	}
@@ -132,7 +141,7 @@ public class TileEntityGasCollectionTower extends TileEntityMachineBase
 		return new int[] { SLOT_INPUT, SLOT_OUTPUT };
 	}
 
-	/** 2×2 底座后置双接口 + 侧方电源/流体口（匹配模型 Rear_connectors 与 Power_port）。 */
+	/** 2×2 底座后置双接口 + 侧方电源/流体口（同坐标多方向合并进单个 PortDef，避免 TilePort.manyToMany 吞掉 Power_port 导电口）。 */
 	public PortDef[] getPorts() {
 		if(cachedPorts == null) {
 			ForgeDirection dir = ForgeDirection.getOrientation(this.getBlockMetadata() - BlockDummyable.offset);
@@ -148,10 +157,8 @@ public class TileEntityGasCollectionTower extends TileEntityMachineBase
 			int fx2 = xCoord + left.offsetX, fz2 = zCoord + left.offsetZ;
 
 			cachedPorts = new PortDef[] {
-				PortDef.make(bx1, yCoord, bz1, back),
-				PortDef.make(bx2, yCoord, bz2, back),
-				PortDef.make(bx1, yCoord, bz1, right),
-				PortDef.make(bx2, yCoord, bz2, left),
+				PortDef.make(bx1, yCoord, bz1, back, right),
+				PortDef.make(bx2, yCoord, bz2, back, left),
 				PortDef.make(xCoord, yCoord, zCoord, right),
 				PortDef.make(fx2, yCoord, fz2, left)
 			};
@@ -455,6 +462,12 @@ public class TileEntityGasCollectionTower extends TileEntityMachineBase
 	}
 
 	private EuropaRoomAtmosphere findRoomAtmosphere() {
+		// 非落日七号/欧罗巴/航天版维度无需每 tick 查气帘与气密室
+		if(!CoreboundMode.isCoreboundWorld(worldObj)
+				&& !EuropaLostMode.isEuropaWorld(worldObj)
+				&& !EuropaSpaceCompat.isSpaceModLoaded()) {
+			return null;
+		}
 		EuropaRoomAtmosphere room = EuropaCleanRoomManager.getRoomAtmosphereAt(worldObj, xCoord, yCoord + 4, zCoord);
 		if(room == null) room = EuropaCleanRoomManager.getRoomAtmosphereAt(worldObj, xCoord, yCoord + 1, zCoord);
 		return room;
@@ -493,7 +506,8 @@ public class TileEntityGasCollectionTower extends TileEntityMachineBase
 		this.progress = buf.readShort();
 		this.maxProgress = Math.max(1, buf.readShort());
 		this.progressStepPerTick = buf.readFloat();
-		if(!this.clientProgressInit || !this.isOn || !prevOn) {
+		boolean wrappedCycle = this.isOn && prevOn && (this.progress < this.clientProgress - this.maxProgress * 0.45F);
+		if(!this.clientProgressInit || !this.isOn || !prevOn || wrappedCycle) {
 			this.clientProgress = this.progress;
 			this.prevClientProgress = this.progress;
 			this.clientProgressInit = true;

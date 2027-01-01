@@ -140,44 +140,55 @@ public class ProbeHighlightRenderer {
 		Set<Long> itemProbeBoxes = new HashSet<Long>();
 		Set<Long> fluidProbeBoxes = new HashSet<Long>();
 
-		@SuppressWarnings("unchecked")
-		List<TileEntity> loaded = new ArrayList<TileEntity>(world.loadedTileEntityList);
-		for(TileEntity te : loaded) {
-			if(te == null || te.isInvalid()) continue;
+		// 按渲染距离内已加载区块的 chunkTileEntityMap 扫描，避免每帧拷贝全图 loadedTileEntityList
+		int camCx = ((int) Math.floor(cx)) >> 4;
+		int camCz = ((int) Math.floor(cz)) >> 4;
+		int cRad = Math.min(16, Math.max(2, mc.gameSettings.renderDistanceChunks + 1));
+		for(int chx = camCx - cRad; chx <= camCx + cRad; chx++) {
+			for(int chz = camCz - cRad; chz <= camCz + cRad; chz++) {
+				if(!world.blockExists(chx << 4, 64, chz << 4)) continue;
+				net.minecraft.world.chunk.Chunk ch = world.getChunkFromChunkCoords(chx, chz);
+				if(ch == null || ch.chunkTileEntityMap == null || ch.chunkTileEntityMap.isEmpty()) continue;
+				for(Object obj : ch.chunkTileEntityMap.values()) {
+					if(!(obj instanceof TileEntity)) continue;
+					TileEntity te = (TileEntity) obj;
+					if(te.isInvalid()) continue;
 
-			if(te instanceof TileEntityAtomicProbe) {
-				TileEntityAtomicProbe probe = (TileEntityAtomicProbe) te;
-				if(probe.isReceiver || probe.targets.isEmpty()) continue;
-				boolean senderFocused = focus != null
-						&& probe.xCoord == focus[0] && probe.yCoord == focus[1] && probe.zCoord == focus[2];
-				if(focus == null && distSq(probe.xCoord + 0.5D, probe.yCoord + 0.5D, probe.zCoord + 0.5D, cx, cy, cz) > maxDistSq) continue;
+					if(te instanceof TileEntityAtomicProbe) {
+						TileEntityAtomicProbe probe = (TileEntityAtomicProbe) te;
+						if(probe.isReceiver || probe.targets.isEmpty()) continue;
+						boolean senderFocused = focus != null
+								&& probe.xCoord == focus[0] && probe.yCoord == focus[1] && probe.zCoord == focus[2];
+						if(focus == null && distSq(probe.xCoord + 0.5D, probe.yCoord + 0.5D, probe.zCoord + 0.5D, cx, cy, cz) > maxDistSq) continue;
 
-				for(int[] tgt : probe.targets) {
-					if(tgt == null || tgt.length < 3) continue;
-					if(focus != null && !senderFocused
-							&& !(tgt[0] == focus[0] && tgt[1] == focus[1] && tgt[2] == focus[2])) {
-						continue;
+						for(int[] tgt : probe.targets) {
+							if(tgt == null || tgt.length < 3) continue;
+							if(focus != null && !senderFocused
+									&& !(tgt[0] == focus[0] && tgt[1] == focus[1] && tgt[2] == focus[2])) {
+								continue;
+							}
+							itemLines.add(new int[] { probe.xCoord, probe.yCoord, probe.zCoord, tgt[0], tgt[1], tgt[2] });
+							itemProbeBoxes.add(packPos(probe.xCoord, probe.yCoord, probe.zCoord));
+							itemProbeBoxes.add(packPos(tgt[0], tgt[1], tgt[2]));
+						}
+					} else if(te instanceof TileEntityFluidProbe) {
+						TileEntityFluidProbe probe = (TileEntityFluidProbe) te;
+						if(probe.isReceiver || probe.targets.isEmpty()) continue;
+						boolean senderFocused = focus != null
+								&& probe.xCoord == focus[0] && probe.yCoord == focus[1] && probe.zCoord == focus[2];
+						if(focus == null && distSq(probe.xCoord + 0.5D, probe.yCoord + 0.5D, probe.zCoord + 0.5D, cx, cy, cz) > maxDistSq) continue;
+
+						for(int[] tgt : probe.targets) {
+							if(tgt == null || tgt.length < 3) continue;
+							if(focus != null && !senderFocused
+									&& !(tgt[0] == focus[0] && tgt[1] == focus[1] && tgt[2] == focus[2])) {
+								continue;
+							}
+							fluidLines.add(new int[] { probe.xCoord, probe.yCoord, probe.zCoord, tgt[0], tgt[1], tgt[2] });
+							fluidProbeBoxes.add(packPos(probe.xCoord, probe.yCoord, probe.zCoord));
+							fluidProbeBoxes.add(packPos(tgt[0], tgt[1], tgt[2]));
+						}
 					}
-					itemLines.add(new int[] { probe.xCoord, probe.yCoord, probe.zCoord, tgt[0], tgt[1], tgt[2] });
-					itemProbeBoxes.add(packPos(probe.xCoord, probe.yCoord, probe.zCoord));
-					itemProbeBoxes.add(packPos(tgt[0], tgt[1], tgt[2]));
-				}
-			} else if(te instanceof TileEntityFluidProbe) {
-				TileEntityFluidProbe probe = (TileEntityFluidProbe) te;
-				if(probe.isReceiver || probe.targets.isEmpty()) continue;
-				boolean senderFocused = focus != null
-						&& probe.xCoord == focus[0] && probe.yCoord == focus[1] && probe.zCoord == focus[2];
-				if(focus == null && distSq(probe.xCoord + 0.5D, probe.yCoord + 0.5D, probe.zCoord + 0.5D, cx, cy, cz) > maxDistSq) continue;
-
-				for(int[] tgt : probe.targets) {
-					if(tgt == null || tgt.length < 3) continue;
-					if(focus != null && !senderFocused
-							&& !(tgt[0] == focus[0] && tgt[1] == focus[1] && tgt[2] == focus[2])) {
-						continue;
-					}
-					fluidLines.add(new int[] { probe.xCoord, probe.yCoord, probe.zCoord, tgt[0], tgt[1], tgt[2] });
-					fluidProbeBoxes.add(packPos(probe.xCoord, probe.yCoord, probe.zCoord));
-					fluidProbeBoxes.add(packPos(tgt[0], tgt[1], tgt[2]));
 				}
 			}
 		}

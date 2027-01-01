@@ -144,6 +144,12 @@ public class ModNetwork {
 				com.makentmgreatagain.packet.ThermalOverlayPacket.class,
 				21,
 				Side.CLIENT);
+		// 「世界尽头的篝火 / 最后的烟火」彩蛋达成 10 秒后完整流式播放 Travelers' Encore BGM（S→C）
+		NETWORK.registerMessage(
+				com.makentmgreatagain.packet.CoreboundEncoreBgmPacket.Handler.class,
+				com.makentmgreatagain.packet.CoreboundEncoreBgmPacket.class,
+				22,
+				Side.CLIENT);
 		// 成就走 Minecraft 原生的 S37PacketStatistics，不再需要自定义包
 	}
 }

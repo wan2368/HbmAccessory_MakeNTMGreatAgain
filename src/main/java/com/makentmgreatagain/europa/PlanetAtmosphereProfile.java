@@ -41,15 +41,19 @@ public final class PlanetAtmosphereProfile {
 
 	private static final class CachedProfile {
 		final PlanetAtmosphereProfile profile;
+		final long cachedAtTick;
 		final long expireTick;
 
-		CachedProfile(PlanetAtmosphereProfile profile, long expireTick) {
+		CachedProfile(PlanetAtmosphereProfile profile, long cachedAtTick, long expireTick) {
 			this.profile = profile;
+			this.cachedAtTick = cachedAtTick;
 			this.expireTick = expireTick;
 		}
 	}
 
-	private static final Map<Integer, CachedProfile> DIM_CACHE = new HashMap<Integer, CachedProfile>();
+	/** 严格拆分服务端与客户端缓存，杜绝单人集成服双端互污与跨服 worldTime 倒流导致的长时脏读。 */
+	private static final Map<Integer, CachedProfile> SERVER_DIM_CACHE = new HashMap<Integer, CachedProfile>();
+	private static final Map<Integer, CachedProfile> CLIENT_DIM_CACHE = new HashMap<Integer, CachedProfile>();
 
 	public PlanetAtmosphereProfile(boolean isEuropa, boolean isVacuumWorld, float outdoorPressureKpa,
 			float o2Atm, float co2Atm, float rawEelooAtm, Map<String, Float> otherGasAtms) {
@@ -120,15 +124,22 @@ public final class PlanetAtmosphereProfile {
 
 	/** 维度卸载时清理该维度缓存。 */
 	public static void clearDimension(int dim) {
-		synchronized(DIM_CACHE) {
-			DIM_CACHE.remove(Integer.valueOf(dim));
+		Integer key = Integer.valueOf(dim);
+		synchronized(SERVER_DIM_CACHE) {
+			SERVER_DIM_CACHE.remove(key);
+		}
+		synchronized(CLIENT_DIM_CACHE) {
+			CLIENT_DIM_CACHE.remove(key);
 		}
 	}
 
-	/** 停服时清空全部缓存。 */
+	/** 停服或客户端断连时清空全部缓存。 */
 	public static void clearAll() {
-		synchronized(DIM_CACHE) {
-			DIM_CACHE.clear();
+		synchronized(SERVER_DIM_CACHE) {
+			SERVER_DIM_CACHE.clear();
+		}
+		synchronized(CLIENT_DIM_CACHE) {
+			CLIENT_DIM_CACHE.clear();
 		}
 	}
 
@@ -141,16 +152,17 @@ public final class PlanetAtmosphereProfile {
 
 		int dim = world.provider.dimensionId;
 		long now = world.getTotalWorldTime();
-		synchronized(DIM_CACHE) {
-			CachedProfile cp = DIM_CACHE.get(Integer.valueOf(dim));
-			if(cp != null && now < cp.expireTick) {
+		Map<Integer, CachedProfile> cache = world.isRemote ? CLIENT_DIM_CACHE : SERVER_DIM_CACHE;
+		synchronized(cache) {
+			CachedProfile cp = cache.get(Integer.valueOf(dim));
+			if(cp != null && now >= cp.cachedAtTick && now < cp.expireTick) {
 				return cp.profile;
 			}
 		}
 
 		PlanetAtmosphereProfile computed = computeSpaceProfile(world);
-		synchronized(DIM_CACHE) {
-			DIM_CACHE.put(Integer.valueOf(dim), new CachedProfile(computed, now + 200L));
+		synchronized(cache) {
+			cache.put(Integer.valueOf(dim), new CachedProfile(computed, now, now + 200L));
 		}
 		return computed;
 	}

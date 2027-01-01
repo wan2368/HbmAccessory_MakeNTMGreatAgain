@@ -7,38 +7,27 @@ import java.util.List;
 import com.hbm.inventory.FluidStack;
 import com.hbm.inventory.fluid.FluidType;
 import com.hbm.inventory.fluid.Fluids;
-import com.hbm.inventory.fluid.trait.FT_Corrosive;
-import com.hbm.inventory.fluid.trait.FT_Flammable;
+import com.makentmgreatagain.corebound.CoreboundBlocks;
 import com.makentmgreatagain.corebound.CoreboundMode;
-import com.makentmgreatagain.europa.EuropaLostMode;
 import com.makentmgreatagain.europa.EuropaRoomAtmosphere;
-import com.makentmgreatagain.europa.PlanetAtmosphereProfile;
-import com.makentmgreatagain.init.HBMCompat;
 import com.makentmgreatagain.init.ModFluids;
 import com.makentmgreatagain.init.ModItems;
 
-import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 import net.minecraft.world.World;
 
 /**
- * 大气反应吸收塔（Atmospheric Reaction Absorption Tower）严格室外分轨配方表：
+ * 大气反应吸收塔（Atmospheric Reaction Absorption Tower）配方表：
+ * 收口为「落日七号（Corebound）」专属设备，仅在落日七号室外高压无氧地心岩气中运行。
  * <ul>
- *   <li><b>纯室外自然大气生效</b>：彻底禁止在密闭室内触发反应，杜绝跨星球逃课；</li>
- *   <li><b>纯流体→流体（左罐→右罐，不沾物品）</b>：投入反应流体直接吸收所在星球室外大气合成新流体；</li>
- *   <li><b>纯物品→物品（左槽→右槽，不沾流体）</b>：投入固体原料直接与所在星球室外大气发生气固反应；</li>
- *   <li>流体与物品混放时双轨停机；任意输出（右罐/右槽）已满时立即停机并保留进度。</li>
+ *   <li><b>纯流体→流体（7 条湿法轨，左罐→右罐）</b>：含硫吸收制酸与 CO₂ 有机串联；</li>
+ *   <li><b>纯物品→物品（5 条干法轨，左槽→右槽）</b>：钙基脱硫、凝华析硫、炭黑沉积、林伍德提纯石英；</li>
+ *   <li>非落日七号世界或密闭室内均拒不运行；流体与物品混放立即双轨停机。</li>
  * </ul>
  */
 public final class GasCollectionTowerRecipes {
 
 	public static final int ENV_COREBOUND_ROCK_GAS = 1;
-	public static final int ENV_EUROPA_EELOO_AIR   = 2;
-	public static final int ENV_OXYGENATED_AIR     = 3;
-	public static final int ENV_NITROGEN_AIR       = 4;
-	public static final int ENV_CO2_RICH           = 5;
-	public static final int ENV_EVE_ACIDIC         = 6;
-	public static final int ENV_TEKTO_HYDROCARBON  = 7;
 
 	/** 纯流体 → 流体湿法吸收配方（严格零物品输入输出）。 */
 	public static final class FluidAbsorptionRecipe {
@@ -92,6 +81,7 @@ public final class GasCollectionTowerRecipes {
 		}
 	}
 
+	private static final String ENV_LANG_COREBOUND = "nei.gas_collection_tower.env.corebound";
 	private static final List<FluidAbsorptionRecipe> FLUID_RECIPES = new ArrayList<FluidAbsorptionRecipe>();
 	private static final List<SolidAbsorptionRecipe> SOLID_RECIPES = new ArrayList<SolidAbsorptionRecipe>();
 	private static boolean initialized = false;
@@ -102,11 +92,11 @@ public final class GasCollectionTowerRecipes {
 		return (def != null && def.type != null) ? def.type : Fluids.NONE;
 	}
 
-	private static void addFluidRecipe(String id, int envType, String envLangKey,
-			FluidType inType, int inMb, FluidType outType, int outMb, int durationTicks, long powerPerTick) {
+	private static void addFluidRecipe(String id, FluidType inType, int inMb,
+			FluidType outType, int outMb, int durationTicks, long powerPerTick) {
 		if(inType == null || inType == Fluids.NONE || outType == null || outType == Fluids.NONE) return;
 		FLUID_RECIPES.add(new FluidAbsorptionRecipe(
-				id, envType, envLangKey,
+				id, ENV_COREBOUND_ROCK_GAS, ENV_LANG_COREBOUND,
 				new FluidStack(inType, inMb), new FluidStack(outType, outMb),
 				durationTicks, powerPerTick));
 	}
@@ -115,104 +105,47 @@ public final class GasCollectionTowerRecipes {
 		FLUID_RECIPES.clear();
 		SOLID_RECIPES.clear();
 
-		FluidType ammonia = fluidOf(ModFluids.AMMONIA);
+		FluidType so2      = fluidOf(ModFluids.SULFUR_DIOXIDE);
+		FluidType sulfite  = fluidOf(ModFluids.SODIUM_SULPHITE);
 		FluidType methanol = fluidOf(ModFluids.METHANOL);
-		FluidType propOx = fluidOf(ModFluids.PROPYLENE_OXIDE);
-		FluidType hf = fluidOf(ModFluids.HYDROFLUORIC_ACID);
-		FluidType hso3f = fluidOf(ModFluids.FLUOROSULFURIC_ACID);
-		FluidType propane = fluidOf(ModFluids.PROPANE);
+		FluidType acetic   = fluidOf(ModFluids.ACETIC_ACID);
 
-		// ---- 一、纯流体 → 流体（左罐 → 右罐，严格零物品、化学自洽、零水/冷却液充数） ----
-		// 1) 地球 / 含氮与含氧大气（主世界、Laythe 等）
-		addFluidRecipe("earth_n2_ammonia", ENV_NITROGEN_AIR, "nei.gas_collection_tower.env.nitrogen",
-				Fluids.HYDROGEN, 500, ammonia, 500, 40, 2_500L);
-		addFluidRecipe("earth_o2_nitric", ENV_OXYGENATED_AIR, "nei.gas_collection_tower.env.oxygenated",
-				ammonia, 500, Fluids.NITRIC_ACID, 500, 40, 2_500L);
-		addFluidRecipe("earth_o2_methanol", ENV_OXYGENATED_AIR, "nei.gas_collection_tower.env.oxygenated",
-				Fluids.GAS, 500, methanol, 500, 40, 2_500L);
-		addFluidRecipe("earth_o2_propylene_oxide", ENV_OXYGENATED_AIR, "nei.gas_collection_tower.env.oxygenated",
-				Fluids.PETROLEUM, 500, propOx, 400, 40, 2_500L);
+		// ---- 一、湿法轨（7 条纯流体 → 流体，输入流体 100% 互斥零冲突） ----
+		addFluidRecipe("corebound_water_so2",         Fluids.WATER,    500, so2,                 250, 60, 1_500L);
+		addFluidRecipe("corebound_peroxide_sulfuric", Fluids.PEROXIDE, 500, Fluids.SULFURIC_ACID, 500, 40, 2_500L);
+		addFluidRecipe("corebound_lye_sulfite",       Fluids.LYE,      500, sulfite,             500, 50, 2_000L);
+		addFluidRecipe("corebound_h2_syngas",         Fluids.HYDROGEN, 500, Fluids.SYNGAS,       600, 40, 2_500L);
+		addFluidRecipe("corebound_gas_reform",        Fluids.GAS,      400, Fluids.REFORMGAS,    600, 40, 2_500L);
+		addFluidRecipe("corebound_syngas_methanol",   Fluids.SYNGAS,   500, methanol,            400, 50, 2_500L);
+		addFluidRecipe("corebound_methanol_acetic",   methanol,        500, acetic,              500, 50, 2_500L);
 
-		// 2) 落日七号 · 地心岩气（无氧高压：N₂ + CO₂ + 含硫组分）
-		addFluidRecipe("corebound_peroxide_sulfuric", ENV_COREBOUND_ROCK_GAS, "nei.gas_collection_tower.env.corebound",
-				Fluids.PEROXIDE, 500, Fluids.SULFURIC_ACID, 500, 40, 2_500L);
-		addFluidRecipe("corebound_h2_syngas", ENV_COREBOUND_ROCK_GAS, "nei.gas_collection_tower.env.corebound",
-				Fluids.HYDROGEN, 500, Fluids.SYNGAS, 600, 40, 2_500L);
-		addFluidRecipe("corebound_gas_reform", ENV_COREBOUND_ROCK_GAS, "nei.gas_collection_tower.env.corebound",
-				Fluids.GAS, 400, Fluids.REFORMGAS, 600, 40, 2_500L);
-
-		// 3) 欧罗巴 · Eeloo空气（富氟/硫/硅酸雾）
-		addFluidRecipe("europa_h2_hf", ENV_EUROPA_EELOO_AIR, "nei.gas_collection_tower.env.europa",
-				Fluids.HYDROGEN, 400, hf, 400, 40, 2_500L);
-		addFluidRecipe("europa_sulfuric_hso3f", ENV_EUROPA_EELOO_AIR, "nei.gas_collection_tower.env.europa",
-				Fluids.SULFURIC_ACID, 500, hso3f, 500, 40, 2_500L);
-
-		// 4) 航天版 Duna / 富二氧化碳大气（萨巴蒂尔制甲烷 & 干重整制合成气）
-		addFluidRecipe("duna_sabatier_gas", ENV_CO2_RICH, "nei.gas_collection_tower.env.co2",
-				Fluids.HYDROGEN, 600, Fluids.GAS, 400, 40, 2_500L);
-		addFluidRecipe("duna_dry_reforming_syngas", ENV_CO2_RICH, "nei.gas_collection_tower.env.co2",
-				Fluids.GAS, 400, Fluids.SYNGAS, 600, 40, 2_500L);
-
-		// 5) 航天版 Eve / 酸性含硫大气
-		addFluidRecipe("eve_peroxide_sulfuric", ENV_EVE_ACIDIC, "nei.gas_collection_tower.env.eve",
-				Fluids.PEROXIDE, 500, Fluids.SULFURIC_ACID, 600, 40, 2_500L);
-		addFluidRecipe("eve_gas_sourgas", ENV_EVE_ACIDIC, "nei.gas_collection_tower.env.eve",
-				Fluids.GAS, 400, Fluids.SOURGAS, 600, 40, 2_500L);
-
-		// 6) 航天版 Tekto / 烃类大气
-		addFluidRecipe("tekto_h2_propane", ENV_TEKTO_HYDROCARBON, "nei.gas_collection_tower.env.tekto",
-				Fluids.HYDROGEN, 400, propane, 500, 40, 2_500L);
-
-		// ---- 二、纯物品 → 物品（左槽 → 右槽，严格零流体） ----
-		// 1) 地球 / 含氧大气 · 铁粉大气氧化
-		if(ModItems.powder_oxidate_iron != null) {
-			SOLID_RECIPES.add(new SolidAbsorptionRecipe(
-					"earth_dry_iron_oxide", ENV_OXYGENATED_AIR, "nei.gas_collection_tower.env.oxygenated",
-					new ItemStack(com.hbm.items.ModItems.powder_iron, 1), new ItemStack(ModItems.powder_oxidate_iron, 1),
-					50, 2_000L));
-		}
-
-		// 2) 落日七号 · 地心岩气干法固硫
+		// ---- 二、干法轨（5 条纯物品 → 物品，输入物品 100% 互斥零冲突） ----
 		if(ModItems.gypsum != null) {
 			SOLID_RECIPES.add(new SolidAbsorptionRecipe(
-					"corebound_dry_gypsum", ENV_COREBOUND_ROCK_GAS, "nei.gas_collection_tower.env.corebound",
+					"corebound_dry_gypsum", ENV_COREBOUND_ROCK_GAS, ENV_LANG_COREBOUND,
 					new ItemStack(com.hbm.items.ModItems.powder_limestone, 1), new ItemStack(ModItems.gypsum, 2),
 					50, 2_000L));
-		}
-		SOLID_RECIPES.add(new SolidAbsorptionRecipe(
-				"corebound_dry_sulfur", ENV_COREBOUND_ROCK_GAS, "nei.gas_collection_tower.env.corebound",
-				new ItemStack(com.hbm.items.ModItems.powder_coal, 1), new ItemStack(com.hbm.items.ModItems.sulfur, 1),
-				50, 2_000L));
-
-		// 3) 欧罗巴 · Eeloo空气干法吸氟 / 蚀刻提纯石英
-		SOLID_RECIPES.add(new SolidAbsorptionRecipe(
-				"europa_dry_fluorite", ENV_EUROPA_EELOO_AIR, "nei.gas_collection_tower.env.europa",
-				new ItemStack(com.hbm.items.ModItems.powder_limestone, 1), new ItemStack(com.hbm.items.ModItems.fluorite, 1),
-				50, 2_000L));
-		SOLID_RECIPES.add(new SolidAbsorptionRecipe(
-				"europa_dry_quartz", ENV_EUROPA_EELOO_AIR, "nei.gas_collection_tower.env.europa",
-				new ItemStack(Blocks.sand, 1), new ItemStack(com.hbm.items.ModItems.powder_quartz, 1),
-				50, 2_000L));
-
-		// 4) 航天版 Duna / 富二氧化碳大气 · 钙粉碳酸化制石灰石粉
-		SOLID_RECIPES.add(new SolidAbsorptionRecipe(
-				"duna_dry_limestone", ENV_CO2_RICH, "nei.gas_collection_tower.env.co2",
-				new ItemStack(com.hbm.items.ModItems.powder_calcium, 1), new ItemStack(com.hbm.items.ModItems.powder_limestone, 1),
-				50, 2_000L));
-
-		// 5) 航天版 Eve / 酸性含硫大气 · 干法固硫制石膏
-		if(ModItems.gypsum != null) {
 			SOLID_RECIPES.add(new SolidAbsorptionRecipe(
-					"eve_dry_gypsum", ENV_EVE_ACIDIC, "nei.gas_collection_tower.env.eve",
-					new ItemStack(com.hbm.items.ModItems.powder_limestone, 1), new ItemStack(ModItems.gypsum, 2),
+					"corebound_dry_calcium_gypsum", ENV_COREBOUND_ROCK_GAS, ENV_LANG_COREBOUND,
+					new ItemStack(com.hbm.items.ModItems.powder_calcium, 1), new ItemStack(ModItems.gypsum, 3),
 					50, 2_000L));
 		}
-
-		// 6) 航天版 Tekto / 烃类大气 · 气相沉积提纯高纯炭黑
+		if(CoreboundBlocks.sublimate_dust != null) {
+			SOLID_RECIPES.add(new SolidAbsorptionRecipe(
+					"corebound_dry_sublimate_sulfur", ENV_COREBOUND_ROCK_GAS, ENV_LANG_COREBOUND,
+					new ItemStack(CoreboundBlocks.sublimate_dust, 1), new ItemStack(com.hbm.items.ModItems.sulfur, 2),
+					50, 2_000L));
+		}
 		if(ModItems.carbon_black_pure != null) {
 			SOLID_RECIPES.add(new SolidAbsorptionRecipe(
-					"tekto_dry_carbon_black", ENV_TEKTO_HYDROCARBON, "nei.gas_collection_tower.env.tekto",
+					"corebound_dry_carbon_black", ENV_COREBOUND_ROCK_GAS, ENV_LANG_COREBOUND,
 					new ItemStack(com.hbm.items.ModItems.powder_coal, 1), new ItemStack(ModItems.carbon_black_pure, 1),
+					60, 2_500L));
+		}
+		if(CoreboundBlocks.ringwoodite_dust != null) {
+			SOLID_RECIPES.add(new SolidAbsorptionRecipe(
+					"corebound_dry_ringwoodite_quartz", ENV_COREBOUND_ROCK_GAS, ENV_LANG_COREBOUND,
+					new ItemStack(CoreboundBlocks.ringwoodite_dust, 2), new ItemStack(com.hbm.items.ModItems.powder_quartz, 3),
 					50, 2_000L));
 		}
 
@@ -248,77 +181,22 @@ public final class GasCollectionTowerRecipes {
 		if(stack == null || stack.getItem() == null) return false;
 		for(int i = 0; i < SOLID_RECIPES.size(); i++) {
 			SolidAbsorptionRecipe r = SOLID_RECIPES.get(i);
-			if(r.itemInput != null && r.itemInput.getItem() == stack.getItem()) return true;
+			if(r.itemInput != null && r.itemInput.getItem() == stack.getItem()
+					&& (r.itemInput.getItemDamage() == net.minecraftforge.oredict.OreDictionary.WILDCARD_VALUE
+							|| r.itemInput.getItemDamage() == stack.getItemDamage())) {
+				return true;
+			}
 		}
 		return false;
 	}
 
-	/** 严格校验当前所在室外自然环境大气是否真实含有该配方所需气体（密闭室内、真空世界与下界/末地均拒绝运行）。 */
+	/** 仅在「落日七号」室外自然高压岩气环境中生效（非落日七号世界或密闭室内一律拒绝运行）。 */
 	public static boolean matchesEnvironment(int envType, World world, EuropaRoomAtmosphere room) {
 		if(world == null || world.provider == null) return false;
-		// 仅限室外自然大气生效，严禁在密闭室内逃课
 		if(room != null && room.getStatus() == EuropaRoomAtmosphere.STATUS_SEALED) {
 			return false;
 		}
-
-		if(CoreboundMode.isCoreboundWorld(world)) {
-			return envType == ENV_COREBOUND_ROCK_GAS;
-		}
-		if(EuropaLostMode.isEuropaWorld(world)) {
-			return envType == ENV_EUROPA_EELOO_AIR;
-		}
-
-		// 非航天版下界 (-1) / 末地 (1) 无地球常规含氧/含氮大气，直接拒绝
-		int dim = world.provider.dimensionId;
-		if(!com.makentmgreatagain.europa.EuropaSpaceCompat.isSpaceModLoaded() && dim != 0) {
-			return false;
-		}
-
-		PlanetAtmosphereProfile prof = PlanetAtmosphereProfile.forWorld(world);
-		if(prof.isVacuumWorld || prof.outdoorPressureKpa < 5.0F) return false;
-
-		switch(envType) {
-		case ENV_COREBOUND_ROCK_GAS:
-			return false;
-		case ENV_EUROPA_EELOO_AIR:
-			return prof.isEuropa || prof.rawEelooAtm >= 0.05F;
-		case ENV_OXYGENATED_AIR:
-			return prof.o2Atm >= 0.10F;
-		case ENV_NITROGEN_AIR:
-			if(prof.o2Atm >= 0.10F && prof.outdoorPressureKpa >= 50.0F) return true;
-			for(String k : prof.otherGasAtms.keySet()) {
-				if(PlanetAtmosphereProfile.isNitrogenGasKey(k)) return true;
-			}
-			return false;
-		case ENV_CO2_RICH:
-			if(prof.co2Atm >= 0.05F) return true;
-			for(String k : prof.otherGasAtms.keySet()) {
-				if(k != null && k.toUpperCase(java.util.Locale.US).contains("DUNA")) return true;
-			}
-			return false;
-		case ENV_EVE_ACIDIC:
-			for(String k : prof.otherGasAtms.keySet()) {
-				if(k == null) continue;
-				String u = k.toUpperCase(java.util.Locale.US);
-				if(u.contains("EVE") || u.contains("SOUR") || u.contains("SULFUR")) return true;
-				FluidType ft = Fluids.fromName(k);
-				if(ft != null && ft.hasTrait(FT_Corrosive.class)) return true;
-			}
-			return false;
-		case ENV_TEKTO_HYDROCARBON:
-			for(String k : prof.otherGasAtms.keySet()) {
-				if(k == null) continue;
-				String u = k.toUpperCase(java.util.Locale.US);
-				if(u.contains("TEKTO") || u.contains("CHLOROMETHANE") || u.contains("HYDROCARBON") || u.contains("METHANE")) {
-					return true;
-				}
-				FluidType ft = Fluids.fromName(k);
-				if(ft != null && ft.hasTrait(FT_Flammable.class)) return true;
-			}
-			return false;
-		default:
-			return false;
-		}
+		return envType == ENV_COREBOUND_ROCK_GAS && CoreboundMode.isCoreboundWorld(world);
 	}
 
 	/** 仅按输入流体查找当前室外环境匹配的配方（忽略当前液量，用于自动预设右罐产物类型）。 */

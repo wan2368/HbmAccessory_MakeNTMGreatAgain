@@ -75,6 +75,7 @@ public class NukeOpenGuiPacket {
 							TileEntityNuclearExplosionGenerator.class,
 							(double) MAX_DISTANCE * (double) MAX_DISTANCE);
 					if(te == null) return;
+					if(!player.canPlayerEdit(msg.x, msg.y, msg.z, 0, null)) return;
 
 					player.openGui(MakeNTMGreatAgain.instance,
 							MakeNTMGreatAgain.GUI_NUCLEAR_EXPLOSION_GENERATOR,

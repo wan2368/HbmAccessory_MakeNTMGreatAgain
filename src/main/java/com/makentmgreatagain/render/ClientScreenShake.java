@@ -4,6 +4,8 @@ import java.util.Random;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
+import cpw.mods.fml.relauncher.Side;
+import cpw.mods.fml.relauncher.SideOnly;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.EntityClientPlayerMP;
 
@@ -15,13 +17,14 @@ import net.minecraft.client.entity.EntityClientPlayerMP;
  * 1.7.10 没有相机事件，只能改 rotation；每 tick 先把上一 tick 的偏移减掉，
  * 否则随机偏移会累积成镜头漂移。</p>
  */
+@SideOnly(Side.CLIENT)
 public class ClientScreenShake {
 
 	private static final Random RAND = new Random();
 
-	private static long endTime;
-	private static long duration;
-	private static float intensity;
+	private static volatile long endTime;
+	private static volatile long duration;
+	private static volatile float intensity;
 
 	private static float appliedPitch;
 	private static float appliedYaw;

@@ -18,8 +18,14 @@ package com.makentmgreatagain.world;
  */
 public final class SunsetSixSite {
 
-    /** 选址半径：以 (0,0) 为中心，x/z 各 ±5000 格。 */
+    /** 选址半径：以 (0,0) 为中心，x/z 各 ±5000 格（普通存档下界用）。 */
     public static final int RANGE = 5000;
+
+    /** 落日七号（Corebound）L4 铁镍岩浆海专属选址环带：距原点 400 ~ 1000 格，确保位于深地外核海且可探索抵达。 */
+    public static final int COREBOUND_MIN_RANGE = 400;
+    public static final int COREBOUND_MAX_RANGE = 1000;
+    /** 落日七号 L4 方案 A 全掩埋底座高度（Y=2..31，底座坐落核幔基岩之上、顶部由铁镍海+玄武岩暗礁完全封顶）。 */
+    public static final int COREBOUND_BASE_Y = 2;
 
     /** 结构高度（NBT size.y）。日落六号是 9×30×10 的高塔。 */
     public static final int STRUCT_HEIGHT = 30;
@@ -63,6 +69,22 @@ public final class SunsetSixSite {
         int cz = (int) Math.floorMod(hz, (long) (2 * span + 1)) - span;
 
         return new int[] {cx * 16, cz * 16};
+    }
+
+    /**
+     * 落日七号专属唯一确定性锚点（16 格对齐），落在距原点 {@code [400, 1000]} 格的环带内。
+     * 同种子永远返回同一区块角点，保证每存档 L4 铁镍海仅生成唯一一座落日六号。
+     */
+    public static int[] anchorCorebound(long seed) {
+        long h = mix(seed ^ 0x73756E73657437L ^ 0x5DEECE66DL);
+        long hAng = mix(h ^ 0x9E3779B97F4A7C15L);
+        long hRad = mix(h ^ 0xC2B2AE3D27D4EB4FL);
+
+        double angle = ((hAng >>> 11) * 0x1.0p-53) * Math.PI * 2.0D;
+        double radius = COREBOUND_MIN_RANGE + ((hRad >>> 11) * 0x1.0p-53) * (COREBOUND_MAX_RANGE - COREBOUND_MIN_RANGE);
+        int cx = ((int) Math.round(Math.cos(angle) * radius)) >> 4;
+        int cz = ((int) Math.round(Math.sin(angle) * radius)) >> 4;
+        return new int[] { cx * 16, cz * 16 };
     }
 
     /**

@@ -1490,6 +1490,55 @@ public class ClientProxy extends CommonProxy {
     private static final java.util.concurrent.atomic.AtomicInteger CLIENT_MAIN_TASK_COUNT =
             new java.util.concurrent.atomic.AtomicInteger(0);
 
+    private static net.minecraft.client.audio.ISound activeEncoreBgm = null;
+
+    /** 查询「最后的烟火 / 世界尽头的篝火」专属 BGM（travelers_encore.ogg）当前是否正在播放。 */
+    public static boolean isTravelersEncoreBgmPlaying() {
+        if(activeEncoreBgm == null) return false;
+        Minecraft mc = Minecraft.getMinecraft();
+        if(mc == null || mc.getSoundHandler() == null) {
+            activeEncoreBgm = null;
+            return false;
+        }
+        try {
+            if(mc.getSoundHandler().isSoundPlaying(activeEncoreBgm)) {
+                return true;
+            }
+        } catch(Throwable ignored) {}
+        activeEncoreBgm = null;
+        return false;
+    }
+
+    /** 判断传入音轨实例是否正是当前 ClientProxy 播放的彩蛋 BGM，用于区分唱片机播放防止双轨重叠。 */
+    public static boolean isSameEncoreBgmSound(net.minecraft.client.audio.ISound sound) {
+        return sound != null && sound == activeEncoreBgm;
+    }
+
+    /** 立即停止当前正在播放的彩蛋流式 BGM（用于唱片机接管或离开落日七号维度）。 */
+    public static void stopTravelersEncoreBgm() {
+        if(activeEncoreBgm == null) return;
+        Minecraft mc = Minecraft.getMinecraft();
+        if(mc != null && mc.getSoundHandler() != null) {
+            try {
+                mc.getSoundHandler().stopSound(activeEncoreBgm);
+            } catch(Throwable ignored) {}
+        }
+        activeEncoreBgm = null;
+    }
+
+    @Override
+    public void playTravelersEncoreBgm() {
+        Minecraft mc = Minecraft.getMinecraft();
+        if(mc == null || mc.getSoundHandler() == null) return;
+        com.makentmgreatagain.corebound.CoreboundClientHandler.stopActiveJukeboxEncore(mc);
+        stopTravelersEncoreBgm();
+        net.minecraft.util.ResourceLocation res =
+                new net.minecraft.util.ResourceLocation(MakeNTMGreatAgain.MODID, "bgm.travelers_encore");
+        net.minecraft.client.audio.ISound bgm = net.minecraft.client.audio.PositionedSoundRecord.func_147673_a(res);
+        activeEncoreBgm = bgm;
+        mc.getSoundHandler().playSound(bgm);
+    }
+
     @Override
     public void scheduleClientTask(Runnable task) {
         if(task == null) return;
@@ -1498,6 +1547,16 @@ public class ClientProxy extends CommonProxy {
             return;
         }
         CLIENT_MAIN_TASKS.offer(task);
+    }
+
+    @Override
+    public void startNukeScreenShake(final int durationMs, final float degrees) {
+        scheduleClientTask(new Runnable() {
+            @Override
+            public void run() {
+                com.makentmgreatagain.render.ClientScreenShake.start(durationMs, degrees);
+            }
+        });
     }
 
     /** 客户端主线程任务泵（无论在游戏内还是退回主菜单，ClientTick START 均每 tick 触发）。 */

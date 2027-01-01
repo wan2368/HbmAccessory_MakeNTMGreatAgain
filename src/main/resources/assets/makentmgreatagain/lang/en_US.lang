@@ -298,6 +298,16 @@ achievement.mnga_zirc_iously.desc=Zirc-iously? That's a Ti-tanic overkill.
 achievement.mnga_snow_country=Snow Country
 achievement.mnga_snow_country.desc="At the end of the long tunnel lay the snow country. Then the snow caught fire."
 
+achievement.mnga_no_matryoshka=No Russian Dolls
+achievement.mnga_no_matryoshka.desc=If you incinerate a void canister in an incinerator, does the canister void the incinerator?
+
+achievement.mnga_world_end_campfire=Campfire at the End of the World
+achievement.mnga_world_end_campfire.desc=It's been a long time since it was this lively...
+achievement.mnga_last_fireworks=The Last Fireworks
+achievement.mnga_last_fireworks.desc=It's okay. One person is enough this time.
+achievement.mnga_i_saw_it=I Saw It
+achievement.mnga_i_saw_it.desc=This flower... it's so pretty...
+
 achievement.mnga_pump_strike=She Quit
 achievement.mnga_pump_strike.desc=You put her above the clouds. She did the math and walked off the job.
 
@@ -3602,7 +3612,8 @@ info.gas_cooler.blocked_temp_low=Ambient too cold (requires >=%s°C for this med
 info.gas_cooler.blocked_power=Insufficient power
 info.gas_cooler.blocked_full=Output tank or output slot full
 info.gas_cooler.blocked_redstone=Paused by redstone signal
-nei.gas_cooler.temp_req_fmt=Min Ambient: >=%s°C · %s HE/t
+info.gas_cooler.floor_temp=Min Floor Temp: %s°C
+nei.gas_cooler.temp_req_fmt=Start >=%s°C · Floor %s°C · %s HE/t
 nei.gas_cooler.cooling_range_fmt=Room Cooling: -%s°C ~ -%s°C (scales with ΔT)
 
 tile.machine_gas_collection_tower.name=Atmospheric Reaction Absorption Tower
@@ -3651,13 +3662,25 @@ tile.corebound_ringwoodite_crystal.name=Hydrous Ringwoodite Crystal
 tile.corebound_supercritical_vent.name=Supercritical Black Smoker Vent
 tile.corebound_silicate_slag.name=Scorched Silicate Slag
 tile.corebound_gas_cavity_rock.name=Pressurized Gas-Cavity Rock
+tile.corebound_sinter_terrace.name=Hydrothermal Sinter Terrace
+tile.corebound_ringwoodite_vein_rock.name=Luminous Ringwoodite Vein Rock
 tile.corebound_graphite_shale.name=Deep Graphite Shale
 tile.corebound_heavy_metal_vein.name=Deep Heavy-Metal Vein Rock
 tile.corebound_pitchblende_vein.name=Mantle Pitchblende-Thorium Vein
+tile.corebound_cracked_magma_crust.name=Cracked Magma Crust
 tile.corebound_mantle_basalt.name=Mantle Basalt
 tile.corebound_stress_obsidian.name=Void-Stress Obsidian Shell
 tile.corebound_volcanic_crystal_ore.name=Volcanic Magma-Crystal Ore
 tile.corebound_thermal_brick.name=Refractory Thermal Brick
+tile.corebound_sinter_brick.name=Sinter Ceramic Brick
+tile.corebound_sinter_brick_stairs.name=Sinter Ceramic Brick Stairs
+tile.corebound_sinter_brick_slab.name=Sinter Ceramic Brick Slab
+tile.corebound_sinter_brick_double_slab.name=Sinter Ceramic Brick Slab
+tile.corebound_sinter_brick_wall.name=Sinter Ceramic Brick Wall
+tile.corebound_sinter_panel.name=Polished Sinter Cleanroom Panel
+tile.corebound_sinter_pillar.name=Fluted Sinter Pillar
+tile.corebound_sinter_tile.name=Anti-Slip Sinter Floor Tile
+tile.corebound_sinter_lamp.name=Recessed Sinter Warm Lamp
 tile.corebound_dry_ice.name=Dry Ice Block
 tile.corebound_iron_nickel.name=Molten Iron-Nickel Alloy
 fluid.corebound_iron_nickel=Molten Iron-Nickel Alloy
@@ -3698,6 +3721,10 @@ item.corebound_thermal_scanner.report.no_anomalies=No thermal anomalies
 item.corebound_sunset_rose.name=Rose
 item.corebound_sunset_rose.desc1=The last piece of spring, sealed in glass.
 item.corebound_sunset_rose.desc2=S6-PRIVATE · One of a kind
+item.record_travelers_encore.name=Music Disc
+item.record.travelers_encore.desc=TravelersEncore
+item.record.travelers_encore.unlock_hint=Unlocked via "Campfire at the End of the World" or "The Last Fireworks"
+mnga.achievement.reward.travelers_encore=Obtained Music Disc: TravelersEncore
 item.corebound_thermal_scanner.face.0=Floor
 item.corebound_thermal_scanner.face.1=Ceiling
 item.corebound_thermal_scanner.face.2=North Wall (-Z)

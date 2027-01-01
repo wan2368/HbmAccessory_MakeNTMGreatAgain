@@ -169,6 +169,8 @@ public final class AddonStructures {
     /** 日落六号的注册名 / piece 名，同样必须全局唯一。 */
     private static final String SUNSET_SPAWN_NAME = "mnga_sunset_six";
     private static final String SUNSET_PIECE_NAME = "mnga_sunset_six";
+    /** 缓存日落六号 NBT 模板，供落日七号 L4 铁镍海全掩埋生成器直接复用。 */
+    private static NBTStructure cachedSunsetSixStructure;
 
     /** 新增三座主世界遗迹的 NBT 路径与注册名 */
     public static final String PYRAMID_NBT = "structures/mnga_structure_pyramid_nuclear.nbt";
@@ -544,6 +546,7 @@ public final class AddonStructures {
         MapGenStructureIO.registerStructure(SunsetStart.class, "MNGA_SunsetStart");
 
         NBTStructure structure = new NBTStructure(new ResourceLocation(MakeNTMGreatAgain.MODID, nbtPath));
+        cachedSunsetSixStructure = structure;
 
         SpawnCondition spawn = new SpawnCondition(SUNSET_SPAWN_NAME);
         // 固定朝向 0（在 SunsetStart 里反射钉死），不接劣化/挖空，原样落地
@@ -586,6 +589,8 @@ public final class AddonStructures {
         if(!ModConfig.structureSunsetSixEnabled) return false;
 
         World world = pos.world;
+        // 落日七号存档中，落日六号改在主世界 L4 铁镍岩浆海全掩埋生成，不再走下界默认生成路径
+        if(com.makentmgreatagain.corebound.CoreboundMode.isCoreboundSave(world)) return false;
         if(world.provider.dimensionId != ModConfig.structureSunsetSixDimensionId) return false;
 
         // 每世界仅一个：生成过就永久不再触发
@@ -642,6 +647,183 @@ public final class AddonStructures {
         if(ModConfig.structureSunsetSixDebugLog) {
             LOG.info("[structure-sunset] " + message);
         }
+    }
+
+    /** 计算落日七号存档中「落日六号」的确定性唯一目标区块角点（供生成与管理员定位命令共享）。 */
+    public static int[] getCoreboundSunsetSixAnchor(World world) {
+        if(ModConfig.structureSunsetSixTestMode) {
+            return new int[] { 32, 32 };
+        }
+        return SunsetSixSite.anchorCorebound(world.getWorldInfo().getSeed());
+    }
+
+    /**
+     * 落日七号（Corebound）专属：在主世界 L4 熔融铁镍岩浆海中全掩埋生成唯一的「落日六号」遗迹（方案 A）。
+     *
+     * <p>整座 9×30×10 高塔连同贴身全掩埋铁镍海+玄武岩暗礁封顶全部落在单个 16×16 目标区块内，
+     * 零跨区块截断、零级联区块加载；底座压在 Y=2 核幔基岩之上，Y=2..26 全浸熔融铁镍流体，
+     * 顶部 Y=27..35 由自然起伏的地幔玄武岩/应力黑曜石暗礁完整包死，海面绝不露出任何遗迹方块。</p>
+     */
+    public static boolean tryGenerateCoreboundSunsetSixInChunk(World world, int chunkX, int chunkZ) {
+        if(!ModConfig.structureSunsetSixEnabled) return false;
+        if(world == null || world.isRemote || world.provider == null) return false;
+        if(!com.makentmgreatagain.corebound.CoreboundMode.isCoreboundWorld(world)) return false;
+
+        SunsetSixSavedData saved = SunsetSixSavedData.get(world);
+        if(saved.generated) return false;
+
+        int[] anchor = getCoreboundSunsetSixAnchor(world);
+        if(chunkX != (anchor[0] >> 4) || chunkZ != (anchor[1] >> 4)) return false;
+
+        String nbtPath = normalizeNbtPath(ModConfig.structureSunsetSixNbtFile, SUNSET_NBT);
+        if(cachedSunsetSixStructure == null) {
+            cachedSunsetSixStructure = new NBTStructure(new ResourceLocation(MakeNTMGreatAgain.MODID, nbtPath));
+        }
+        NBTStructure structure = cachedSunsetSixStructure;
+        if(structure == null || structure.getSizeX() <= 0 || structure.getSizeY() <= 0 || structure.getSizeZ() <= 0) {
+            LOG.warn("[structure-sunset] 落日七号落日六号模板加载失败，跳过生成: " + nbtPath);
+            return false;
+        }
+
+        int sx = structure.getSizeX(); // 9
+        int sy = structure.getSizeY(); // 30
+        int sz = structure.getSizeZ(); // 10
+        int chunkBaseX = chunkX << 4;
+        int chunkBaseZ = chunkZ << 4;
+        int minX = chunkBaseX + Math.max(1, (16 - sx) / 2); // +3 -> 3..11
+        int minZ = chunkBaseZ + Math.max(1, (16 - sz) / 2); // +3 -> 3..12
+        int maxX = minX + sx - 1;
+        int maxZ = minZ + sz - 1;
+        int baseY = SunsetSixSite.COREBOUND_BASE_Y; // 2 -> 2..31
+        int topStructY = baseY + sy - 1;            // 31
+
+        Block coreBedrock = com.makentmgreatagain.corebound.CoreboundBlocks.core_bedrock != null
+                ? com.makentmgreatagain.corebound.CoreboundBlocks.core_bedrock : Blocks.bedrock;
+        Block ironNickel = com.makentmgreatagain.corebound.CoreboundBlocks.iron_nickel_fluid != null
+                ? com.makentmgreatagain.corebound.CoreboundBlocks.iron_nickel_fluid : Blocks.lava;
+        Block basalt = com.makentmgreatagain.corebound.CoreboundBlocks.mantle_basalt != null
+                ? com.makentmgreatagain.corebound.CoreboundBlocks.mantle_basalt : Blocks.obsidian;
+        Block obsidianShell = com.makentmgreatagain.corebound.CoreboundBlocks.stress_obsidian != null
+                ? com.makentmgreatagain.corebound.CoreboundBlocks.stress_obsidian : Blocks.obsidian;
+
+        // 1) 在本区块内预筑全掩埋铁镍海 + 暗礁封顶壳（彻底包裹 9×30×10 遗迹，不露一丝钢壳）
+        for(int lx = 0; lx < 16; lx++) {
+            int wx = chunkBaseX + lx;
+            int dx = (wx < minX) ? (minX - wx) : ((wx > maxX) ? (wx - maxX) : 0);
+            for(int lz = 0; lz < 16; lz++) {
+                int wz = chunkBaseZ + lz;
+                int dz = (wz < minZ) ? (minZ - wz) : ((wz > maxZ) ? (wz - maxZ) : 0);
+                int dEdge = Math.max(dx, dz);
+                if(dEdge > 3) continue;
+
+                // 底层 Y=0..1 核幔基岩托底，防穿透虚空
+                for(int y = 0; y < baseY; y++) {
+                    world.setBlock(wx, y, wz, coreBedrock, 0, 2);
+                }
+
+                // 下半截 Y=2..26：在结构外围填满熔融铁镍海流体（meta=0 静止源块，flag=2 防生成期卡顿）
+                for(int y = baseY; y <= 26; y++) {
+                    if(dEdge > 0) {
+                        Block cur = world.getBlock(wx, y, wz);
+                        if(cur == null || cur == Blocks.air || cur.getMaterial().isLiquid()) {
+                            world.setBlock(wx, y, wz, ironNickel, 0, 2);
+                        }
+                    }
+                }
+
+                // 顶部全掩埋暗礁盖层（Y=27..35）：正上方与紧贴外圈包死至 Y=33~35，向外阶梯平滑收坡入铁镍海
+                int hNoise = (int) (Math.abs((wx * 31L + wz * 17L) ^ world.getWorldInfo().getSeed()) & 1L);
+                int capTopY;
+                if(dEdge == 0) {
+                    capTopY = topStructY + 3 + hNoise; // 34~35，顶部至少 3~4 格厚实玄武岩盖层
+                } else if(dEdge == 1) {
+                    capTopY = topStructY + 1 + hNoise; // 32~33，严密包裹高塔上半段侧面
+                } else if(dEdge == 2) {
+                    capTopY = 29 + hNoise;
+                } else {
+                    capTopY = 27;
+                }
+                int startCapY = (dEdge == 0) ? (topStructY + 1) : 27;
+                for(int y = startCapY; y <= capTopY; y++) {
+                    Block cur = world.getBlock(wx, y, wz);
+                    if(cur == null || cur == Blocks.air || cur.getMaterial().isLiquid()
+                            || cur instanceof com.makentmgreatagain.corebound.CoreboundBlocks.BlockCoreboundSpike) {
+                        boolean shell = ((wx + y * 3 + wz) & 7) == 0;
+                        world.setBlock(wx, y, wz, shell ? obsidianShell : basalt, 0, 2);
+                    }
+                }
+            }
+        }
+
+        // 2) 原样写入落日六号 NBT（朝向 0、不居中、wipeExisting=true 自动清空原建筑内腔不被铁镍流体灌满）
+        structure.build(world, minX, baseY, minZ, 0, false, true);
+
+        // 3) 替换模板自带的原版岩浆为落日七号熔融铁镍流体（地狱路径不受影响）+ 箱子战利品随机化 + 保底中微子眼镜
+        Random rand = new Random(world.getWorldInfo().getSeed() ^ (chunkX * 341873128712L) ^ (chunkZ * 132897987541L));
+        boolean doRand = ModConfig.structureSunsetSixLootRandomize && ModConfig.structureLootRandomize;
+        boolean hasIronNickel = (com.makentmgreatagain.corebound.CoreboundBlocks.iron_nickel_fluid != null);
+        for(int x = minX; x <= maxX; x++) {
+            for(int z = minZ; z <= maxZ; z++) {
+                for(int y = baseY; y <= topStructY; y++) {
+                    Block b = world.getBlock(x, y, z);
+                    if(hasIronNickel && (b == Blocks.lava || b == Blocks.flowing_lava)) {
+                        int oldMeta = world.getBlockMetadata(x, y, z);
+                        // BlockCoreboundIronNickel 的 quantaPerBlock=4：源块保持 0，流动态安全夹紧至 1..3
+                        int newMeta = (oldMeta <= 0) ? 0 : Math.min(oldMeta, 3);
+                        world.setBlock(x, y, z, ironNickel, newMeta, 2);
+                        continue;
+                    }
+                    if(!isLootContainer(b)) continue;
+                    TileEntity te = world.getTileEntity(x, y, z);
+                    if(te instanceof IInventory) {
+                        populateLootContainer((IInventory) te, StructureLootTables.Pool.SUNSET_SIX, rand, doRand);
+                    }
+                }
+            }
+        }
+
+        boolean gogglesPlaced = false;
+        if(SUNSET_NBT.equals(nbtPath)) {
+            int gx = minX + 2;
+            int gy = baseY + 22;
+            int gz = minZ + 6;
+            if(world.getBlock(gx, gy, gz) == ModBlocks.safe) {
+                gogglesPlaced = putCoreboundGogglesInEmptySlot(world.getTileEntity(gx, gy, gz));
+            }
+        }
+        if(!gogglesPlaced) {
+            outer:
+            for(int x = minX; x <= maxX; x++) {
+                for(int z = minZ; z <= maxZ; z++) {
+                    for(int y = baseY; y <= topStructY; y++) {
+                        Block b = world.getBlock(x, y, z);
+                        if((b == ModBlocks.safe || isLootContainer(b))
+                                && putCoreboundGogglesInEmptySlot(world.getTileEntity(x, y, z))) {
+                            break outer;
+                        }
+                    }
+                }
+            }
+        }
+
+        int centerX = minX + sx / 2;
+        int centerZ = minZ + sz / 2;
+        saved.markGenerated(centerX, centerZ, baseY);
+        sunsetDebug("落日七号 L4 铁镍岩浆海全掩埋日落六号生成完成: center=("
+                + centerX + ", " + baseY + "~" + topStructY + ", " + centerZ + "), chunk=(" + chunkX + "," + chunkZ + ")");
+        return true;
+    }
+
+    private static boolean putCoreboundGogglesInEmptySlot(TileEntity te) {
+        if(!(te instanceof IInventory) || com.makentmgreatagain.init.ModItems.neutrino_goggles == null) return false;
+        IInventory inv = (IInventory) te;
+        for(int slot = 0; slot < inv.getSizeInventory(); slot++) {
+            if(inv.getStackInSlot(slot) != null) continue;
+            inv.setInventorySlotContents(slot,
+                    new ItemStack(com.makentmgreatagain.init.ModItems.neutrino_goggles, 1, 0));
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -816,6 +998,9 @@ public final class AddonStructures {
      * 所以生物群系过滤必须在函数里自己做一遍。</p>
      */
     private static boolean isSpawnChunk(SpawnCondition.WorldCoordinate pos) {
+
+        if(pos == null || pos.world == null || pos.world.provider == null
+                || pos.world.provider.dimensionId != ModConfig.structureDimensionId) return false;
 
         int spacing = Math.max(1, ModConfig.structureGridChunks);
         int cx = pos.coords.chunkXPos;
@@ -1383,6 +1568,10 @@ public final class AddonStructures {
         @Override
         public void generateStructure(World world, Random rand, StructureBoundingBox box) {
 
+            // 维度硬校验：防止旧版 HBM NTMWorldGenerator 单例共享 structureMap 将主世界结构跨维串图
+            if(world == null || world.provider == null
+                    || world.provider.dimensionId != ModConfig.structureAlienHiveDimensionId) return;
+
             // 必须在 super 之前：HBM 的高度判定发生在 Component.addComponentParts 里，
             // 而我们调过 offsetYHeight 之后组件会被标记成「高度已确定」，那边就不再动它。
             if(!heightPinned) {
@@ -1638,6 +1827,10 @@ public final class AddonStructures {
 
         @Override
         public void generateStructure(World world, Random rand, StructureBoundingBox box) {
+
+            // 维度硬校验：防止旧版 HBM NTMWorldGenerator 单例共享 structureMap 将下界日落六号跨维串图
+            if(world == null || world.provider == null
+                    || world.provider.dimensionId != ModConfig.structureSunsetSixDimensionId) return;
 
             // A replay must not restore the template inventory over an already-awarded stack.
             if(gogglesPlaced && box.isVecInside(gogglesX, gogglesY, gogglesZ)) return;
@@ -1958,6 +2151,10 @@ public final class AddonStructures {
 
         @Override
         public void generateStructure(World world, Random rand, StructureBoundingBox box) {
+
+            // 维度硬校验：防止旧版 HBM NTMWorldGenerator 单例共享 structureMap 将下界实验室跨维串图至末地/主世界
+            if(world == null || world.provider == null
+                    || world.provider.dimensionId != ModConfig.structureDimensionId) return;
 
             // 必须先钉层位：HBM 的高度判定发生在 Component.addComponentParts 里，
             // 也就是 super 这一句内部，晚了就来不及了。
@@ -3056,6 +3253,7 @@ public final class AddonStructures {
 
         @Override
         public void generateStructure(World world, Random rand, StructureBoundingBox box) {
+            if(world == null || world.provider == null || world.provider.dimensionId != 0) return;
             if(!heightPinned) {
                 heightPinned = true;
                 List<?> comps = getComponents();
@@ -3149,6 +3347,7 @@ public final class AddonStructures {
 
         @Override
         public void generateStructure(World world, Random rand, StructureBoundingBox box) {
+            if(world == null || world.provider == null || world.provider.dimensionId != 0) return;
             if(!orientationPinned) pinUndergroundOrientation();
             if(!orientationPinned) return;
             // 若全占地采样触发了相邻区块的级联填充并重入本方法，先暂存该区块范围，待评估完成后统一补生成
@@ -3385,6 +3584,7 @@ public final class AddonStructures {
 
         @Override
         public void generateStructure(World world, Random rand, StructureBoundingBox box) {
+            if(world == null || world.provider == null || world.provider.dimensionId != 0) return;
             // 防止 evaluateAndPinHeight 采样相邻区块时触发级联 populate 重入导致某条区块被跳过
             if(evaluating) {
                 if(deferredBoxes == null) deferredBoxes = new ArrayList<StructureBoundingBox>();

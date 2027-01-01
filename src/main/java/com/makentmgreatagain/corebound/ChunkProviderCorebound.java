@@ -400,6 +400,12 @@ public class ChunkProviderCorebound implements IChunkProvider {
 		Block stressObs     = CoreboundBlocks.stress_obsidian != null ? CoreboundBlocks.stress_obsidian : mantleBasalt;
 		Block volcCrystal   = CoreboundBlocks.volcanic_crystal_ore != null ? CoreboundBlocks.volcanic_crystal_ore : mantleBasalt;
 
+		// 半数 HBM 原版复用岩层（石灰石 / 多孔石）
+		Block hbmLimestone  = com.hbm.blocks.ModBlocks.stone_resource != null ? com.hbm.blocks.ModBlocks.stone_resource : evaporite;
+		byte  limestoneMeta = com.hbm.blocks.ModBlocks.stone_resource != null
+				? (byte) com.hbm.blocks.BlockEnums.EnumStoneType.LIMESTONE.ordinal() : 0;
+		Block hbmPorous     = com.hbm.blocks.ModBlocks.stone_porous != null ? com.hbm.blocks.ModBlocks.stone_porous : vesicularRock;
+
 		Block subCluster    = CoreboundBlocks.sublimate_cluster;
 		Block ringSpire     = CoreboundBlocks.ringwoodite_spire;
 		Block shaleSpike    = CoreboundBlocks.shale_spike;
@@ -466,6 +472,9 @@ public class ChunkProviderCorebound implements IChunkProvider {
 						} else if(sub == 0) {
 							if(oreFeather < 0.20F) {
 								blocks[idx] = sublimateRock;
+							} else if(band > 0.24F && oreFeather < 0.72F) {
+								blocks[idx] = hbmLimestone;
+								metas[idx] = limestoneMeta;
 							} else if(band < -0.28F) {
 								blocks[idx] = vesicularRock;
 							} else {
@@ -474,6 +483,8 @@ public class ChunkProviderCorebound implements IChunkProvider {
 						} else if(sub == 2) {
 							if(oreFeather > 0.86F && band < -0.35F) {
 								blocks[idx] = silicateSlag;
+							} else if(band > 0.56F && oreFeather < 0.48F) {
+								blocks[idx] = hbmPorous;
 							} else if(band > 0.24F) {
 								blocks[idx] = vesicularRock;
 							} else if(oreFeather > 0.83F) {
@@ -484,6 +495,11 @@ public class ChunkProviderCorebound implements IChunkProvider {
 						} else {
 							if(oreFeather > 0.77F || (band > 0.74F && oreFeather > 0.48F)) {
 								blocks[idx] = evaporite;
+							} else if(band > 0.36F && band <= 0.74F && oreFeather > 0.32F && oreFeather < 0.68F) {
+								blocks[idx] = hbmPorous;
+							} else if(band < -0.46F && band >= -0.76F && oreFeather > 0.54F) {
+								blocks[idx] = hbmLimestone;
+								metas[idx] = limestoneMeta;
 							} else if(oreFeather < 0.22F || (band < -0.76F && oreFeather < 0.54F)) {
 								blocks[idx] = sublimateRock;
 							} else {
@@ -596,7 +612,7 @@ public class ChunkProviderCorebound implements IChunkProvider {
 		// =====================================================================
 		// Pass 2：四大宏观地质层各自截然不同的空间雕刻
 		// =====================================================================
-		carveL1TectonicFaultRifts(blocks, baseX, baseZ, ceilBedrock, coreBedrock);
+		carveL1TectonicFaultRifts(blocks, metas, baseX, baseZ, ceilBedrock, coreBedrock);
 		carveL2MegacrystalCaverns(blocks, baseX, baseZ, ceilBedrock, coreBedrock);
 		carveL3AbyssalCanyonsAndRivers(blocks, baseX, baseZ, ceilBedrock, coreBedrock);
 		carveL4OuterCoreSeaAndVault(blocks, baseX, baseZ, ceilBedrock, coreBedrock);
@@ -604,12 +620,12 @@ public class ChunkProviderCorebound implements IChunkProvider {
 		// =====================================================================
 		// Pass 3：稀有跨层构造螺旋天坑（每 ~180–240 格一座，直通下层奇观视野）
 		// =====================================================================
-		carveInterLayerSinkholes(blocks, baseX, baseZ, ceilBedrock, coreBedrock);
+		carveInterLayerSinkholes(blocks, metas, baseX, baseZ, ceilBedrock, coreBedrock);
 
 		// =====================================================================
 		// Pass 4：四层专属方块级宏大地标塑形（严格扎根于实心底板/顶板，零悬空）
 		// =====================================================================
-		sculptL1RiftFeatures(blocks, baseX, baseZ, ceilBedrock, coreBedrock);
+		sculptL1RiftFeatures(blocks, metas, baseX, baseZ, ceilBedrock, coreBedrock);
 		sculptL2NaicaCrystalBeams(blocks, baseX, baseZ, ceilBedrock, coreBedrock);
 		sculptL2HydrothermalTerracesAndVents(blocks, baseX, baseZ, ceilBedrock, coreBedrock);
 		sculptL3PillarsAndBridges(blocks, baseX, baseZ, ceilBedrock, coreBedrock);
@@ -638,7 +654,7 @@ public class ChunkProviderCorebound implements IChunkProvider {
 	// L1：倾斜构造断层峡谷网 + 原点南侧破壁主裂谷（目标开放率 ~12–18%）
 	// =========================================================================
 
-	private void carveL1TectonicFaultRifts(Block[] blocks, int baseX, int baseZ,
+	private void carveL1TectonicFaultRifts(Block[] blocks, byte[] metas, int baseX, int baseZ,
 			Block ceilBedrock, Block coreBedrock) {
 		for(int lx = 0; lx < 16; lx++) {
 			int wx = baseX + lx;
@@ -739,6 +755,7 @@ public class ChunkProviderCorebound implements IChunkProvider {
 
 					if(carve) {
 						blocks[idx] = null;
+						metas[idx] = 0;
 					}
 				}
 			}
@@ -749,15 +766,19 @@ public class ChunkProviderCorebound implements IChunkProvider {
 	 * L1 断层峡谷 3D 地标：
 	 * <ul>
 	 *   <li>天然卡楔岩桥（悬于断层峡谷中段 10–16 格高空的 2–4 格厚天然岩石拱桥）；</li>
-	 *   <li>崩塌碎石斜坡（断层崖脚自然堆积的阶梯碎石楔）；</li>
-	 *   <li>成块吊挂的蒸发盐/凝华钟乳石柱（3–9 格长，宽底收尖，彻底告别纯贴片）。</li>
+	 *   <li>崩塌碎石斜坡（断层崖脚自然堆积的阶梯碎石楔，混入多孔石与石灰石碎块）；</li>
+	 *   <li>成块吊挂的蒸发盐/石灰石/凝华钟乳石柱（3–9 格长，宽底收尖，彻底告别纯贴片）。</li>
 	 * </ul>
 	 */
-	private void sculptL1RiftFeatures(Block[] blocks, int baseX, int baseZ,
+	private void sculptL1RiftFeatures(Block[] blocks, byte[] metas, int baseX, int baseZ,
 			Block ceilBedrock, Block coreBedrock) {
 		Block ves  = CoreboundBlocks.vesicular_rock != null ? CoreboundBlocks.vesicular_rock : Blocks.stone;
 		Block evap = CoreboundBlocks.evaporite_rock != null ? CoreboundBlocks.evaporite_rock : ves;
 		Block subl = CoreboundBlocks.sublimate_rock != null ? CoreboundBlocks.sublimate_rock : ves;
+		Block hbmLimestone = com.hbm.blocks.ModBlocks.stone_resource != null ? com.hbm.blocks.ModBlocks.stone_resource : evap;
+		byte  limestoneMeta = com.hbm.blocks.ModBlocks.stone_resource != null
+				? (byte) com.hbm.blocks.BlockEnums.EnumStoneType.LIMESTONE.ordinal() : 0;
+		Block hbmPorous = com.hbm.blocks.ModBlocks.stone_porous != null ? com.hbm.blocks.ModBlocks.stone_porous : ves;
 
 		for(int lx = 0; lx < 16; lx++) {
 			int wx = baseX + lx;
@@ -801,12 +822,22 @@ public class ChunkProviderCorebound implements IChunkProvider {
 					for(int dy = 1; dy <= talusH; dy++) {
 						int y = floorY + dy;
 						if(blocks[col | y] == null) {
-							blocks[col | y] = (hash3(wx, y, wz, 0x1B03L) < 0.35F) ? accent : body;
+							float rTalus = hash3(wx, y, wz, 0x1B03L);
+							if(rTalus < 0.38F) {
+								blocks[col | y] = hbmPorous;
+								metas[col | y] = 0;
+							} else if(sub == 0 && rTalus < 0.68F) {
+								blocks[col | y] = hbmLimestone;
+								metas[col | y] = limestoneMeta;
+							} else {
+								blocks[col | y] = (rTalus < 0.80F) ? accent : body;
+								metas[col | y] = 0;
+							}
 						}
 					}
 				}
 
-				// 3) 成块吊挂蒸发盐/凝华钟乳石（顶板高频尖峰集群，长 3~9 格，严格连顶）
+				// 3) 成块吊挂蒸发盐/石灰石/凝华钟乳石（顶板高频尖峰集群，长 3~9 格，严格连顶）
 				if(headroom >= 11 && blocks[col | ceilY] != ceilBedrock) {
 					float stal = noise2D(wx * 0.27D, wz * 0.27D, 0x1B04L);
 					if(stal > 0.72F) {
@@ -816,7 +847,14 @@ public class ChunkProviderCorebound implements IChunkProvider {
 						for(int dy = 1; dy <= len; dy++) {
 							int y = ceilY - dy;
 							if(blocks[col | y] == null) {
-								blocks[col | y] = (dy == len || hash3(wx, y, wz, 0x1B05L) < 0.55F) ? evap : subl;
+								float rStal = hash3(wx, y, wz, 0x1B05L);
+								if(sub == 0 && dy <= 2 && rStal < 0.45F) {
+									blocks[col | y] = hbmLimestone;
+									metas[col | y] = limestoneMeta;
+								} else {
+									blocks[col | y] = (dy == len || rStal < 0.55F) ? evap : subl;
+									metas[col | y] = 0;
+								}
 							}
 						}
 					}
@@ -909,8 +947,9 @@ public class ChunkProviderCorebound implements IChunkProvider {
 	 */
 	private void sculptL2NaicaCrystalBeams(Block[] blocks, int baseX, int baseZ,
 			Block ceilBedrock, Block coreBedrock) {
-		Block crystal = CoreboundBlocks.ringwoodite_crystal != null ? CoreboundBlocks.ringwoodite_crystal : Blocks.stone;
-		Block host    = CoreboundBlocks.ringwoodite_rock != null ? CoreboundBlocks.ringwoodite_rock : crystal;
+		Block crystal  = CoreboundBlocks.ringwoodite_crystal != null ? CoreboundBlocks.ringwoodite_crystal : Blocks.stone;
+		Block host     = CoreboundBlocks.ringwoodite_rock != null ? CoreboundBlocks.ringwoodite_rock : crystal;
+		Block veinRock = CoreboundBlocks.ringwoodite_vein_rock != null ? CoreboundBlocks.ringwoodite_vein_rock : host;
 
 		int reach = 34;
 		int minCx = floorInt((baseX - reach) / (double) BEAM_CELL);
@@ -952,6 +991,7 @@ public class ChunkProviderCorebound implements IChunkProvider {
 
 					float radSq = rad * rad;
 					float coreRadSq = (rad * 0.68F) * (rad * 0.68F);
+					float haloRadSq = (rad + 1.35F) * (rad + 1.35F);
 
 					for(int wx = x0; wx <= x1; wx++) {
 						int lx = wx - baseX;
@@ -959,7 +999,7 @@ public class ChunkProviderCorebound implements IChunkProvider {
 							int lz = wz - baseZ;
 							// 先做 2D 到线段水平投影距离剔除，跳过 90% 无关列
 							float d2xz = distSqPointToSegment2D(wx, wz, ax, az, bx, bz);
-							if(d2xz > radSq + 0.5F) continue;
+							if(d2xz > haloRadSq + 0.5F) continue;
 
 							int col = (lx << 12) | (lz << 8);
 							// 计算当前列在线段上的投影高度，只扫描梁身附近 ±10 格 Y 区间（极快）
@@ -973,11 +1013,19 @@ public class ChunkProviderCorebound implements IChunkProvider {
 
 							for(int wy = y0; wy <= y1; wy++) {
 								int idx = col | wy;
-								if(blocks[idx] != null) continue;
-								float d2 = distSqPointToSegment(wx, wy, wz, ax, ay, az, bx, by, bz);
-								if(d2 <= radSq) {
-									// 棱柱式芯亮边暗质感：芯部 100% 发光含水林伍德石，外棱少量伴生暗蓝母岩形成晶体棱面感
-									blocks[idx] = (d2 <= coreRadSq || hash3(wx, wy, wz, 0x2C99L) < 0.78F) ? crystal : host;
+								Block cur = blocks[idx];
+								if(cur == null) {
+									float d2 = distSqPointToSegment(wx, wy, wz, ax, ay, az, bx, by, bz);
+									if(d2 <= radSq) {
+										// 棱柱式芯亮边暗质感：芯部 100% 发光含水林伍德石，外棱伴生幽光林伍德晶脉岩形成晶体棱面感
+										blocks[idx] = (d2 <= coreRadSq || hash3(wx, wy, wz, 0x2C99L) < 0.72F) ? crystal : veinRock;
+									}
+								} else if(cur == host) {
+									// 巨晶梁扎根实心岩壁处晕染出幽光林伍德晶脉岩过渡圈
+									float d2 = distSqPointToSegment(wx, wy, wz, ax, ay, az, bx, by, bz);
+									if(d2 <= haloRadSq && hash3(wx, wy, wz, 0x2C9AL) < 0.75F) {
+										blocks[idx] = veinRock;
+									}
 								}
 							}
 						}
@@ -988,21 +1036,22 @@ public class ChunkProviderCorebound implements IChunkProvider {
 	}
 
 	/**
-	 * L2 阶梯状炽热硅盐熔渣台地 + 8–16 格高收尖黑烟囱塔群（纯干热超临界地质，绝无原版水潭）。
+	 * L2 阶梯状热液硅华台地 + 炽热硅盐熔渣核心 + 8–16 格高收尖黑烟囱塔群（纯干热超临界地质，绝无原版水潭）。
 	 */
 	private void sculptL2HydrothermalTerracesAndVents(Block[] blocks, int baseX, int baseZ,
 			Block ceilBedrock, Block coreBedrock) {
 		Block slag    = CoreboundBlocks.silicate_slag != null ? CoreboundBlocks.silicate_slag : Blocks.stone;
+		Block sinter  = CoreboundBlocks.sinter_terrace != null ? CoreboundBlocks.sinter_terrace : slag;
 		Block ringC   = CoreboundBlocks.ringwoodite_crystal != null ? CoreboundBlocks.ringwoodite_crystal : slag;
 		Block vent    = CoreboundBlocks.supercritical_vent;
 
-		// A) 阶梯状炽热硅盐熔渣台地（仅覆于真实 L2 空腔底板上，按高度切出等高阶梯与发光晶缘）
+		// A) 阶梯状干式热液硅华/熔渣台地（外缘温润象牙白热液硅华阶岩，高温核心铺炽热硅盐熔渣，台缘偶嵌含水林伍德石）
 		for(int lx = 0; lx < 16; lx++) {
 			int wx = baseX + lx;
 			for(int lz = 0; lz < 16; lz++) {
 				int wz = baseZ + lz;
 				int c = (lx << 4) | lz;
-				if(colZone2[c] < 0.44F) continue;
+				if(colZone2[c] < 0.38F) continue;
 
 				int col = (lx << 12) | (lz << 8);
 				int yStart = Math.max(colBnd23[c] + 3, 112);
@@ -1013,24 +1062,25 @@ public class ChunkProviderCorebound implements IChunkProvider {
 				if(headroom < 8) continue;
 
 				float terrWave = noise2D(wx * 0.095D, wz * 0.095D, 0x2D01L);
-				int stepH = (int) ((colZone2[c] - 0.44F) * 6.5F + terrWave * 2.2F);
+				int stepH = (int) ((colZone2[c] - 0.38F) * 6.0F + terrWave * 2.2F);
 				stepH = Math.min(stepH, Math.min(3, headroom - 6));
 
-				// 台地等高阶梯（基底铺熔渣，台缘偶嵌含水林伍德石晶边）
-				blocks[col | floorY] = slag;
+				boolean isSinterStep = (colZone2[c] < 0.56F || terrWave > 0.48F);
+				Block terraceMat = isSinterStep ? sinter : slag;
+				blocks[col | floorY] = terraceMat;
 				for(int dy = 1; dy <= stepH; dy++) {
 					int y = floorY + dy;
 					if(blocks[col | y] == null) {
-						boolean isRim = (dy == stepH && hash2(wx, wz, 0x2D02L) < 0.16F);
-						blocks[col | y] = isRim ? ringC : slag;
+						boolean isRim = (dy == stepH && hash2(wx, wz, 0x2D02L) < 0.14F);
+						blocks[col | y] = isRim ? ringC : terraceMat;
 					}
 				}
 			}
 		}
 
-		// B) 8–16 格高收尖黑烟囱塔群（跨区块单元查询，宽熔渣裙座 → 十字收腰 → 1×1 高耸喷口柱）
+		// B) 8–16 格高收尖黑烟囱塔群（热液硅华阶岩外裙 → 熔渣基座 → 十字收腰 → 1×1 高耸喷口柱）
 		if(vent == null) return;
-		int reach = 10;
+		int reach = 11;
 		int minCx = floorInt((baseX - reach) / (double) VENT_CELL);
 		int maxCx = floorInt((baseX + 15 + reach) / (double) VENT_CELL);
 		int minCz = floorInt((baseZ - reach) / (double) VENT_CELL);
@@ -1050,10 +1100,10 @@ public class ChunkProviderCorebound implements IChunkProvider {
 					int tz = Math.round(clusterZ + (float) Math.sin(ang) * dist);
 					int wantH = (k == 0 ? 11 : 8) + (int) (hash2(cx + k, cz - k, 0x2E07L) * 6.0F); // 主塔 11~16 格，副塔 8~13 格
 
-					int x0 = Math.max(baseX, tx - 2);
-					int x1 = Math.min(baseX + 15, tx + 2);
-					int z0 = Math.max(baseZ, tz - 2);
-					int z1 = Math.min(baseZ + 15, tz + 2);
+					int x0 = Math.max(baseX, tx - 3);
+					int x1 = Math.min(baseX + 15, tx + 3);
+					int z0 = Math.max(baseZ, tz - 3);
+					int z1 = Math.min(baseZ + 15, tz + 3);
 					if(x0 > x1 || z0 > z1) continue;
 
 					for(int wx = x0; wx <= x1; wx++) {
@@ -1063,7 +1113,7 @@ public class ChunkProviderCorebound implements IChunkProvider {
 							int lz = wz - baseZ;
 							int dz = wz - tz;
 							int d2 = dx * dx + dz * dz;
-							if(d2 > 5) continue; // 准圆 5×5 基座
+							if(d2 > 10) continue; // 含热液硅华阶岩外裙的 7×7 阶梯基座
 
 							int col = (lx << 12) | (lz << 8);
 							int floorY = findFirstFloorInRange(blocks, col, 112, 152);
@@ -1095,10 +1145,16 @@ public class ChunkProviderCorebound implements IChunkProvider {
 								for(int dy = 1; dy <= skirtH; dy++) {
 									blocks[col | (floorY + dy)] = slag;
 								}
+							} else if(d2 <= 5) {
+								// 中环：明暗交错的干式热液硅华阶岩与熔渣结壳台阶
+								blocks[col | floorY] = (hash2(wx, wz, 0x2E0CL) < 0.72F) ? sinter : slag;
+								if(hash2(wx, wz, 0x2E0DL) < 0.55F && blocks[col | (floorY + 1)] == null) {
+									blocks[col | (floorY + 1)] = sinter;
+								}
 							} else {
-								// 外缘零星熔渣结壳
-								if(hash2(wx, wz, 0x2E0CL) < 0.60F) {
-									blocks[col | floorY] = slag;
+								// 外环：象牙白热液硅华阶岩矿化沉积台缘
+								if(hash2(wx, wz, 0x2E0EL) < 0.70F) {
+									blocks[col | floorY] = sinter;
 								}
 							}
 						}
@@ -1114,8 +1170,9 @@ public class ChunkProviderCorebound implements IChunkProvider {
 
 	private void carveL3AbyssalCanyonsAndRivers(Block[] blocks, int baseX, int baseZ,
 			Block ceilBedrock, Block coreBedrock) {
-		Block basalt = CoreboundBlocks.mantle_basalt != null ? CoreboundBlocks.mantle_basalt : Blocks.stone;
-		Block slag   = CoreboundBlocks.silicate_slag != null ? CoreboundBlocks.silicate_slag : basalt;
+		Block basalt  = CoreboundBlocks.mantle_basalt != null ? CoreboundBlocks.mantle_basalt : Blocks.stone;
+		Block slag    = CoreboundBlocks.silicate_slag != null ? CoreboundBlocks.silicate_slag : basalt;
+		Block cracked = CoreboundBlocks.cracked_magma_crust != null ? CoreboundBlocks.cracked_magma_crust : basalt;
 
 		for(int lx = 0; lx < 16; lx++) {
 			int wx = baseX + lx;
@@ -1201,14 +1258,26 @@ public class ChunkProviderCorebound implements IChunkProvider {
 
 					if(carve) {
 						if(inRiverChannel && y <= L3_RIVER_LAVA_Y) {
-							// 河道最深槽填入静止暗红岩浆（Blocks.lava），严格围护在河岸内侧
-							blocks[idx] = (y == 51) ? basalt : Blocks.lava;
+							// 河道最深槽填入静止暗红岩浆（Blocks.lava），偶嵌安全可踩踏的龟裂炽痂岩半凝固熔壳踏石
+							if(y == 51) {
+								blocks[idx] = basalt;
+							} else if(y == L3_RIVER_LAVA_Y && noise2D(wx * 0.21D, wz * 0.21D, 0x3D02L) > 0.76F) {
+								blocks[idx] = cracked;
+							} else {
+								blocks[idx] = Blocks.lava;
+							}
 						} else if(inRiverBank && y <= L3_RIVER_LAVA_Y) {
-							// 两侧 1~2 格宽阶梯河岸：高于岩浆面，确保岩浆完全被实心河槽围堵零溢出
-							blocks[idx] = (y == L3_RIVER_LAVA_Y && hash2(wx, wz, 0x3D01L) < 0.38F) ? slag : basalt;
+							// 两侧 1~2 格宽阶梯河岸：主铺暗红微光龟裂炽痂岩，辅以熔渣与玄武岩，围堵岩浆零溢出
+							if(y == L3_RIVER_LAVA_Y) {
+								float rb = hash2(wx, wz, 0x3D01L);
+								blocks[idx] = (rb < 0.66F) ? cracked : ((rb < 0.84F) ? slag : basalt);
+							} else {
+								blocks[idx] = basalt;
+							}
 						} else if(y <= L3_RIVER_LAVA_Y) {
-							// 峡谷/大厅其余地面高于或齐平岩浆河岸（Y >= 55），防止侧向开口漏液
-							blocks[idx] = basalt;
+							// 峡谷/大厅其余地面高于或齐平岩浆河岸（Y >= 55），邻近河岸自然过渡龟裂炽痂岩
+							blocks[idx] = (y == L3_RIVER_LAVA_Y && absA < 0.165F && hash2(wx, wz, 0x3D03L) < 0.42F)
+									? cracked : basalt;
 						} else {
 							blocks[idx] = null;
 						}
@@ -1227,11 +1296,12 @@ public class ChunkProviderCorebound implements IChunkProvider {
 	 */
 	private void sculptL3PillarsAndBridges(Block[] blocks, int baseX, int baseZ,
 			Block ceilBedrock, Block coreBedrock) {
-		Block basalt = CoreboundBlocks.mantle_basalt != null ? CoreboundBlocks.mantle_basalt : Blocks.stone;
-		Block shale  = CoreboundBlocks.graphite_shale != null ? CoreboundBlocks.graphite_shale : basalt;
-		Block obs    = CoreboundBlocks.stress_obsidian != null ? CoreboundBlocks.stress_obsidian : basalt;
-		Block heavy  = CoreboundBlocks.heavy_metal_vein != null ? CoreboundBlocks.heavy_metal_vein : shale;
-		Block pitch  = CoreboundBlocks.pitchblende_vein != null ? CoreboundBlocks.pitchblende_vein : shale;
+		Block basalt    = CoreboundBlocks.mantle_basalt != null ? CoreboundBlocks.mantle_basalt : Blocks.stone;
+		Block hbmBasalt = com.hbm.blocks.ModBlocks.basalt != null ? com.hbm.blocks.ModBlocks.basalt : basalt;
+		Block shale     = CoreboundBlocks.graphite_shale != null ? CoreboundBlocks.graphite_shale : basalt;
+		Block obs       = CoreboundBlocks.stress_obsidian != null ? CoreboundBlocks.stress_obsidian : basalt;
+		Block heavy     = CoreboundBlocks.heavy_metal_vein != null ? CoreboundBlocks.heavy_metal_vein : shale;
+		Block pitch     = CoreboundBlocks.pitchblende_vein != null ? CoreboundBlocks.pitchblende_vein : shale;
 
 		for(int lx = 0; lx < 16; lx++) {
 			int wx = baseX + lx;
@@ -1269,7 +1339,8 @@ public class ChunkProviderCorebound implements IChunkProvider {
 									boolean fullPillar = (pRoll > 0.62F); // ~66% 顶天立地巨柱，~34% 断柱残墩
 									int topY = fullPillar ? (ceilY - 1)
 											: Math.min(ceilY - 5, floorY + 10 + (int) (hash2(colX, rowZ, 0x3E05L) * (headroom - 14)));
-									Block pillarRock = (sub == 0 && pRoll > 0.80F) ? obs : ((pRoll > 0.70F) ? basalt : shale);
+									Block pillarRock = (sub == 0 && pRoll > 0.80F) ? obs
+											: ((sub != 0 || pRoll > 0.56F) ? hbmBasalt : shale);
 
 									for(int y = floorY + 1; y <= topY; y++) {
 										// 柱脚与柱顶自然扩宽（哥特式玄武岩柱座与穹顶托臂）
@@ -1285,6 +1356,30 @@ public class ChunkProviderCorebound implements IChunkProvider {
 												blocks[col | y] = veinBand ? (sub == 0 ? pitch : heavy) : pillarRock;
 											}
 										}
+									}
+								}
+							}
+						}
+					}
+				}
+
+				// 1b) 巨人之路式六角玄武岩阶梯石台群（L3 大厅地板成簇耸立 1~4 格高棱柱玄武岩，与石墨陡崖形成强烈剪影对比）
+				if(absA >= 0.135F && colL3HallMask[c] > 0.53F) {
+					float causeway = noise2D(wx * 0.085D, wz * 0.085D, 0x3E11L);
+					if(causeway > 0.60F) {
+						int floorY = findFirstFloorInRange(blocks, col, 52, 66);
+						if(floorY >= 52 && blocks[col | (floorY + 1)] == null) {
+							int ceilY = findCeilingAbove(blocks, col, floorY + 1, 108);
+							if(ceilY - floorY >= 10) {
+								// 按 2×2 柱束离散采样高度，切出棱角分明的巨人之路阶梯
+								int bx = floorInt(wx / 2.0D);
+								int bz = floorInt(wz / 2.0D);
+								int stepH = 1 + (int) (((causeway - 0.60F) * 5.0F) + hash2(bx, bz, 0x3E12L) * 2.4F);
+								stepH = Math.min(stepH, 4);
+								blocks[col | floorY] = hbmBasalt;
+								for(int dy = 1; dy <= stepH; dy++) {
+									if(blocks[col | (floorY + dy)] == null) {
+										blocks[col | (floorY + dy)] = hbmBasalt;
 									}
 								}
 							}
@@ -1319,11 +1414,12 @@ public class ChunkProviderCorebound implements IChunkProvider {
 
 	private void carveL4OuterCoreSeaAndVault(Block[] blocks, int baseX, int baseZ,
 			Block ceilBedrock, Block coreBedrock) {
-		Block basalt = CoreboundBlocks.mantle_basalt != null ? CoreboundBlocks.mantle_basalt : Blocks.stone;
-		Block obs    = CoreboundBlocks.stress_obsidian != null ? CoreboundBlocks.stress_obsidian : basalt;
-		Block volc   = CoreboundBlocks.volcanic_crystal_ore != null ? CoreboundBlocks.volcanic_crystal_ore : basalt;
-		Block slag   = CoreboundBlocks.silicate_slag != null ? CoreboundBlocks.silicate_slag : basalt;
-		Block molten = moltenCoreBlock();
+		Block basalt  = CoreboundBlocks.mantle_basalt != null ? CoreboundBlocks.mantle_basalt : Blocks.stone;
+		Block obs     = CoreboundBlocks.stress_obsidian != null ? CoreboundBlocks.stress_obsidian : basalt;
+		Block volc    = CoreboundBlocks.volcanic_crystal_ore != null ? CoreboundBlocks.volcanic_crystal_ore : basalt;
+		Block slag    = CoreboundBlocks.silicate_slag != null ? CoreboundBlocks.silicate_slag : basalt;
+		Block cracked = CoreboundBlocks.cracked_magma_crust != null ? CoreboundBlocks.cracked_magma_crust : slag;
+		Block molten  = moltenCoreBlock();
 
 		for(int lx = 0; lx < 16; lx++) {
 			int wx = baseX + lx;
@@ -1382,8 +1478,15 @@ public class ChunkProviderCorebound implements IChunkProvider {
 					if(keepSolid) {
 						if(onReefCol) {
 							blocks[idx] = (y >= reefTopY - 2 && o3 > 0.48F) ? volc : ((sub == 0) ? obs : basalt);
-						} else if(y >= OUTER_CORE_SEA_LEVEL && y <= OUTER_CORE_SEA_LEVEL + 1 && hash3(wx, y, wz, 0xC059L) < 0.34F) {
-							blocks[idx] = slag;
+						} else if(y >= OUTER_CORE_SEA_LEVEL && y <= OUTER_CORE_SEA_LEVEL + 1) {
+							float rShore = hash3(wx, y, wz, 0xC059L);
+							if(rShore < 0.54F) {
+								blocks[idx] = cracked;
+							} else if(rShore < 0.78F) {
+								blocks[idx] = slag;
+							} else {
+								blocks[idx] = basalt;
+							}
 						} else if(y >= OUTER_CORE_SEA_LEVEL + 1) {
 							if(o3 > 0.62F && hash3(wx, y, wz, 0xC05AL) < 0.44F) {
 								blocks[idx] = volc;
@@ -1481,7 +1584,7 @@ public class ChunkProviderCorebound implements IChunkProvider {
 	 *   <li>井壁内嵌螺旋阶梯岩架，玩家站在 L1 断层边探头可直望 60–100 格下方 L2 幽蓝晶海或 L3 赤红岩浆谷！</li>
 	 * </ul>
 	 */
-	private void carveInterLayerSinkholes(Block[] blocks, int baseX, int baseZ,
+	private void carveInterLayerSinkholes(Block[] blocks, byte[] metas, int baseX, int baseZ,
 			Block ceilBedrock, Block coreBedrock) {
 		Block subl  = CoreboundBlocks.sublimate_rock != null ? CoreboundBlocks.sublimate_rock : Blocks.stone;
 		Block ringC = CoreboundBlocks.ringwoodite_crystal != null ? CoreboundBlocks.ringwoodite_crystal : subl;
@@ -1566,9 +1669,11 @@ public class ChunkProviderCorebound implements IChunkProvider {
 								boolean isSpiralLedge = (dist > effR - 2.6F && spiral > 0.52F);
 								if(!isSpiralLedge) {
 									blocks[idx] = null;
+									metas[idx] = 0;
 								}
 							} else if(dist < effR + 1.4F && cur != null && hash3(wx, y, wz, 0x5111L) < 0.28F) {
 								// 井壁断层露头矿带环
+								metas[idx] = 0;
 								if(y >= 175) {
 									blocks[idx] = subl;
 								} else if(y >= 110) {
@@ -1595,6 +1700,7 @@ public class ChunkProviderCorebound implements IChunkProvider {
 		if(CoreboundBlocks.stress_obsidian == null) return;
 		Block obs          = CoreboundBlocks.stress_obsidian;
 		Block basalt       = CoreboundBlocks.mantle_basalt != null ? CoreboundBlocks.mantle_basalt : obs;
+		Block cracked      = CoreboundBlocks.cracked_magma_crust != null ? CoreboundBlocks.cracked_magma_crust : basalt;
 		Block volc         = CoreboundBlocks.volcanic_crystal_ore != null ? CoreboundBlocks.volcanic_crystal_ore : obs;
 		Block xenCluster   = ModBlocks.xen_crystal_cluster;
 		Block starmetalOre = ModBlocks.ore_starmetal_nucleus;
@@ -1648,8 +1754,10 @@ public class ChunkProviderCorebound implements IChunkProvider {
 
 						for(int wy = botY; wy <= topY; wy++) {
 							int idx = col | wy;
-							if(wy <= OUTER_CORE_SEA_LEVEL) {
+							if(wy < OUTER_CORE_SEA_LEVEL) {
 								blocks[idx] = basalt;
+							} else if(wy == OUTER_CORE_SEA_LEVEL) {
+								blocks[idx] = (hash3(wx, wy, wz, 0xC413L) < 0.58F) ? cracked : basalt;
 							} else if(wy == topY) {
 								float rOre = hash3(wx, wy, wz, 0xC411L);
 								if(starmetalOre != null && norm > 0.42F && rOre < 0.15F) {
@@ -1659,6 +1767,8 @@ public class ChunkProviderCorebound implements IChunkProvider {
 								} else {
 									blocks[idx] = obs;
 								}
+							} else if(wy == OUTER_CORE_SEA_LEVEL + 1 && norm < 0.32F && hash3(wx, wy, wz, 0xC414L) < 0.52F) {
+								blocks[idx] = cracked;
 							} else {
 								float rBody = hash3(wx, wy, wz, 0xC412L);
 								blocks[idx] = (rBody < 0.18F) ? volc : ((rBody < 0.64F) ? obs : basalt);
@@ -1692,6 +1802,7 @@ public class ChunkProviderCorebound implements IChunkProvider {
 			Block vesicularRock, Block sublimateRock, Block ringRock, Block ringCrystal, Block silicateSlag,
 			Block shale, Block heavyVein, Block pitchVein, Block coreBedrock,
 			Block subCluster, Block ringSpire, Block shaleSpike, Block emberSpire) {
+		Block veinRock = CoreboundBlocks.ringwoodite_vein_rock != null ? CoreboundBlocks.ringwoodite_vein_rock : ringRock;
 		for(int lx = 0; lx < 16; lx++) {
 			int wx = baseX + lx;
 			for(int lz = 0; lz < 16; lz++) {
@@ -1729,13 +1840,16 @@ public class ChunkProviderCorebound implements IChunkProvider {
 						if(b == vesicularRock && (blocks[idx - 1] == null || exposedHoriz)) {
 							if(hash3(wx, y, wz, 0xA101L) < 0.22F) {
 								blocks[idx] = sublimateRock;
+								metas[idx] = 0;
 							}
 						}
-						// L2 沿倾斜矿带在穹厅壁面富集发光含水林伍德石（营造深暗与幽蓝反差）
+						// L2 沿倾斜矿带在穹厅壁面富集发光含水林伍德石与幽光林伍德晶脉岩过渡带
 						else if(b == ringRock) {
 							float l2Ribbon = (float) Math.sin((y + strataPhase * 0.65F) * 0.42F);
 							if(l2Ribbon > 0.78F && hash3(wx, y, wz, 0xA202L) < 0.34F) {
 								blocks[idx] = ringCrystal;
+							} else if(l2Ribbon > 0.48F && hash3(wx, y, wz, 0xA203L) < 0.42F) {
+								blocks[idx] = veinRock;
 							}
 						}
 						// L3 垂直深渊陡崖斜贯重晶脉岩与发光沥青铀钍矿带（一眼震撼的深地矿脉墙！）
@@ -1752,6 +1866,7 @@ public class ChunkProviderCorebound implements IChunkProvider {
 					}
 
 					if(y <= 5) continue;
+					metas[idx] = 0;
 
 					// b == null：空腔内空气，克制稀疏点缀四层截然不同剪影的微地貌
 					Block below = blocks[idx - 1];
@@ -1875,7 +1990,10 @@ public class ChunkProviderCorebound implements IChunkProvider {
 
 	@Override public boolean chunkExists(int chunkX, int chunkZ) { return true; }
 	@Override public Chunk loadChunk(int chunkX, int chunkZ) { return provideChunk(chunkX, chunkZ); }
-	@Override public void populate(IChunkProvider provider, int chunkX, int chunkZ) {}
+	@Override public void populate(IChunkProvider provider, int chunkX, int chunkZ) {
+		// 仅在唯一确定性 L4 铁镍岩浆海锚点区块内全掩埋生成「落日六号」遗迹（其余 99.99% 区块零开销直接跳过）
+		com.makentmgreatagain.world.AddonStructures.tryGenerateCoreboundSunsetSixInChunk(this.worldObj, chunkX, chunkZ);
+	}
 	@Override public boolean saveChunks(boolean flag, IProgressUpdate progress) { return true; }
 	@Override public boolean unloadQueuedChunks() { return false; }
 	@Override public boolean canSave() { return true; }

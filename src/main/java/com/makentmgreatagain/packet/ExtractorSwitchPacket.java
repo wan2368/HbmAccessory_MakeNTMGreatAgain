@@ -36,6 +36,11 @@ public class ExtractorSwitchPacket {
 		return task != null && MAIN_THREAD_TASKS.offer(task);
 	}
 
+	/** 停服时清空残留的待执行任务，避免旧存档玩家/世界引用跨档泄漏。 */
+	public static void clearPendingTasks() {
+		MAIN_THREAD_TASKS.clear();
+	}
+
 	/** 服务端 tick 泵：由 CommonProxy 注册到 FML 总线 */
 	public static class ServerTaskPump {
 		@SubscribeEvent

@@ -207,8 +207,8 @@ public class BlockExhaustTreatmentUnit extends BlockDummyable implements ILookOv
 			FluidType target = ((IItemFluidIdentifier) held.getItem()).getType(world, x, y, z, held);
 			if(unit.trySetScrubFluid(target)) {
 				player.addChatMessage(new ChatComponentTranslation("mnga.exhaust_unit.mode_set",
-						unit.tanks[0].getTankType().getLocalizedName(),
-						unit.tanks[1].getTankType().getLocalizedName()));
+						new ChatComponentTranslation(unit.tanks[0].getTankType().getUnlocalizedName()),
+						new ChatComponentTranslation(unit.tanks[1].getTankType().getUnlocalizedName())));
 			} else {
 				player.addChatMessage(new ChatComponentTranslation("mnga.exhaust_unit.mode_invalid"));
 			}

@@ -268,9 +268,10 @@ public final class CoreboundRoomPhysics {
 			return false;
 		}
 
-		// 绝热耐火砖与全部地心原生岩/装甲均耐压
+		// 绝热耐火砖与全部地心原生岩/装甲/硅华洁净舱建材均耐压
 		if(b == CoreboundBlocks.thermal_brick || b == CoreboundBlocks.wreck_hull
-				|| b instanceof CoreboundBlocks.BlockCoreboundSolid) {
+				|| b instanceof CoreboundBlocks.BlockCoreboundSolid
+				|| CoreboundBlocks.isSinterCeramicBlock(b)) {
 			return true;
 		}
 
@@ -286,10 +287,13 @@ public final class CoreboundRoomPhysics {
 			return false;
 		}
 
-		// 石材/混凝土：检查硬度与抗爆（HBM 防爆混凝土/复合砖/黑曜石/深地石均远高于阈值）
+		// 石材/混凝土：检查硬度与抗爆（HBM 防爆混凝土/复合砖/黑曜石/深地石均远高于阈值；防部分第三方方块不判空 Entity 抛 NPE）
 		float hardness = b.getBlockHardness(world, x, y, z);
 		if(hardness < 0.0F) return true; // 不可破坏基岩
-		float blast = b.getExplosionResistance(null);
+		float blast = 0.0F;
+		try {
+			blast = b.getExplosionResistance(null);
+		} catch(Throwable ignored) {}
 		return hardness >= 2.8F || blast >= 10.0F;
 	}
 
@@ -788,6 +792,8 @@ public final class CoreboundRoomPhysics {
 		if(b == null) return 0.50F;
 		// 绝热耐火砖 & 石棉隔热块：顶级绝热（隔绝 92% 室外岩温）
 		if(b == CoreboundBlocks.thermal_brick || b == ModBlocks.deco_asbestos) return 0.92F;
+		// 硅华陶瓷洁净舱建材套：高隔热轻量化研究基地围护墙（隔绝 78% 室外岩温）
+		if(CoreboundBlocks.isSinterCeramicBlock(b)) return 0.78F;
 		// 落日七号专属强化金属装甲块与深地碳钢装甲：高密度耐压隔热
 		if(b == CoreboundBlocks.reinforced_tungsten) return 0.78F;
 		if(b == CoreboundBlocks.carbon_steel_armor) return 0.76F;
@@ -809,6 +815,7 @@ public final class CoreboundRoomPhysics {
 	public static float evaluateSharedWallConductance(Block b) {
 		if(b == null) return 0.50F;
 		if(b == CoreboundBlocks.thermal_brick || b == ModBlocks.deco_asbestos) return 0.08F;
+		if(CoreboundBlocks.isSinterCeramicBlock(b)) return 0.22F;
 		if(b instanceof BlockErbiumGlass || b instanceof BlockNTMGlassCT) return 0.36F;
 		Material mat = b.getMaterial();
 		if(mat == Material.iron || mat == Material.anvil) return 0.72F;

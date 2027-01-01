@@ -982,7 +982,9 @@ public final class EuropaClientHandler {
 				Minecraft mc = Minecraft.getMinecraft();
 				float far = (mc != null && mc.gameSettings != null) ? Math.max(32.0F, mc.gameSettings.renderDistanceChunks * 16.0F) : 128.0F;
 				applyEuropaAtmosphericFog(far, false, event.entity);
-				event.density = 0.0F;
+				// Core Profile 无直接线性雾桥接时使用正密度兜底，绝不设为 0.0F 抹掉雾霾
+				event.density = com.makentmgreatagain.client.ClientFogCompat.isDirectFogUnavailable()
+						? (0.008F + 0.014F * smoothedHaze) : 0.0F;
 				if(!event.isCanceled()) {
 					event.setCanceled(true);
 				}
@@ -992,7 +994,8 @@ public final class EuropaClientHandler {
 			Minecraft mc = Minecraft.getMinecraft();
 			float far = (mc != null && mc.gameSettings != null) ? Math.max(32.0F, mc.gameSettings.renderDistanceChunks * 16.0F) : 128.0F;
 			applyNonEuropaIndoorGasFog(far);
-			event.density = 0.0F;
+			event.density = com.makentmgreatagain.client.ClientFogCompat.isDirectFogUnavailable()
+					? (0.045F * smoothedGasFog) : 0.0F;
 		}
 	}
 
@@ -1226,11 +1229,14 @@ public final class EuropaClientHandler {
 			int w = event.resolution.getScaledWidth();
 			int h = event.resolution.getScaledHeight();
 			GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT);
-			GL11.glDisable(GL11.GL_DEPTH_TEST);
-			GL11.glEnable(GL11.GL_BLEND);
-			Gui.drawRect(0, 0, w, h, color);
-			GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
-			GL11.glPopAttrib();
+			try {
+				GL11.glDisable(GL11.GL_DEPTH_TEST);
+				GL11.glEnable(GL11.GL_BLEND);
+				Gui.drawRect(0, 0, w, h, color);
+				GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+			} finally {
+				GL11.glPopAttrib();
+			}
 			return;
 		}
 
@@ -1255,52 +1261,55 @@ public final class EuropaClientHandler {
 		double by = h * (0.14D + smoothedGasVignette * 0.11D);
 
 		GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_LIGHTING_BIT | GL11.GL_CURRENT_BIT);
-		GL11.glDisable(GL11.GL_TEXTURE_2D);
-		GL11.glDisable(GL11.GL_DEPTH_TEST);
-		GL11.glDisable(GL11.GL_ALPHA_TEST);
-		GL11.glDisable(GL11.GL_CULL_FACE);
-		GL11.glEnable(GL11.GL_BLEND);
-		GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-		GL11.glShadeModel(GL11.GL_SMOOTH);
+		try {
+			GL11.glDisable(GL11.GL_TEXTURE_2D);
+			GL11.glDisable(GL11.GL_DEPTH_TEST);
+			GL11.glDisable(GL11.GL_ALPHA_TEST);
+			GL11.glDisable(GL11.GL_CULL_FACE);
+			GL11.glEnable(GL11.GL_BLEND);
+			GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+			GL11.glShadeModel(GL11.GL_SMOOTH);
 
-		Tessellator tess = Tessellator.instance;
-		tess.startDrawingQuads();
-		// 顶边梯形
-		tess.setColorRGBA_F(vr, vg, vb, edgeAlpha);
-		tess.addVertex(0.0D, 0.0D, 0.0D);
-		tess.setColorRGBA_F(vr, vg, vb, 0.0F);
-		tess.addVertex(bx, by, 0.0D);
-		tess.addVertex(w - bx, by, 0.0D);
-		tess.setColorRGBA_F(vr, vg, vb, edgeAlpha);
-		tess.addVertex(w, 0.0D, 0.0D);
-		// 底边梯形
-		tess.setColorRGBA_F(vr, vg, vb, 0.0F);
-		tess.addVertex(bx, h - by, 0.0D);
-		tess.setColorRGBA_F(vr, vg, vb, edgeAlpha);
-		tess.addVertex(0.0D, h, 0.0D);
-		tess.addVertex(w, h, 0.0D);
-		tess.setColorRGBA_F(vr, vg, vb, 0.0F);
-		tess.addVertex(w - bx, h - by, 0.0D);
-		// 左边梯形
-		tess.setColorRGBA_F(vr, vg, vb, edgeAlpha);
-		tess.addVertex(0.0D, 0.0D, 0.0D);
-		tess.addVertex(0.0D, h, 0.0D);
-		tess.setColorRGBA_F(vr, vg, vb, 0.0F);
-		tess.addVertex(bx, h - by, 0.0D);
-		tess.addVertex(bx, by, 0.0D);
-		// 右边梯形
-		tess.setColorRGBA_F(vr, vg, vb, 0.0F);
-		tess.addVertex(w - bx, by, 0.0D);
-		tess.addVertex(w - bx, h - by, 0.0D);
-		tess.setColorRGBA_F(vr, vg, vb, edgeAlpha);
-		tess.addVertex(w, h, 0.0D);
-		tess.addVertex(w, 0.0D, 0.0D);
-		tess.draw();
+			Tessellator tess = Tessellator.instance;
+			tess.startDrawingQuads();
+			// 顶边梯形
+			tess.setColorRGBA_F(vr, vg, vb, edgeAlpha);
+			tess.addVertex(0.0D, 0.0D, 0.0D);
+			tess.setColorRGBA_F(vr, vg, vb, 0.0F);
+			tess.addVertex(bx, by, 0.0D);
+			tess.addVertex(w - bx, by, 0.0D);
+			tess.setColorRGBA_F(vr, vg, vb, edgeAlpha);
+			tess.addVertex(w, 0.0D, 0.0D);
+			// 底边梯形
+			tess.setColorRGBA_F(vr, vg, vb, 0.0F);
+			tess.addVertex(bx, h - by, 0.0D);
+			tess.setColorRGBA_F(vr, vg, vb, edgeAlpha);
+			tess.addVertex(0.0D, h, 0.0D);
+			tess.addVertex(w, h, 0.0D);
+			tess.setColorRGBA_F(vr, vg, vb, 0.0F);
+			tess.addVertex(w - bx, h - by, 0.0D);
+			// 左边梯形
+			tess.setColorRGBA_F(vr, vg, vb, edgeAlpha);
+			tess.addVertex(0.0D, 0.0D, 0.0D);
+			tess.addVertex(0.0D, h, 0.0D);
+			tess.setColorRGBA_F(vr, vg, vb, 0.0F);
+			tess.addVertex(bx, h - by, 0.0D);
+			tess.addVertex(bx, by, 0.0D);
+			// 右边梯形
+			tess.setColorRGBA_F(vr, vg, vb, 0.0F);
+			tess.addVertex(w - bx, by, 0.0D);
+			tess.addVertex(w - bx, h - by, 0.0D);
+			tess.setColorRGBA_F(vr, vg, vb, edgeAlpha);
+			tess.addVertex(w, h, 0.0D);
+			tess.addVertex(w, 0.0D, 0.0D);
+			tess.draw();
 
-		GL11.glShadeModel(GL11.GL_FLAT);
-		GL11.glEnable(GL11.GL_TEXTURE_2D);
-		GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
-		GL11.glPopAttrib();
+			GL11.glShadeModel(GL11.GL_FLAT);
+			GL11.glEnable(GL11.GL_TEXTURE_2D);
+			GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+		} finally {
+			GL11.glPopAttrib();
+		}
 	}
 
 	/** 玩家手持海鸥口哨时，潜行 + 鼠标滚轮直接切换模式并拦截快捷栏滚动。 */
@@ -1731,15 +1740,17 @@ public final class EuropaClientHandler {
 			WorldType wt = (idx >= 0 && idx < WorldType.worldTypes.length) ? WorldType.worldTypes[idx] : null;
 			String vanillaDef = I18n.format("selectWorld.newWorld");
 			String europaDef = I18n.format("generator.europa_lost");
+			String coreDef = I18n.format("generator.corebound");
 			String cur = box.getText() == null ? "" : box.getText().trim();
 
 			if(wt != null && wt == EuropaLostMode.EUROPA_LOST) {
-				if(cur.isEmpty() || cur.equals(vanillaDef) || cur.equals("New World") || cur.equals("新的世界")) {
+				if(cur.isEmpty() || cur.equals(vanillaDef) || cur.equals("New World") || cur.equals("新的世界")
+						|| cur.equals(coreDef) || cur.equals("Sunset-7 (Corebound)") || cur.equals("落日七号")) {
 					box.setText(europaDef);
 					if(fLocalizedName != null) fLocalizedName.set(gui, europaDef);
 					if(mUpdateFolderName != null) mUpdateFolderName.invoke(gui);
 				}
-			} else {
+			} else if(wt == null || wt != com.makentmgreatagain.corebound.CoreboundMode.COREBOUND_SUNSET7) {
 				if(cur.equals(europaDef) || cur.equals("Europa Lost") || cur.equals("欧罗巴失联")) {
 					box.setText(vanillaDef);
 					if(fLocalizedName != null) fLocalizedName.set(gui, vanillaDef);

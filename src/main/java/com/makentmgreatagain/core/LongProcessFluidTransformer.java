@@ -75,6 +75,9 @@ public class LongProcessFluidTransformer implements IClassTransformer {
                 modified = patchGasFlare(node, transformedName);
             } else {
                 modified = patchDisposalTile(node, transformedName);
+                if (TARGET_ANNIHILATOR.equals(transformedName)) {
+                    modified |= patchAnnihilatorOnDestroy(node);
+                }
             }
 
             if (!modified) {
@@ -117,7 +120,9 @@ public class LongProcessFluidTransformer implements IClassTransformer {
             ins.add(new InsnNode(Opcodes.ICONST_0));
             ins.add(new InsnNode(Opcodes.IRETURN));
             ins.add(cont);
-            ins.add(new FrameNode(Opcodes.F_SAME, 0, null, 0, null));
+            if ((node.version & 0xFFFF) >= Opcodes.V1_6 && !(first instanceof FrameNode)) {
+                ins.add(new FrameNode(Opcodes.F_SAME, 0, null, 0, null));
+            }
 
             m.instructions.insertBefore(first, ins);
             System.out.println("[MakeNTMGreatAgain] FluidTank.setType 已加装长流程识别码防清空闸门");
@@ -145,7 +150,9 @@ public class LongProcessFluidTransformer implements IClassTransformer {
             ins.add(new JumpInsnNode(Opcodes.IFNE, cont));
             ins.add(new InsnNode(Opcodes.RETURN));
             ins.add(cont);
-            ins.add(new FrameNode(Opcodes.F_SAME, 0, null, 0, null));
+            if ((node.version & 0xFFFF) >= Opcodes.V1_6 && !(first instanceof FrameNode)) {
+                ins.add(new FrameNode(Opcodes.F_SAME, 0, null, 0, null));
+            }
 
             m.instructions.insertBefore(first, ins);
             System.out.println("[MakeNTMGreatAgain] ModuleMachineBase.setRecipe 已加装长流程配方切换防清空闸门");
@@ -384,6 +391,26 @@ public class LongProcessFluidTransformer implements IClassTransformer {
         if (updateCalls > 0 || recvReturns > 0) {
             System.out.println("[MakeNTMGreatAgain] " + transformedName
                     + " 已加装长流程零豁免流体排放/焚毁闸门 (updateCalls=" + updateCalls + ", recvReturns=" + recvReturns + ")");
+            return true;
+        }
+        return false;
+    }
+
+    /** 在 TileEntityMachineAnnihilator.onDestroy(ItemStack) 入口挂载回调，触发「禁止套娃」等销毁成就。 */
+    private static boolean patchAnnihilatorOnDestroy(ClassNode node) {
+        for (MethodNode m : node.methods) {
+            if (!"onDestroy".equals(m.name)) continue;
+            if ((m.access & Opcodes.ACC_STATIC) != 0) continue;
+            if (!"(Lnet/minecraft/item/ItemStack;)V".equals(m.desc)) continue;
+            AbstractInsnNode first = firstRealInsn(m);
+            if (first == null) continue;
+            InsnList ins = new InsnList();
+            ins.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            ins.add(new VarInsnNode(Opcodes.ALOAD, 1));
+            ins.add(new MethodInsnNode(Opcodes.INVOKESTATIC, HOOK,
+                    "onAnnihilatorDestroyItem", "(Ljava/lang/Object;Ljava/lang/Object;)V", false));
+            m.instructions.insertBefore(first, ins);
+            System.out.println("[MakeNTMGreatAgain] TileEntityMachineAnnihilator.onDestroy 已挂载成就回调");
             return true;
         }
         return false;

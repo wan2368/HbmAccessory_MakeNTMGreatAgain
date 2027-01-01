@@ -270,6 +270,17 @@ public final class EuropaRoomAtmosphere {
 		}
 		copy.status = this.status;
 		copy.breachCount = this.breachCount;
+		// 继承落日七号动态室温与热工状态，防止关门分舱瞬间 dynamicTempC 退化为 NaN 飙回 350~520°C 室外温度
+		copy.dynamicTempC = this.dynamicTempC;
+		copy.thermalParamsInitialized = this.thermalParamsInitialized;
+		copy.cachedInsulation = this.cachedInsulation;
+		copy.cachedInternalHeatC = this.cachedInternalHeatC;
+		copy.cachedSharedWallDeltaC = this.cachedSharedWallDeltaC;
+		copy.activeCoolingDeltaC = this.activeCoolingDeltaC;
+		copy.activeCoolingFloorTempC = this.activeCoolingFloorTempC;
+		copy.phaseChangeCoolingC = this.phaseChangeCoolingC;
+		copy.ventLiquidCoolingC = this.ventLiquidCoolingC;
+		copy.ventLiquidFloorTempC = this.ventLiquidFloorTempC;
 		return copy;
 	}
 
@@ -328,10 +339,32 @@ public final class EuropaRoomAtmosphere {
 		Object second = (idA <= idB) ? other : this;
 		synchronized(first) {
 			synchronized(second) {
-				int newVolume = Math.max(1, this.volume + Math.max(1, other.volume));
+				int volA = Math.max(1, this.volume);
+				int volB = Math.max(1, other.volume);
+				int newVolume = Math.max(1, volA + volB);
 				float newCap = newVolume * 1000.0F;
 				this.volume = newVolume;
 				this.baseCapacity = newCap;
+
+				// 合并两舱动态室温：按原容积加权平均，若一方尚未初始化则继承另一方温度，避免开门并舱温度突变
+				if(!Float.isNaN(this.dynamicTempC) && !Float.isNaN(other.dynamicTempC)) {
+					this.dynamicTempC = (this.dynamicTempC * volA + other.dynamicTempC * volB) / (float) newVolume;
+				} else if(Float.isNaN(this.dynamicTempC) && !Float.isNaN(other.dynamicTempC)) {
+					this.dynamicTempC = other.dynamicTempC;
+				}
+				if(other.thermalParamsInitialized) {
+					if(!this.thermalParamsInitialized) {
+						this.cachedInsulation = other.cachedInsulation;
+						this.thermalParamsInitialized = true;
+					} else {
+						this.cachedInsulation = (this.cachedInsulation * volA + other.cachedInsulation * volB) / (float) newVolume;
+					}
+				}
+				this.activeCoolingDeltaC = Math.min(200.0F, Math.max(this.activeCoolingDeltaC, other.activeCoolingDeltaC));
+				this.activeCoolingFloorTempC = Math.min(this.activeCoolingFloorTempC, other.activeCoolingFloorTempC);
+				this.phaseChangeCoolingC = Math.min(45.0F, Math.max(this.phaseChangeCoolingC, other.phaseChangeCoolingC));
+				this.ventLiquidCoolingC = Math.min(70.0F, Math.max(this.ventLiquidCoolingC, other.ventLiquidCoolingC));
+				this.ventLiquidFloorTempC = Math.min(this.ventLiquidFloorTempC, other.ventLiquidFloorTempC);
 
 				this.oxygenMb = Math.min(newCap * 4.0F, Math.max(0.0F, this.oxygenMb) + Math.max(0.0F, other.oxygenMb));
 				this.co2Mb = Math.min(newCap * 4.0F, Math.max(0.0F, this.co2Mb) + Math.max(0.0F, other.co2Mb));
@@ -479,7 +512,20 @@ public final class EuropaRoomAtmosphere {
 	private float ventLiquidFloorTempC = 16.0F;
 	/** 落日七号专属相邻密闭舱共墙净传热（°C，正=隔壁热房串热，负=隔壁冷房散热；欧罗巴/普通档恒为 0）。 */
 	private float cachedSharedWallDeltaC = 0.0F;
-	/** 落日七号专属多台主动制冷机每秒累加冷量槽（支持同舱多台叠加，每秒结算并清零）。 */
+	/** 落日七号专属多台主动制冷机每秒累加冷量槽（按底线从高到低分阶截断结算，每秒结算并清零）。 */
+	private static final class MachineCoolerContribution {
+		final float coolingDeltaC;
+		final float minFloorTempC;
+
+		MachineCoolerContribution(float coolingDeltaC, float minFloorTempC) {
+			this.coolingDeltaC = coolingDeltaC;
+			this.minFloorTempC = minFloorTempC;
+		}
+	}
+
+	private final java.util.List<MachineCoolerContribution> machineCoolerEntries =
+			new java.util.ArrayList<MachineCoolerContribution>(4);
+	private float activeCoolingFloorTempC = 16.0F;
 	private float machineCoolingAccumC = 0.0F;
 
 	public synchronized float getActiveCoolingDeltaC() {
@@ -509,10 +555,19 @@ public final class EuropaRoomAtmosphere {
 	}
 
 	/**
-	 * 供落日七号多台主动制冷机每秒叠加注入冷量（同舱多台制冷机线性叠加，封顶 200°C，停机自然衰减）。
+	 * 供落日七号多台主动制冷机每秒叠加注入冷量（兼容旧调用，默认底线 16°C）。
 	 */
 	public synchronized void addMachineCoolingDelta(float coolingDeltaC) {
+		addMachineCoolingDelta(coolingDeltaC, 16.0F);
+	}
+
+	/**
+	 * 供落日七号多台主动制冷机每秒叠加注入带制冷底线的冷量（每秒结算时按底线从高到低分阶截断）。
+	 */
+	public synchronized void addMachineCoolingDelta(float coolingDeltaC, float minFloorTempC) {
 		if(coolingDeltaC <= 0.0F) return;
+		this.machineCoolerEntries.add(new MachineCoolerContribution(
+				Math.min(200.0F, coolingDeltaC), Math.max(-50.0F, minFloorTempC)));
 		this.machineCoolingAccumC = Math.min(200.0F, this.machineCoolingAccumC + coolingDeltaC);
 	}
 
@@ -539,19 +594,58 @@ public final class EuropaRoomAtmosphere {
 
 	/** 每秒推进一次落日七号密闭室动态热平衡。 */
 	public synchronized void stepDynamicTempSecond(float outdoorTempC) {
-		if(this.machineCoolingAccumC > 0.0F) {
+		float ambientBaseline = 22.0F;
+		float heatInfiltration = (outdoorTempC - ambientBaseline) * (1.0F - cachedInsulation);
+		float baseNoCool = ambientBaseline + heatInfiltration + cachedInternalHeatC + cachedSharedWallDeltaC;
+
+		if(!this.machineCoolerEntries.isEmpty()) {
 			int vol = Math.max(1, this.volume);
-			// 按房间容积亚线性稀释整房制冷量：小室(<=128格)100%生效，大厂房需要多台或更强冷媒，避免一台小塔秒冻千格大厅
+			// 按房间容积亚线性稀释整房制冷量：小室(<=128格)100%生效，大厂房需要多台或更强冷媒
+			float coolVolScale = (vol <= 128) ? 1.0F : (float) Math.pow(vol / 128.0D, 0.52D);
+
+			// 按 minFloorTempC 从高到低分阶排序：高底线介质（如 100°C 水冷）先卸高温，绝不击穿自身底线
+			java.util.Collections.sort(this.machineCoolerEntries,
+					new java.util.Comparator<MachineCoolerContribution>() {
+						@Override
+						public int compare(MachineCoolerContribution a, MachineCoolerContribution b) {
+							return Float.compare(b.minFloorTempC, a.minFloorTempC);
+						}
+					});
+
+			float stagedTemp = baseNoCool - this.phaseChangeCoolingC;
+			float lowestFloor = 16.0F;
+			for(int i = 0; i < this.machineCoolerEntries.size(); i++) {
+				MachineCoolerContribution c = this.machineCoolerEntries.get(i);
+				float scaledCool = c.coolingDeltaC / coolVolScale;
+				if(scaledCool <= 0.0F) continue;
+				if(stagedTemp > c.minFloorTempC) {
+					stagedTemp = Math.max(c.minFloorTempC, stagedTemp - scaledCool);
+					if(c.minFloorTempC < lowestFloor) {
+						lowestFloor = c.minFloorTempC;
+					}
+				}
+			}
+			float effectiveCool = Math.max(0.0F, (baseNoCool - this.phaseChangeCoolingC) - stagedTemp);
+			effectiveCool = Math.min(200.0F, effectiveCool);
+			if(effectiveCool > this.activeCoolingDeltaC) {
+				this.activeCoolingDeltaC = effectiveCool;
+				this.activeCoolingFloorTempC = lowestFloor;
+			} else if(lowestFloor < this.activeCoolingFloorTempC) {
+				this.activeCoolingFloorTempC = lowestFloor;
+			}
+			this.machineCoolerEntries.clear();
+			this.machineCoolingAccumC = 0.0F;
+		} else if(this.machineCoolingAccumC > 0.0F) {
+			int vol = Math.max(1, this.volume);
 			float coolVolScale = (vol <= 128) ? 1.0F : (float) Math.pow(vol / 128.0D, 0.52D);
 			float scaledCool = this.machineCoolingAccumC / coolVolScale;
 			this.activeCoolingDeltaC = Math.min(200.0F, Math.max(this.activeCoolingDeltaC, scaledCool));
 			this.machineCoolingAccumC = 0.0F;
 		}
-		float ambientBaseline = 22.0F;
-		float heatInfiltration = (outdoorTempC - ambientBaseline) * (1.0F - cachedInsulation);
-		float baseTarget = ambientBaseline + heatInfiltration + cachedInternalHeatC + cachedSharedWallDeltaC
-				- activeCoolingDeltaC - phaseChangeCoolingC;
-		if(baseTarget < 16.0F) baseTarget = 16.0F;
+
+		float minAllowedTemp = Math.min(16.0F, this.activeCoolingFloorTempC);
+		float baseTarget = baseNoCool - activeCoolingDeltaC - phaseChangeCoolingC;
+		if(baseTarget < minAllowedTemp) baseTarget = minAllowedTemp;
 
 		// 液态通风口喷淋冷却受流体自身温度下限约束（例如 20°C 水绝不能把房间冻到 16°C）
 		float targetTemp = baseTarget;
@@ -578,7 +672,10 @@ public final class EuropaRoomAtmosphere {
 		}
 		// 主动制冷、相变冷源与液态喷淋冷量自然衰减，必须持续供冷才能压住深层极热
 		this.activeCoolingDeltaC *= 0.85F;
-		if(this.activeCoolingDeltaC < 0.1F) this.activeCoolingDeltaC = 0.0F;
+		if(this.activeCoolingDeltaC < 0.1F) {
+			this.activeCoolingDeltaC = 0.0F;
+			this.activeCoolingFloorTempC = 16.0F;
+		}
 		this.phaseChangeCoolingC *= 0.55F;
 		if(this.phaseChangeCoolingC < 0.1F) this.phaseChangeCoolingC = 0.0F;
 		this.ventLiquidCoolingC *= 0.88F;

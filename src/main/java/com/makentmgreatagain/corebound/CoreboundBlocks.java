@@ -1,5 +1,6 @@
 package com.makentmgreatagain.corebound;
 
+import java.util.List;
 import java.util.Random;
 
 import com.hbm.items.block.ItemBlockBlastInfo;
@@ -13,14 +14,21 @@ import cpw.mods.fml.common.registry.GameRegistry;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import net.minecraft.block.Block;
+import net.minecraft.block.BlockSlab;
+import net.minecraft.block.BlockStairs;
+import net.minecraft.block.BlockWall;
 import net.minecraft.block.material.Material;
 import net.minecraft.client.renderer.texture.IIconRegister;
+import net.minecraft.creativetab.CreativeTabs;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.Item;
+import net.minecraft.item.ItemSlab;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.DamageSource;
+import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.IIcon;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
@@ -57,11 +65,14 @@ public final class CoreboundBlocks {
 	public static Block supercritical_vent;
 	public static Block silicate_slag;
 	public static Block gas_cavity_rock;
+	public static Block sinter_terrace;
+	public static Block ringwoodite_vein_rock;
 
 	// L3 下地壳：高压石墨页岩裂谷与深地重金属/核素脉
 	public static Block graphite_shale;
 	public static Block heavy_metal_vein;
 	public static Block pitchblende_vein;
+	public static Block cracked_magma_crust;
 
 	// L4 核幔边界：地幔玄武岩、虚空应力晶洞与绝热建材
 	public static Block mantle_basalt;
@@ -70,6 +81,17 @@ public final class CoreboundBlocks {
 	public static Block thermal_brick;
 	public static Block dry_ice;
 	public static Block iron_nickel_fluid;
+
+	// 硅华陶瓷洁净舱建材套（78% 隔热 · 深地耐压 · 抗震）
+	public static Block sinter_brick;
+	public static Block sinter_brick_stairs;
+	public static Block sinter_brick_slab;
+	public static Block sinter_brick_double_slab;
+	public static Block sinter_brick_wall;
+	public static Block sinter_panel;
+	public static Block sinter_pillar;
+	public static Block sinter_tile;
+	public static Block sinter_lamp;
 
 	// 四层微地貌装饰晶刺/岩刺（零 TE、十字交叉渲染、meta 0=地面正立 / meta 1=顶板倒挂）
 	public static Block sublimate_cluster;
@@ -158,6 +180,12 @@ public final class CoreboundBlocks {
 		gas_cavity_rock = register("corebound_gas_cavity_rock",
 				new BlockCoreboundSolid("corebound_gas_cavity_rock", Material.rock, Block.soundTypeStone, 5.2F, 18.0F, "pickaxe", 1, 0.0F));
 
+		sinter_terrace = register("corebound_sinter_terrace",
+				new BlockCoreboundSolid("corebound_sinter_terrace", Material.rock, Block.soundTypeStone, 5.5F, 24.0F, "pickaxe", 1, 0.0F));
+
+		ringwoodite_vein_rock = register("corebound_ringwoodite_vein_rock",
+				new BlockCoreboundSolid("corebound_ringwoodite_vein_rock", Material.rock, Block.soundTypeStone, 6.5F, 30.0F, "pickaxe", 1, 0.25F));
+
 		// L3
 		graphite_shale = register("corebound_graphite_shale",
 				new BlockCoreboundSolid("corebound_graphite_shale", Material.rock, Block.soundTypeStone, 8.5F, 45.0F, "pickaxe", 2, 0.0F));
@@ -171,6 +199,9 @@ public final class CoreboundBlocks {
 		pitchblende_vein = register("corebound_pitchblende_vein",
 				new BlockCoreboundSolid("corebound_pitchblende_vein", Material.rock, Block.soundTypeStone, 11.0F, 65.0F, "pickaxe", 2, 0.1875F));
 		OreDictionary.registerOre("oreCorePitchblende", pitchblende_vein);
+
+		cracked_magma_crust = register("corebound_cracked_magma_crust",
+				new BlockCoreboundSolid("corebound_cracked_magma_crust", Material.rock, Block.soundTypeStone, 9.0F, 50.0F, "pickaxe", 2, 0.35F));
 
 		// L4
 		mantle_basalt = register("corebound_mantle_basalt",
@@ -188,6 +219,33 @@ public final class CoreboundBlocks {
 		thermal_brick = register("corebound_thermal_brick",
 				new BlockCoreboundSolid("corebound_thermal_brick", Material.rock, Block.soundTypeStone, 5.5F, 80.0F, "pickaxe", 1, 0.0F));
 		OreDictionary.registerOre("blockThermalBrick", thermal_brick);
+
+		// 硅华陶瓷洁净舱建材套（零 TE、L3/L4 深地耐压、78% 隔热、抗地震坍塌）
+		sinter_brick = register("corebound_sinter_brick",
+				new BlockCoreboundSolid("corebound_sinter_brick", Material.rock, Block.soundTypeStone, 6.0F, 45.0F, "pickaxe", 1, 0.0F));
+
+		sinter_brick_stairs = register("corebound_sinter_brick_stairs",
+				new BlockCoreboundSinterStairs(sinter_brick, "corebound_sinter_brick_stairs"));
+
+		sinter_brick_slab = new BlockCoreboundSinterSlab(false);
+		sinter_brick_double_slab = new BlockCoreboundSinterSlab(true);
+		GameRegistry.registerBlock(sinter_brick_slab, ItemCoreboundSinterSlab.class, "corebound_sinter_brick_slab");
+		GameRegistry.registerBlock(sinter_brick_double_slab, ItemCoreboundSinterSlab.class, "corebound_sinter_brick_double_slab");
+
+		sinter_brick_wall = register("corebound_sinter_brick_wall",
+				new BlockCoreboundSinterWall(sinter_brick, "corebound_sinter_brick_wall"));
+
+		sinter_panel = register("corebound_sinter_panel",
+				new BlockCoreboundReinforcedCT("corebound_sinter_panel", Material.rock, Block.soundTypeStone, 6.0F, 45.0F, "pickaxe", 1, 0.0F));
+
+		sinter_pillar = register("corebound_sinter_pillar",
+				new BlockCoreboundPillar("corebound_sinter_pillar", Material.rock, Block.soundTypeStone, 6.0F, 45.0F, "pickaxe", 1, 0.0F));
+
+		sinter_tile = register("corebound_sinter_tile",
+				new BlockCoreboundSolid("corebound_sinter_tile", Material.rock, Block.soundTypeStone, 6.0F, 45.0F, "pickaxe", 1, 0.0F));
+
+		sinter_lamp = register("corebound_sinter_lamp",
+				new BlockCoreboundSolid("corebound_sinter_lamp", Material.rock, Block.soundTypeGlass, 5.5F, 40.0F, "pickaxe", 1, 1.0F));
 
 		dry_ice = register("corebound_dry_ice",
 				new BlockCoreboundDryIce("corebound_dry_ice"));
@@ -248,6 +306,13 @@ public final class CoreboundBlocks {
 				|| b == net.minecraft.init.Blocks.flowing_lava;
 	}
 
+	/** 统一判断某方块是否为落日七号「硅华陶瓷洁净舱」系列建材。 */
+	public static boolean isSinterCeramicBlock(Block b) {
+		return b != null && (b == sinter_brick || b == sinter_brick_stairs
+				|| b == sinter_brick_slab || b == sinter_brick_double_slab || b == sinter_brick_wall
+				|| b == sinter_panel || b == sinter_pillar || b == sinter_tile || b == sinter_lamp);
+	}
+
 	/** 通用地心固体方块基类。 */
 	public static class BlockCoreboundSolid extends Block {
 		public BlockCoreboundSolid(String name, Material mat, SoundType sound,
@@ -261,6 +326,133 @@ public final class CoreboundBlocks {
 			if(light > 0.0F) setLightLevel(light);
 			if(harvestTool != null) setHarvestLevel(harvestTool, harvestLevel);
 			setCreativeTab(ModCreativeTabs.TAB_BLOCKS);
+		}
+	}
+
+	/** 硅华陶瓷砖楼梯。 */
+	public static class BlockCoreboundSinterStairs extends BlockStairs {
+		public BlockCoreboundSinterStairs(Block base, String name) {
+			super(base, 0);
+			setBlockName(name);
+			setHardness(6.0F);
+			setResistance(45.0F);
+			setStepSound(Block.soundTypeStone);
+			setHarvestLevel("pickaxe", 1);
+			this.useNeighborBrightness = true;
+			setCreativeTab(ModCreativeTabs.TAB_BLOCKS);
+		}
+	}
+
+	/** 硅华陶瓷砖半砖 / 双层台阶。 */
+	public static class BlockCoreboundSinterSlab extends BlockSlab {
+		private final boolean isDouble;
+
+		public BlockCoreboundSinterSlab(boolean isDouble) {
+			super(isDouble, Material.rock);
+			this.isDouble = isDouble;
+			setBlockName(isDouble ? "corebound_sinter_brick_double_slab" : "corebound_sinter_brick_slab");
+			setBlockTextureName(MakeNTMGreatAgain.MODID + ":corebound/corebound_sinter_brick");
+			setHardness(6.0F);
+			setResistance(45.0F);
+			setStepSound(Block.soundTypeStone);
+			setHarvestLevel("pickaxe", 1);
+			this.useNeighborBrightness = !isDouble;
+			if(!isDouble) {
+				setCreativeTab(ModCreativeTabs.TAB_BLOCKS);
+			}
+		}
+
+		@Override
+		public Item getItemDropped(int meta, Random rand, int fortune) {
+			return Item.getItemFromBlock(CoreboundBlocks.sinter_brick_slab);
+		}
+
+		@Override
+		@SideOnly(Side.CLIENT)
+		public Item getItem(World world, int x, int y, int z) {
+			return Item.getItemFromBlock(CoreboundBlocks.sinter_brick_slab);
+		}
+
+		@Override
+		protected ItemStack createStackedBlock(int meta) {
+			return new ItemStack(Item.getItemFromBlock(CoreboundBlocks.sinter_brick_slab), this.isDouble ? 2 : 1, 0);
+		}
+
+		@Override
+		public String func_150002_b(int meta) {
+			return getUnlocalizedName();
+		}
+	}
+
+	/** 硅华陶瓷砖台阶物品（支持双层叠加并保留与 HBM 一致的抗爆显示）。 */
+	public static class ItemCoreboundSinterSlab extends ItemSlab {
+		public ItemCoreboundSinterSlab(Block block) {
+			super(block,
+					(BlockSlab) CoreboundBlocks.sinter_brick_slab,
+					(BlockSlab) CoreboundBlocks.sinter_brick_double_slab,
+					block == CoreboundBlocks.sinter_brick_double_slab);
+		}
+
+		@Override
+		@SuppressWarnings({ "rawtypes", "unchecked" })
+		public void addInformation(ItemStack stack, EntityPlayer player, List list, boolean ext) {
+			super.addInformation(stack, player, list, ext);
+			if(list != null) {
+				list.add(EnumChatFormatting.GOLD + "Blast Resistance: " + field_150939_a.getExplosionResistance(null));
+			}
+		}
+	}
+
+	/** 硅华陶瓷砖围墙（单变体，去除苔石子项，直接复用硅华陶瓷砖贴图）。 */
+	public static class BlockCoreboundSinterWall extends BlockWall {
+		private final Block base;
+
+		public BlockCoreboundSinterWall(Block base, String name) {
+			super(base);
+			this.base = base;
+			setBlockName(name);
+			setHardness(6.0F);
+			setResistance(45.0F);
+			setStepSound(Block.soundTypeStone);
+			setHarvestLevel("pickaxe", 1);
+			setCreativeTab(ModCreativeTabs.TAB_BLOCKS);
+		}
+
+		@Override
+		@SideOnly(Side.CLIENT)
+		public IIcon getIcon(int side, int meta) {
+			return this.base.getBlockTextureFromSide(side);
+		}
+
+		@Override
+		@SideOnly(Side.CLIENT)
+		@SuppressWarnings({ "rawtypes", "unchecked" })
+		public void getSubBlocks(Item item, CreativeTabs tab, List list) {
+			list.add(new ItemStack(item, 1, 0));
+		}
+	}
+
+	/** 上下端面与侧面独立贴图的地心建材柱方块（如硅华承重立柱）。 */
+	public static class BlockCoreboundPillar extends BlockCoreboundSolid {
+		@SideOnly(Side.CLIENT)
+		private IIcon topIcon;
+
+		public BlockCoreboundPillar(String name, Material mat, SoundType sound,
+				float hardness, float resistance, String harvestTool, int harvestLevel, float light) {
+			super(name, mat, sound, hardness, resistance, harvestTool, harvestLevel, light);
+		}
+
+		@Override
+		@SideOnly(Side.CLIENT)
+		public void registerBlockIcons(IIconRegister reg) {
+			this.blockIcon = reg.registerIcon(this.getTextureName());
+			this.topIcon = reg.registerIcon(this.getTextureName() + "_top");
+		}
+
+		@Override
+		@SideOnly(Side.CLIENT)
+		public IIcon getIcon(int side, int meta) {
+			return ((side == 0 || side == 1) && this.topIcon != null) ? this.topIcon : this.blockIcon;
 		}
 	}
 

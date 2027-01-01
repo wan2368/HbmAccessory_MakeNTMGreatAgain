@@ -34,7 +34,7 @@ public class CommandCorebound extends CommandBase {
 
 	@Override
 	public String getCommandUsage(ICommandSender sender) {
-		return "/corebound <storm|quake|upwelling|rockburst|blowout> [start|warn|fissure|stop|status] [seconds]";
+		return "/corebound <storm|quake|upwelling|campfire|sunset6|rockburst|blowout> [start|warn|fissure|trigger|reset|stop|status] [seconds]";
 	}
 
 	@Override
@@ -168,6 +168,40 @@ public class CommandCorebound extends CommandBase {
 			} else {
 				sender.addChatMessage(new ChatComponentText(getCommandUsage(sender)));
 			}
+		} else if("campfire".equals(cat)) {
+			if("trigger".equals(sub)) {
+				if(!(sender instanceof EntityPlayer)) {
+					sender.addChatMessage(new ChatComponentText("[Corebound] 该子命令需由玩家执行。"));
+					return;
+				}
+				int count = CoreboundCampfireManager.debugTrigger(world, (EntityPlayer) sender);
+				sender.addChatMessage(new ChatComponentText("[Corebound] 已强制触发「世界尽头的篝火」营火合奏与成就（解锁玩家数：" + count + "）。"));
+			} else if("solo".equals(sub)) {
+				if(!(sender instanceof EntityPlayer)) {
+					sender.addChatMessage(new ChatComponentText("[Corebound] 该子命令需由玩家执行。"));
+					return;
+				}
+				CoreboundCampfireManager.debugTriggerSolo(world, (EntityPlayer) sender);
+				sender.addChatMessage(new ChatComponentText("[Corebound] 已强制触发「最后的烟火」单人独奏与成就。"));
+			} else if("status".equals(sub)) {
+				sender.addChatMessage(new ChatComponentText("[Corebound] 营火彩蛋：" + CoreboundCampfireManager.debugStatus(world)));
+			} else if("reset".equals(sub)) {
+				CoreboundCampfireManager.debugReset(world);
+				sender.addChatMessage(new ChatComponentText("[Corebound] 已重置营火合奏状态与计数。"));
+			} else {
+				sender.addChatMessage(new ChatComponentText(getCommandUsage(sender)));
+			}
+		} else if("sunset6".equals(cat)) {
+			com.makentmgreatagain.world.SunsetSixSavedData s6 = com.makentmgreatagain.world.SunsetSixSavedData.get(world);
+			int[] anc = com.makentmgreatagain.world.AddonStructures.getCoreboundSunsetSixAnchor(world);
+			if(s6.generated) {
+				sender.addChatMessage(new ChatComponentText("[Corebound] 落日六号已生成：中心=("
+						+ s6.centerX + ", " + s6.baseY + "~" + (s6.baseY + com.makentmgreatagain.world.SunsetSixSite.STRUCT_HEIGHT - 1)
+						+ ", " + s6.centerZ + ")，锚点区块=(" + (anc[0] >> 4) + ", " + (anc[1] >> 4) + ")"));
+			} else {
+				sender.addChatMessage(new ChatComponentText("[Corebound] 落日六号尚未生成，唯一目标锚点=("
+						+ (anc[0] + 7) + ", Y=2~31, " + (anc[1] + 8) + ")，区块=(" + (anc[0] >> 4) + ", " + (anc[1] >> 4) + ")"));
+			}
 		} else {
 			sender.addChatMessage(new ChatComponentText(getCommandUsage(sender)));
 		}
@@ -176,10 +210,13 @@ public class CommandCorebound extends CommandBase {
 	@Override
 	@SuppressWarnings("rawtypes")
 	public List addTabCompletionOptions(ICommandSender sender, String[] args) {
-		if(args.length == 1) return getListOfStringsMatchingLastWord(args, "storm", "quake", "upwelling", "rockburst", "blowout");
+		if(args.length == 1) return getListOfStringsMatchingLastWord(args, "storm", "quake", "upwelling", "campfire", "sunset6", "rockburst", "blowout");
 		if(args.length == 2) {
 			if("storm".equalsIgnoreCase(args[0]) || "upwelling".equalsIgnoreCase(args[0])) {
 				return getListOfStringsFromIterableMatchingLastWord(args, Arrays.asList("start", "warn", "stop", "status"));
+			}
+			if("campfire".equalsIgnoreCase(args[0])) {
+				return getListOfStringsFromIterableMatchingLastWord(args, Arrays.asList("trigger", "solo", "status", "reset"));
 			}
 			if("quake".equalsIgnoreCase(args[0])) {
 				return getListOfStringsFromIterableMatchingLastWord(args, Arrays.asList("start", "warn", "fissure", "stop", "status"));

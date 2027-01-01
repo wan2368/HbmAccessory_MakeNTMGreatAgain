@@ -13,24 +13,27 @@ import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 
 /**
- * 气体吸收冷却塔（Gas Heat Exchange Cooler）配方表（一次仅执行单条配方，流体与物品不可混放）：
+ * 气体吸收冷却塔（Gas Heat Exchange Cooler）配方表：
+ * 回归纯粹的环境吸热制冷机，所有冷媒严格绑定最低启动温度（minStartTempC）与最低可降至温度（minFloorTempC）。
  * <ul>
- *   <li><b>流体换热</b>：冷四氟甲烷→四氟甲烷(≥45°C)、冷却液→热冷却液(≥45°C)、水→蒸汽(≥100°C)；</li>
- *   <li><b>固态冷源</b>（≥45°C）：雪球/冰/浮冰→水、干冰块→二氧化碳（输出至右罐）；</li>
- *   <li><b>高温吸热烘干/煅烧</b>（≥120°C~180°C）：粘土球→红砖、圆石→石头、沙子→玻璃、石灰石粉→钙粉（输出至右槽）。</li>
+ *   <li><b>流体换热</b>：水→蒸汽(≥105°C/底线100°C)、冷却液→热冷却液(≥40°C/底线30°C)、
+ *       四氟甲烷→热四氟甲烷(≥30°C/底线20°C)、冷四氟甲烷→四氟甲烷(≥10°C/底线-20°C)；</li>
+ *   <li><b>固态相变冷源</b>：雪球/冰/浮冰→水、干冰块→二氧化碳（输出至右罐）。</li>
  * </ul>
  */
 public final class GasHeatExchangeCoolerRecipes {
 
 	/** 机器全局最低可启动环境温度（°C）。 */
-	public static final float MIN_OPERATING_TEMP_C = 45.0F;
+	public static final float MIN_OPERATING_TEMP_C = 10.0F;
 
 	public static final class FluidCoolantEntry {
 		public final FluidType input;
 		public final int baseInputPerTick;
 		public final FluidType output;
 		public final int baseOutputPerTick;
-		public final float minTempC;
+		public final float minStartTempC;
+		public final float minTempC; // 与 minStartTempC 等价，保留兼容
+		public final float minFloorTempC;
 		public final float fullScaleSpanC;
 		public final long powerPerTick;
 		public final float minIndoorCoolingC;
@@ -39,14 +42,16 @@ public final class GasHeatExchangeCoolerRecipes {
 		public final float maxOutdoorCoolingC;
 
 		public FluidCoolantEntry(FluidType input, int baseInputPerTick, FluidType output, int baseOutputPerTick,
-				float minTempC, float fullScaleSpanC, long powerPerTick,
+				float minStartTempC, float minFloorTempC, float fullScaleSpanC, long powerPerTick,
 				float minIndoorCoolingC, float maxIndoorCoolingC,
 				float minOutdoorCoolingC, float maxOutdoorCoolingC) {
 			this.input = input;
 			this.baseInputPerTick = Math.max(1, baseInputPerTick);
 			this.output = output != null ? output : Fluids.NONE;
 			this.baseOutputPerTick = Math.max(0, baseOutputPerTick);
-			this.minTempC = Math.max(MIN_OPERATING_TEMP_C, minTempC);
+			this.minStartTempC = Math.max(MIN_OPERATING_TEMP_C, minStartTempC);
+			this.minTempC = this.minStartTempC;
+			this.minFloorTempC = Math.min(this.minStartTempC, minFloorTempC);
 			this.fullScaleSpanC = Math.max(20.0F, fullScaleSpanC);
 			this.powerPerTick = powerPerTick;
 			this.minIndoorCoolingC = minIndoorCoolingC;
@@ -56,8 +61,8 @@ public final class GasHeatExchangeCoolerRecipes {
 		}
 
 		public float evalTempFraction(float envTempC) {
-			if(envTempC < minTempC) return 0.0F;
-			float f = (envTempC - minTempC) / fullScaleSpanC;
+			if(envTempC <= minFloorTempC) return 0.0F;
+			float f = (envTempC - minStartTempC) / fullScaleSpanC;
 			if(f < 0.0F) return 0.0F;
 			return f > 1.0F ? 1.0F : f;
 		}
@@ -79,10 +84,12 @@ public final class GasHeatExchangeCoolerRecipes {
 
 	public static final class SolidCoolantEntry {
 		public final ItemStack input;
-		public final ItemStack output;       // 物品产出（与 fluidOutput 二选一）
+		public final ItemStack output;       // 预留兼容（当前均为流体相变输出）
 		public final FluidType fluidOutput;  // 融化/升华流体产出（雪球/冰/浮冰→水，干冰块→二氧化碳）
 		public final int fluidOutputMb;
-		public final float minTempC;
+		public final float minStartTempC;
+		public final float minTempC; // 与 minStartTempC 等价，保留兼容
+		public final float minFloorTempC;
 		public final float fullScaleSpanC;
 		public final int baseDurationTicks;
 		public final long powerPerTick;
@@ -92,14 +99,16 @@ public final class GasHeatExchangeCoolerRecipes {
 		public final float maxOutdoorCoolingC;
 
 		public SolidCoolantEntry(ItemStack input, ItemStack output, FluidType fluidOutput, int fluidOutputMb,
-				float minTempC, float fullScaleSpanC, int baseDurationTicks, long powerPerTick,
+				float minStartTempC, float minFloorTempC, float fullScaleSpanC, int baseDurationTicks, long powerPerTick,
 				float minIndoorCoolingC, float maxIndoorCoolingC,
 				float minOutdoorCoolingC, float maxOutdoorCoolingC) {
 			this.input = input;
 			this.output = output;
 			this.fluidOutput = fluidOutput != null ? fluidOutput : Fluids.NONE;
 			this.fluidOutputMb = Math.max(0, fluidOutputMb);
-			this.minTempC = Math.max(MIN_OPERATING_TEMP_C, minTempC);
+			this.minStartTempC = Math.max(MIN_OPERATING_TEMP_C, minStartTempC);
+			this.minTempC = this.minStartTempC;
+			this.minFloorTempC = Math.min(this.minStartTempC, minFloorTempC);
 			this.fullScaleSpanC = Math.max(20.0F, fullScaleSpanC);
 			this.baseDurationTicks = Math.max(20, baseDurationTicks);
 			this.powerPerTick = powerPerTick;
@@ -116,8 +125,8 @@ public final class GasHeatExchangeCoolerRecipes {
 		}
 
 		public float evalTempFraction(float envTempC) {
-			if(envTempC < minTempC) return 0.0F;
-			float f = (envTempC - minTempC) / fullScaleSpanC;
+			if(envTempC <= minFloorTempC) return 0.0F;
+			float f = (envTempC - minStartTempC) / fullScaleSpanC;
 			if(f < 0.0F) return 0.0F;
 			return f > 1.0F ? 1.0F : f;
 		}
@@ -147,47 +156,35 @@ public final class GasHeatExchangeCoolerRecipes {
 		FLUID_ENTRIES.clear();
 		SOLID_ENTRIES.clear();
 
-		// ---- 一、流体 → 流体（左罐 → 右罐，严格遵循环境温度门槛） ----
-		// 1) 冷四氟甲烷 -> 四氟甲烷（≥45°C）
-		addFluid(Fluids.PERFLUOROMETHYL_COLD, 10, Fluids.PERFLUOROMETHYL, 10,
-				45.0F, 120.0F, 5_000L, 75.0F, 135.0F, 50.0F, 85.0F);
-		// 2) 冷却液 -> 热冷却液（≥45°C；60°C 慢速换热，150°C 满速换热）
-		addFluid(Fluids.COOLANT, 10, Fluids.COOLANT_HOT, 10,
-				45.0F, 105.0F, 2_000L, 30.0F, 55.0F, 20.0F, 35.0F);
-		// 3) 水 -> 蒸汽（≥100°C；1:100 严格对齐 HBM FT_Heatable，60°C 放水无效）
+		// ---- 一、流体轨（4 档梯度，左罐 → 右罐，严格遵循物理启动门槛与制冷底线） ----
+		// 1) 水 -> 蒸汽（100°C 沸腾：≥105°C 启动，底线 100°C）
 		addFluid(Fluids.WATER, 2, Fluids.STEAM, 200,
-				100.0F, 100.0F, 1_000L, 18.0F, 34.0F, 12.0F, 22.0F);
+				105.0F, 100.0F, 100.0F, 1_000L, 18.0F, 34.0F, 12.0F, 22.0F);
+		// 2) 冷却液 -> 热冷却液（20°C 液冷：≥40°C 启动，底线 30°C）
+		addFluid(Fluids.COOLANT, 10, Fluids.COOLANT_HOT, 10,
+				40.0F, 30.0F, 105.0F, 2_000L, 30.0F, 55.0F, 20.0F, 35.0F);
+		// 3) 四氟甲烷 -> 热四氟甲烷（15°C 低沸热媒：≥30°C 启动，底线 20°C）
+		addFluid(Fluids.PERFLUOROMETHYL, 10, Fluids.PERFLUOROMETHYL_HOT, 10,
+				30.0F, 20.0F, 110.0F, 3_500L, 45.0F, 85.0F, 30.0F, 55.0F);
+		// 4) 冷四氟甲烷 -> 四氟甲烷（-150°C 深冷：≥10°C 启动，底线 -20°C）
+		addFluid(Fluids.PERFLUOROMETHYL_COLD, 10, Fluids.PERFLUOROMETHYL, 10,
+				10.0F, -20.0F, 120.0F, 5_000L, 75.0F, 135.0F, 50.0F, 85.0F);
 
-		// ---- 二、固态冷源（≥45°C 起生效，融化/升华输出对应水或二氧化碳至右罐） ----
+		// ---- 二、物品轨（纯相变冷源，左槽 → 右罐流体输出） ----
 		SOLID_ENTRIES.add(new SolidCoolantEntry(
 				new ItemStack(Items.snowball, 1), null, Fluids.WATER, 250,
-				45.0F, 90.0F, 80, 800L, 10.0F, 16.0F, 6.0F, 10.0F));
+				25.0F, 15.0F, 90.0F, 80, 800L, 10.0F, 16.0F, 6.0F, 10.0F));
 		SOLID_ENTRIES.add(new SolidCoolantEntry(
 				new ItemStack(Blocks.ice, 1), null, Fluids.WATER, 1_000,
-				45.0F, 90.0F, 180, 1_000L, 12.0F, 20.0F, 8.0F, 14.0F));
+				20.0F, 10.0F, 90.0F, 180, 1_000L, 12.0F, 20.0F, 8.0F, 14.0F));
 		SOLID_ENTRIES.add(new SolidCoolantEntry(
 				new ItemStack(Blocks.packed_ice, 1), null, Fluids.WATER, 1_000,
-				45.0F, 100.0F, 280, 1_200L, 16.0F, 28.0F, 11.0F, 18.0F));
+				15.0F, 5.0F, 100.0F, 280, 1_200L, 16.0F, 28.0F, 11.0F, 18.0F));
 		if(CoreboundBlocks.dry_ice != null) {
 			SOLID_ENTRIES.add(new SolidCoolantEntry(
 					new ItemStack(CoreboundBlocks.dry_ice, 1), null, Fluids.CARBONDIOXIDE, 1_000,
-					45.0F, 110.0F, 360, 1_800L, 30.0F, 48.0F, 20.0F, 32.0F));
+					10.0F, -10.0F, 110.0F, 360, 1_800L, 30.0F, 48.0F, 20.0F, 32.0F));
 		}
-
-		// ---- 三、高温吸热烘干 / 脱水煅烧（≥120°C~180°C，纯物品 → 物品） ----
-		SOLID_ENTRIES.add(new SolidCoolantEntry(
-				new ItemStack(Items.clay_ball, 1), new ItemStack(Items.brick, 1), Fluids.NONE, 0,
-				120.0F, 100.0F, 100, 1_000L, 14.0F, 24.0F, 10.0F, 16.0F));
-		SOLID_ENTRIES.add(new SolidCoolantEntry(
-				new ItemStack(Blocks.cobblestone, 1), new ItemStack(Blocks.stone, 1), Fluids.NONE, 0,
-				150.0F, 110.0F, 120, 1_200L, 18.0F, 30.0F, 12.0F, 20.0F));
-		SOLID_ENTRIES.add(new SolidCoolantEntry(
-				new ItemStack(Blocks.sand, 1), new ItemStack(Blocks.glass, 1), Fluids.NONE, 0,
-				150.0F, 110.0F, 120, 1_200L, 18.0F, 30.0F, 12.0F, 20.0F));
-		SOLID_ENTRIES.add(new SolidCoolantEntry(
-				new ItemStack(com.hbm.items.ModItems.powder_limestone, 1),
-				new ItemStack(com.hbm.items.ModItems.powder_calcium, 1), Fluids.NONE, 0,
-				180.0F, 120.0F, 140, 1_500L, 22.0F, 36.0F, 15.0F, 24.0F));
 
 		initialized = true;
 	}
@@ -197,10 +194,11 @@ public final class GasHeatExchangeCoolerRecipes {
 	}
 
 	private static void addFluid(FluidType in, int inRate, FluidType out, int outRate,
-			float minTempC, float spanC, long power,
+			float minStartTempC, float minFloorTempC, float spanC, long power,
 			float minInC, float maxInC, float minOutC, float maxOutC) {
 		if(in == null || in == Fluids.NONE || out == null || out == Fluids.NONE) return;
-		FLUID_ENTRIES.add(new FluidCoolantEntry(in, inRate, out, outRate, minTempC, spanC, power, minInC, maxInC, minOutC, maxOutC));
+		FLUID_ENTRIES.add(new FluidCoolantEntry(
+				in, inRate, out, outRate, minStartTempC, minFloorTempC, spanC, power, minInC, maxInC, minOutC, maxOutC));
 	}
 
 	public static FluidCoolantEntry matchFluid(FluidType type) {

@@ -82,6 +82,10 @@ public class BlockGasHeatExchangeCooler extends BlockDummyable implements ILookO
 
 	@Override
 	public boolean onBlockActivated(World world, int x, int y, int z, EntityPlayer player, int side, float hitX, float hitY, float hitZ) {
+		boolean holdingId = player.getHeldItem() != null
+				&& player.getHeldItem().getItem() instanceof IItemFluidIdentifier;
+		// 潜行且未手持流体识别码时放行原版放置逻辑（允许贴附接管/拉杆/线缆/漏斗）
+		if(player.isSneaking() && !holdingId) return false;
 		if(world.isRemote) return true;
 
 		int[] pos = this.findCore(world, x, y, z);
@@ -92,14 +96,16 @@ public class BlockGasHeatExchangeCooler extends BlockDummyable implements ILookO
 
 		TileEntityGasHeatExchangeCooler cooler = (TileEntityGasHeatExchangeCooler) te;
 
-		if(player.isSneaking() && player.getHeldItem() != null
-				&& player.getHeldItem().getItem() instanceof IItemFluidIdentifier) {
+		if(player.isSneaking() && holdingId) {
 			FluidType type = ((IItemFluidIdentifier) player.getHeldItem().getItem())
 					.getType(world, pos[0], pos[1], pos[2], player.getHeldItem());
-			if(cooler.setCoolantType(type)) {
-				player.addChatComponentMessage(new ChatComponentText(
-						EnumChatFormatting.AQUA + I18nUtil.resolveKey("info.gas_cooler.coolant_set")
-						+ " " + I18nUtil.resolveKey(type.getUnlocalizedName())));
+			if(cooler.setCoolantType(type) && type != null) {
+				net.minecraft.util.ChatComponentTranslation msg =
+						new net.minecraft.util.ChatComponentTranslation("info.gas_cooler.coolant_set");
+				msg.getChatStyle().setColor(EnumChatFormatting.AQUA);
+				msg.appendText(" ");
+				msg.appendSibling(new net.minecraft.util.ChatComponentTranslation(type.getUnlocalizedName()));
+				player.addChatComponentMessage(msg);
 			}
 			return true;
 		}
@@ -128,6 +134,8 @@ public class BlockGasHeatExchangeCooler extends BlockDummyable implements ILookO
 					? "info.gas_cooler.scope_room" : "info.gas_cooler.scope_outdoor");
 			text.add(EnumChatFormatting.AQUA + I18nUtil.resolveKey("info.gas_cooler.cooling_active",
 					Math.round(cooler.activeCoolingC), scope));
+			text.add(EnumChatFormatting.DARK_AQUA + I18nUtil.resolveKey("info.gas_cooler.floor_temp",
+					Math.round(cooler.floorTempC)));
 		} else {
 			text.add(formatBlockedLine(cooler));
 		}

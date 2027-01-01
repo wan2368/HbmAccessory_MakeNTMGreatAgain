@@ -157,8 +157,15 @@ public class AchHandler {
         }
     }
 
+    /** 判断当前世界是否为允许触发落日六号相关成就的维度（落日七号存档在主世界 dim=0，普通存档在配置的维度默认下界 dim=-1）。 */
+    private static boolean isSunsetSixDimension(net.minecraft.world.World world) {
+        if (world == null || world.provider == null) return false;
+        if (com.makentmgreatagain.corebound.CoreboundMode.isCoreboundWorld(world)) return true;
+        return world.provider.dimensionId == com.makentmgreatagain.config.ModConfig.structureSunsetSixDimensionId;
+    }
+
     /**
-     * 「遗迹房地产」：床放在下界日落六号的包围盒里。
+     * 「遗迹房地产」：床放在落日六号的包围盒里（普通档下界与落日七号 L4 铁镍海均兼容）。
      *
      * <p>范围直接用存档标记算，不扫方块：{@link com.makentmgreatagain.world.SunsetSixSavedData}
      * 存了结构中心 X/Z 与底座 Y，配上结构尺寸（9×30×10）就能框出整栋楼。
@@ -168,7 +175,7 @@ public class AchHandler {
      */
     private void checkRuinEstate(EntityPlayer player, net.minecraft.world.World world, int x, int y, int z) {
 
-        if (world.provider.dimensionId != com.makentmgreatagain.config.ModConfig.structureSunsetSixDimensionId) return;
+        if (!isSunsetSixDimension(world)) return;
 
         com.makentmgreatagain.world.SunsetSixSavedData data =
                 com.makentmgreatagain.world.SunsetSixSavedData.get(world);
@@ -187,6 +194,43 @@ public class AchHandler {
         if (y < data.baseY || y > maxY) return;
 
         ModAchievements.unlock(player, ModAchievements.ruin_estate);
+    }
+
+    /**
+     * 隐藏成就「我看到了」：背包内携带落日七号孤品「玫瑰」并寻获抵达「落日六号」遗迹（外扩 2 格容差）。
+     */
+    private void checkSunsetSixRoseArrival(EntityPlayer player) {
+        if (player == null || player.worldObj == null || player.worldObj.isRemote) return;
+        if (com.makentmgreatagain.corebound.CoreboundBlocks.sunset_rose == null) return;
+        if (!isSunsetSixDimension(player.worldObj)) return;
+
+        com.makentmgreatagain.world.SunsetSixSavedData data =
+                com.makentmgreatagain.world.SunsetSixSavedData.get(player.worldObj);
+        if (!data.generated) return;
+
+        int halfX = SUNSET_SIZE_X / 2;
+        int halfZ = SUNSET_SIZE_Z / 2;
+        int minX = data.centerX - halfX - 2;
+        int maxX = data.centerX - halfX + SUNSET_SIZE_X + 1;
+        int minZ = data.centerZ - halfZ - 2;
+        int maxZ = data.centerZ - halfZ + SUNSET_SIZE_Z + 1;
+        int minY = data.baseY - 1;
+        int maxY = data.baseY + com.makentmgreatagain.world.SunsetSixSite.STRUCT_HEIGHT + 1;
+
+        int px = net.minecraft.util.MathHelper.floor_double(player.posX);
+        int py = net.minecraft.util.MathHelper.floor_double(player.posY);
+        int pz = net.minecraft.util.MathHelper.floor_double(player.posZ);
+        if (px < minX || px > maxX || pz < minZ || pz > maxZ || py < minY || py > maxY) return;
+
+        if (player.inventory == null || player.inventory.mainInventory == null) return;
+        Item rose = com.makentmgreatagain.corebound.CoreboundBlocks.sunset_rose;
+        for (int i = 0; i < player.inventory.mainInventory.length; i++) {
+            ItemStack st = player.inventory.mainInventory[i];
+            if (st != null && st.getItem() == rose && st.stackSize > 0) {
+                ModAchievements.unlock(player, ModAchievements.i_saw_it);
+                return;
+            }
+        }
     }
 
     /** 日落六号的平面尺寸（与结构 NBT 的 size 一致：9×30×10）。 */
@@ -209,6 +253,7 @@ public class AchHandler {
 
         if (player.ticksExisted % SCAN_INTERVAL != 0) return;
 
+        checkSunsetSixRoseArrival(player);
         scanInventory(player);
     }
 

@@ -92,9 +92,9 @@ public class TileEntityElectricFencePost extends TileEntityLoadedBase implements
 
 	private PortDef[] getPowerPorts() {
 		if(powerPorts == null) {
+			// 同坐标上下双方向合并进单个 PortDef，防止 DOWN 遮蔽 UP 导致顶部供电口失效
 			powerPorts = new PortDef[] {
-				PortDef.make(xCoord, yCoord, zCoord, ForgeDirection.DOWN),
-				PortDef.make(xCoord, yCoord, zCoord, ForgeDirection.UP)
+				PortDef.make(xCoord, yCoord, zCoord, ForgeDirection.DOWN, ForgeDirection.UP)
 			};
 		}
 		return powerPorts;

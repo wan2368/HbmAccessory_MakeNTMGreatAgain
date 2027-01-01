@@ -1,5 +1,8 @@
 package com.makentmgreatagain.hook;
 
+import java.lang.reflect.Field;
+import java.util.concurrent.ConcurrentHashMap;
+
 import com.hbm.tileentity.TileEntityProxyBase;
 import com.makentmgreatagain.corebound.CoreboundMode;
 import com.makentmgreatagain.corebound.CoreboundThermalEngine;
@@ -15,13 +18,23 @@ import net.minecraft.tileentity.TileEntity;
 public final class CoreboundThermalHook {
 
 	public static final int[] EMPTY_SLOTS = new int[0];
+	private static final Field NO_OUTER_TE_SENTINEL;
+	private static final ConcurrentHashMap<Class<?>, Field> OUTER_TE_FIELD_CACHE = new ConcurrentHashMap<Class<?>, Field>();
+
+	static {
+		Field f = null;
+		try {
+			f = CoreboundThermalHook.class.getDeclaredField("EMPTY_SLOTS");
+		} catch(Throwable ignored) {}
+		NO_OUTER_TE_SENTINEL = f;
+	}
 
 	private CoreboundThermalHook() {}
 
 	/**
 	 * 供 {@code NodeNet#isBadLink(Object)} 调用：
-	 * 若电力/流体网络中的收发节点（或其多方块代理指向的核心 TE）处于 ≥220°C 过热锁定态，
-	 * 立即视作断链并切断一切电力/流体输入输出；降温恢复后机器下次订阅自动重连。
+	 * 若电力/流体网络中的收发节点（含多方块哑元代理及 HBM 内部非 TileEntity 端口委托如 DelegateChemicalFactoy / DelegateAssemblyFactoy）
+	 * 对应的核心 TE 处于 ≥220°C 过热锁定态，立即视作断链并切断一切电力/流体输入输出；降温恢复后机器下次订阅自动重连。
 	 */
 	public static boolean isLinkLocked(Object node) {
 		if(!CoreboundMode.isServerSaveActive()) return false;
@@ -29,7 +42,39 @@ public final class CoreboundThermalHook {
 		if(node instanceof TileEntity) {
 			return isTileLockedInternal((TileEntity) node);
 		}
+		TileEntity outer = resolveOuterTileDelegate(node);
+		if(outer != null) {
+			return isTileLockedInternal(outer);
+		}
 		return false;
+	}
+
+	/** 缓存反射解析 HBM 非静态内部类端口委托（如 DelegateChemicalFactoy / DelegateAssemblyFactoy）的外层核心 TileEntity。 */
+	private static TileEntity resolveOuterTileDelegate(Object node) {
+		Class<?> cls = node.getClass();
+		Field cached = OUTER_TE_FIELD_CACHE.get(cls);
+		if(cached == NO_OUTER_TE_SENTINEL) return null;
+		if(cached == null) {
+			Field found = NO_OUTER_TE_SENTINEL;
+			try {
+				for(Field f : cls.getDeclaredFields()) {
+					if(TileEntity.class.isAssignableFrom(f.getType())) {
+						f.setAccessible(true);
+						found = f;
+						break;
+					}
+				}
+			} catch(Throwable ignored) {}
+			OUTER_TE_FIELD_CACHE.putIfAbsent(cls, found);
+			cached = found;
+			if(cached == NO_OUTER_TE_SENTINEL) return null;
+		}
+		try {
+			Object val = cached.get(node);
+			return (val instanceof TileEntity) ? (TileEntity) val : null;
+		} catch(Throwable ignored) {
+			return null;
+		}
 	}
 
 	/**

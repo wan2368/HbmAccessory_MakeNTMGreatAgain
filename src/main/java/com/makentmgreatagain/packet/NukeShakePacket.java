@@ -1,6 +1,6 @@
 package com.makentmgreatagain.packet;
 
-import com.makentmgreatagain.render.ClientScreenShake;
+import com.makentmgreatagain.MakeNTMGreatAgain;
 
 import cpw.mods.fml.common.network.simpleimpl.IMessage;
 import cpw.mods.fml.common.network.simpleimpl.IMessageHandler;
@@ -45,7 +45,9 @@ public class NukeShakePacket {
 
 		@Override
 		public IMessage onMessage(Message msg, MessageContext ctx) {
-			if(ctx.side == Side.CLIENT) ClientScreenShake.start(msg.duration, msg.intensity);
+			if(ctx.side == Side.CLIENT && msg != null && MakeNTMGreatAgain.proxy != null) {
+				MakeNTMGreatAgain.proxy.startNukeScreenShake(msg.duration, msg.intensity);
+			}
 			return null;
 		}
 	}

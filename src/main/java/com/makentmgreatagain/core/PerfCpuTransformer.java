@@ -106,16 +106,7 @@ public class PerfCpuTransformer implements IClassTransformer {
 	}
 
 	private static ClassWriter newSafeFrameWriter(ClassReader reader) {
-		return new ClassWriter(reader, ClassWriter.COMPUTE_FRAMES) {
-			@Override
-			protected String getCommonSuperClass(String type1, String type2) {
-				try {
-					return super.getCommonSuperClass(type1, type2);
-				} catch(Throwable t) {
-					return "java/lang/Object";
-				}
-			}
-		};
+		return new SafeFrameClassWriter(reader);
 	}
 
 	/** 1) ArmorModHandler.pryMods(ItemStack) -> PerfCpuHook.pryModsFast + 动态数组 CHECKCAST。 */

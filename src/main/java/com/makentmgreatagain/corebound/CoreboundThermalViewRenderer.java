@@ -138,58 +138,61 @@ public final class CoreboundThermalViewRenderer {
 
 		// 单次 Draw Call 批量绘制全部 24×16 像素 + 底部 16 段铁红渐变条
 		GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_LINE_BIT);
-		GL11.glDisable(GL11.GL_TEXTURE_2D);
-		GL11.glEnable(GL11.GL_BLEND);
-		OpenGlHelper.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, 1, 0);
+		int barY1 = mapY + mapH + 5;
+		try {
+			GL11.glDisable(GL11.GL_TEXTURE_2D);
+			GL11.glEnable(GL11.GL_BLEND);
+			OpenGlHelper.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, 1, 0);
 
-		Tessellator t = Tessellator.instance;
-		t.startDrawingQuads();
-		for(int gy = 0; gy < GRID_H; gy++) {
-			int py0 = mapY + gy * CELL_PX;
-			int py1 = py0 + CELL_PX;
-			int rowOff = gy * GRID_W;
-			for(int gx = 0; gx < GRID_W; gx++) {
-				int rgb = pixelRgb[rowOff + gx];
-				t.setColorRGBA((rgb >>> 16) & 0xFF, (rgb >>> 8) & 0xFF, rgb & 0xFF, 232);
-				int px0 = mapX + gx * CELL_PX;
-				int px1 = px0 + CELL_PX;
-				t.addVertex(px0, py1, 0.0D);
-				t.addVertex(px1, py1, 0.0D);
-				t.addVertex(px1, py0, 0.0D);
-				t.addVertex(px0, py0, 0.0D);
+			Tessellator t = Tessellator.instance;
+			t.startDrawingQuads();
+			for(int gy = 0; gy < GRID_H; gy++) {
+				int py0 = mapY + gy * CELL_PX;
+				int py1 = py0 + CELL_PX;
+				int rowOff = gy * GRID_W;
+				for(int gx = 0; gx < GRID_W; gx++) {
+					int rgb = pixelRgb[rowOff + gx];
+					t.setColorRGBA((rgb >>> 16) & 0xFF, (rgb >>> 8) & 0xFF, rgb & 0xFF, 232);
+					int px0 = mapX + gx * CELL_PX;
+					int px1 = px0 + CELL_PX;
+					t.addVertex(px0, py1, 0.0D);
+					t.addVertex(px1, py1, 0.0D);
+					t.addVertex(px1, py0, 0.0D);
+					t.addVertex(px0, py0, 0.0D);
+				}
 			}
+
+			// 底部 3px 色温渐变条
+			int barY0 = mapY + mapH + 2;
+			final int BAR_SEGS = 16;
+			for(int i = 0; i < BAR_SEGS; i++) {
+				int rgb = evalIronbowRgb(i / (float) (BAR_SEGS - 1));
+				t.setColorRGBA((rgb >>> 16) & 0xFF, (rgb >>> 8) & 0xFF, rgb & 0xFF, 235);
+				double bx0 = mapX + (mapW * i) / (double) BAR_SEGS;
+				double bx1 = mapX + (mapW * (i + 1)) / (double) BAR_SEGS;
+				t.addVertex(bx0, barY1, 0.0D);
+				t.addVertex(bx1, barY1, 0.0D);
+				t.addVertex(bx1, barY0, 0.0D);
+				t.addVertex(bx0, barY0, 0.0D);
+			}
+			t.draw();
+
+			// 中心极简白色点温十字准星
+			double cx = mapX + mapW * 0.5D;
+			double cy = mapY + mapH * 0.5D;
+			GL11.glLineWidth(1.0F);
+			t.startDrawing(GL11.GL_LINES);
+			t.setColorRGBA(255, 255, 255, 210);
+			t.addVertex(cx - 4.0D, cy, 0.0D); t.addVertex(cx - 1.5D, cy, 0.0D);
+			t.addVertex(cx + 1.5D, cy, 0.0D); t.addVertex(cx + 4.0D, cy, 0.0D);
+			t.addVertex(cx, cy - 4.0D, 0.0D); t.addVertex(cx, cy - 1.5D, 0.0D);
+			t.addVertex(cx, cy + 1.5D, 0.0D); t.addVertex(cx, cy + 4.0D, 0.0D);
+			t.draw();
+
+			GL11.glEnable(GL11.GL_TEXTURE_2D);
+		} finally {
+			GL11.glPopAttrib();
 		}
-
-		// 底部 3px 色温渐变条
-		int barY0 = mapY + mapH + 2;
-		int barY1 = barY0 + 3;
-		final int BAR_SEGS = 16;
-		for(int i = 0; i < BAR_SEGS; i++) {
-			int rgb = evalIronbowRgb(i / (float) (BAR_SEGS - 1));
-			t.setColorRGBA((rgb >>> 16) & 0xFF, (rgb >>> 8) & 0xFF, rgb & 0xFF, 235);
-			double bx0 = mapX + (mapW * i) / (double) BAR_SEGS;
-			double bx1 = mapX + (mapW * (i + 1)) / (double) BAR_SEGS;
-			t.addVertex(bx0, barY1, 0.0D);
-			t.addVertex(bx1, barY1, 0.0D);
-			t.addVertex(bx1, barY0, 0.0D);
-			t.addVertex(bx0, barY0, 0.0D);
-		}
-		t.draw();
-
-		// 中心极简白色点温十字准星
-		double cx = mapX + mapW * 0.5D;
-		double cy = mapY + mapH * 0.5D;
-		GL11.glLineWidth(1.0F);
-		t.startDrawing(GL11.GL_LINES);
-		t.setColorRGBA(255, 255, 255, 210);
-		t.addVertex(cx - 4.0D, cy, 0.0D); t.addVertex(cx - 1.5D, cy, 0.0D);
-		t.addVertex(cx + 1.5D, cy, 0.0D); t.addVertex(cx + 4.0D, cy, 0.0D);
-		t.addVertex(cx, cy - 4.0D, 0.0D); t.addVertex(cx, cy - 1.5D, 0.0D);
-		t.addVertex(cx, cy + 1.5D, 0.0D); t.addVertex(cx, cy + 4.0D, 0.0D);
-		t.draw();
-
-		GL11.glEnable(GL11.GL_TEXTURE_2D);
-		GL11.glPopAttrib();
 
 		// 底部左右极简最低/最高温度
 		int textY = barY1 + 1;
@@ -258,27 +261,20 @@ public final class CoreboundThermalViewRenderer {
 			double upY =  cosP;
 			double upZ =  cosY * sinP;
 
-			boolean inRoom = (CoreboundMode.getClientShelterMode() == CoreboundEnvironmentManager.SHELTER_ROOM);
+			byte shelter = CoreboundMode.getClientShelterMode();
+			// 人工真空室与泄压中舱室同样属于室内环境，避免切入真空室瞬间热像仪跳回室外 520°C
+			boolean inRoom = (shelter == CoreboundEnvironmentManager.SHELTER_ROOM
+					|| shelter == CoreboundEnvironmentManager.SHELTER_VACUUM
+					|| shelter == CoreboundEnvironmentManager.SHELTER_DEPRESSURIZING);
 			float roomTempC = CoreboundMode.getClientTempC();
 			int pyFloor = MathHelper.floor_double(eyeY);
-			float baseOutdoorC = CoreboundEnvironmentManager.computeOutdoorTempC(pyFloor)
-					+ CoreboundEnvironmentManager.computeHorizontalThermalAnomalyC(
-							MathHelper.floor_double(eyeX), pyFloor, MathHelper.floor_double(eyeZ));
-			int layer = CoreboundMode.getLayerAtY(pyFloor);
-			if(CoreboundMode.getClientStormPhase() == CoreboundEnvironmentManager.STORM_ACTIVE) {
-				if(layer == 4) baseOutdoorC += 55.0F;
-				else if(layer == 3) baseOutdoorC += 30.0F;
-				else if(layer == 2) baseOutdoorC += 10.0F;
-			}
-			if(layer == 4 && CoreboundMode.getClientUpwellingPhase() == CoreboundPhenomenaManager.UPWELL_ACTIVE) {
-				baseOutdoorC += 45.0F;
-			}
-			if(baseOutdoorC < 20.0F) baseOutdoorC = 20.0F;
+			float baseOutdoorC = computeClientOutdoorTempAt(MathHelper.floor_double(eyeX), pyFloor, MathHelper.floor_double(eyeZ));
 			float ambientTemp = inRoom ? roomTempC : baseOutdoorC;
 
 			Chunk[] chRef = new Chunk[1];
 			int[] chPos = new int[] { Integer.MIN_VALUE, Integer.MIN_VALUE };
 
+			dummyCacheCount = 0;
 			collectClientThermalNodes(world, eyeX, eyeY, eyeZ);
 
 			float rawMin = Float.MAX_VALUE;
@@ -462,20 +458,11 @@ public final class CoreboundThermalViewRenderer {
 			return ambientTemp + 22.0F;
 		}
 
-		// 5) 含 TileEntity 或多方块机器：按需评估运行产热/主动制冷（绝大部分墙体/岩石跳过此分支，零性能损耗）
+		// 5) 含 TileEntity 或多方块机器：按需评估运行产热/主动制冷（帧内微缓存防 384 射线反复 findCore）
 		if(b instanceof BlockDummyable) {
-			int[] core = ((BlockDummyable) b).findCore(world, x, y, z);
-			if(core != null) {
-				TileEntity te = world.getTileEntity(core[0], core[1], core[2]);
-				if(te instanceof com.makentmgreatagain.tileentity.TileEntityGasHeatExchangeCooler) {
-					com.makentmgreatagain.tileentity.TileEntityGasHeatExchangeCooler gc =
-							(com.makentmgreatagain.tileentity.TileEntityGasHeatExchangeCooler) te;
-					if(gc.isOn) return Math.min(ambientTemp - 28.0F, 8.0F);
-				}
-				float hu = CoreboundRoomPhysics.evaluateTileHeatUnits(te);
-				if(hu > 0.0F) {
-					return ambientTemp + Math.min(180.0F, 45.0F + hu * 6.5F);
-				}
+			float cached = evalDummyableTempCached(world, (BlockDummyable) b, x, y, z, ambientTemp);
+			if(!Float.isNaN(cached)) {
+				return cached;
 			}
 		} else if(b.hasTileEntity(ch.getBlockMetadata(x & 15, y, z & 15))) {
 			TileEntity te = world.getTileEntity(x, y, z);
@@ -485,22 +472,73 @@ public final class CoreboundThermalViewRenderer {
 			}
 		}
 
-		// 6) 常规围护墙/地板/岩壁：按真实隔热渗热 + 近景冷羽/热晕空间场 + 极简法线层次着色，让冷风扩散圈与房间轮廓一眼可辨
+		// 6) 常规围护墙/地板/岩壁：按命中点真实高度室外温（修正垂直竖井读数）+ 真实隔热渗热 + 遮挡感知冷热场着色
+		float hitOutdoorC = (Math.abs(y - MathHelper.floor_double(lastY)) >= 3)
+				? computeClientOutdoorTempAt(x, y, z) : baseOutdoorC;
 		float surfTemp;
 		if(inRoom) {
 			float ins = CoreboundRoomPhysics.evaluateBlockInsulation(b);
-			float leakDelta = (baseOutdoorC - roomTempC) * (1.0F - ins) * 0.75F;
+			float leakDelta = (hitOutdoorC - roomTempC) * (1.0F - ins) * 0.75F;
 			surfTemp = roomTempC + leakDelta;
 		} else {
-			surfTemp = baseOutdoorC;
+			surfTemp = hitOutdoorC;
 		}
-		surfTemp += evalClientLocalFieldDelta(x + 0.5F, y + 0.5F, z + 0.5F);
+		surfTemp += evalClientLocalFieldDelta(world, x + 0.5F, y + 0.5F, z + 0.5F);
 		if(surfTemp < 12.0F) surfTemp = 12.0F;
 
 		// 轻微面法线与距离对比度（±2.5°C，不失真读数但让墙壁/地板/天花交界线一目了然）
 		float shade = (hitAxis == 1) ? -2.2F : ((hitAxis == 0) ? 1.4F : -0.4F);
 		float distFade = -dist * 0.14F;
 		return surfTemp + shade + distFade;
+	}
+
+	private static final int MAX_DUMMY_CACHE = 32;
+	private static final long[] dummyCachePos = new long[MAX_DUMMY_CACHE];
+	private static final float[] dummyCacheTemp = new float[MAX_DUMMY_CACHE];
+	private static int dummyCacheCount = 0;
+
+	private static float evalDummyableTempCached(World world, BlockDummyable b, int x, int y, int z, float ambientTemp) {
+		long pk = (((long) (x & 0x3FFFFFF)) << 38) | (((long) (y & 0xFFF)) << 26) | ((long) (z & 0x3FFFFFF));
+		for(int i = 0; i < dummyCacheCount; i++) {
+			if(dummyCachePos[i] == pk) return dummyCacheTemp[i];
+		}
+		float res = Float.NaN;
+		int[] core = b.findCore(world, x, y, z);
+		if(core != null) {
+			TileEntity te = world.getTileEntity(core[0], core[1], core[2]);
+			if(te instanceof com.makentmgreatagain.tileentity.TileEntityGasHeatExchangeCooler) {
+				com.makentmgreatagain.tileentity.TileEntityGasHeatExchangeCooler gc =
+						(com.makentmgreatagain.tileentity.TileEntityGasHeatExchangeCooler) te;
+				if(gc.isOn) res = Math.min(ambientTemp - 28.0F, 8.0F);
+			}
+			if(Float.isNaN(res)) {
+				float hu = CoreboundRoomPhysics.evaluateTileHeatUnits(te);
+				if(hu > 0.0F) {
+					res = ambientTemp + Math.min(180.0F, 45.0F + hu * 6.5F);
+				}
+			}
+		}
+		if(dummyCacheCount < MAX_DUMMY_CACHE) {
+			dummyCachePos[dummyCacheCount] = pk;
+			dummyCacheTemp[dummyCacheCount] = res;
+			dummyCacheCount++;
+		}
+		return res;
+	}
+
+	private static float computeClientOutdoorTempAt(int x, int y, int z) {
+		float t = CoreboundEnvironmentManager.computeOutdoorTempC(y)
+				+ CoreboundEnvironmentManager.computeHorizontalThermalAnomalyC(x, y, z);
+		int layer = CoreboundMode.getLayerAtY(y);
+		if(CoreboundMode.getClientStormPhase() == CoreboundEnvironmentManager.STORM_ACTIVE) {
+			if(layer == 4) t += 55.0F;
+			else if(layer == 3) t += 30.0F;
+			else if(layer == 2) t += 10.0F;
+		}
+		if(layer == 4 && CoreboundMode.getClientUpwellingPhase() == CoreboundPhenomenaManager.UPWELL_ACTIVE) {
+			t += 45.0F;
+		}
+		return t < 20.0F ? 20.0F : t;
 	}
 
 	/** 零 GC 收集玩家周边 ±1 区块（24 格内）运行中的主动冷却塔与产热机，为热像仪提供平滑空间温度场（跳过哑元代理 + 硬上限早退）。 */
@@ -552,8 +590,8 @@ public final class CoreboundThermalViewRenderer {
 		}
 	}
 
-	/** 对热像仪命中表面点叠加近景冷羽（半径 10 格二次衰减）与热源晕（半径 6 格二次衰减）。 */
-	private static float evalClientLocalFieldDelta(float wx, float wy, float wz) {
+	/** 对热像仪命中表面点叠加近景冷羽（半径 10 格二次衰减）与热源晕（半径 6 格二次衰减），带中点实墙遮挡衰减避免隔墙串温。 */
+	private static float evalClientLocalFieldDelta(World world, float wx, float wy, float wz) {
 		float delta = 0.0F;
 		for(int i = 0; i < coolNodeCount; i++) {
 			float dx = wx - coolX[i];
@@ -561,8 +599,10 @@ public final class CoreboundThermalViewRenderer {
 			float dz = wz - coolZ[i];
 			float dSq = dx * dx + dy * dy + dz * dz;
 			if(dSq >= 100.0F) continue;
+			float occ = evalMidpointOcclusion(world, wx, wy, wz, coolX[i], coolY[i], coolZ[i]);
+			if(occ <= 0.05F) continue;
 			float u = 1.0F - ((float) Math.sqrt(dSq) * 0.10F);
-			delta -= coolPow[i] * u * u;
+			delta -= coolPow[i] * u * u * occ;
 		}
 		for(int i = 0; i < heatNodeCount; i++) {
 			float dx = wx - heatX[i];
@@ -570,12 +610,26 @@ public final class CoreboundThermalViewRenderer {
 			float dz = wz - heatZ[i];
 			float dSq = dx * dx + dy * dy + dz * dz;
 			if(dSq >= 36.0F) continue;
+			float occ = evalMidpointOcclusion(world, wx, wy, wz, heatX[i], heatY[i], heatZ[i]);
+			if(occ <= 0.05F) continue;
 			float u = 1.0F - ((float) Math.sqrt(dSq) / 6.0F);
-			delta += heatPow[i] * u * u;
+			delta += heatPow[i] * u * u * occ;
 		}
 		if(delta < -26.0F) delta = -26.0F;
 		else if(delta > 32.0F) delta = 32.0F;
 		return delta;
+	}
+
+	private static float evalMidpointOcclusion(World world, float x1, float y1, float z1, float x2, float y2, float z2) {
+		int mx = MathHelper.floor_float((x1 + x2) * 0.5F);
+		int my = MathHelper.floor_float((y1 + y2) * 0.5F);
+		int mz = MathHelper.floor_float((z1 + z2) * 0.5F);
+		if(my <= 1 || my >= 254 || !world.blockExists(mx, my, mz)) return 1.0F;
+		Block mb = world.getBlock(mx, my, mz);
+		if(mb == null || mb == Blocks.air || !mb.isOpaqueCube()) return 1.0F;
+		if(mb == CoreboundBlocks.thermal_brick) return 0.10F;
+		if(CoreboundBlocks.isSinterCeramicBlock(mb)) return 0.15F;
+		return 0.25F;
 	}
 
 	/** 经典 FLIR 铁红热像仪色带（深蓝 → 青蓝 → 翠绿/暖黄 → 炽橙 → 白热）。 */

@@ -651,17 +651,28 @@ public class EntityFertilizerMist extends Entity {
 		int cz = MathHelper.floor_double(this.posZ);
 		int range = MathHelper.floor_double(this.getRadius()) + 2;
 
-		for(int i = 0; i < this.worldObj.loadedTileEntityList.size(); i++) {
-			Object obj = this.worldObj.loadedTileEntityList.get(i);
-			if(!(obj instanceof TileEntityIndustrialCultivationStation)) continue;
-			TileEntityIndustrialCultivationStation station = (TileEntityIndustrialCultivationStation) obj;
-			if(station.isInvalid()) continue;
-			if(Math.abs(station.xCoord - cx) > range
-					|| Math.abs(station.zCoord - cz) > range
-					|| Math.abs(station.yCoord - cy) > 8) {
-				continue;
+		// 仅扫描化肥雾半径覆盖的已加载区块 chunkTileEntityMap，杜绝多颗炸弹 O(bombs × 全图 TE) 卡顿
+		int minChX = (cx - range) >> 4;
+		int maxChX = (cx + range) >> 4;
+		int minChZ = (cz - range) >> 4;
+		int maxChZ = (cz + range) >> 4;
+		for(int chx = minChX; chx <= maxChX; chx++) {
+			for(int chz = minChZ; chz <= maxChZ; chz++) {
+				if(!this.worldObj.blockExists(chx << 4, 64, chz << 4)) continue;
+				net.minecraft.world.chunk.Chunk ch = this.worldObj.getChunkFromChunkCoords(chx, chz);
+				if(ch == null || ch.chunkTileEntityMap == null || ch.chunkTileEntityMap.isEmpty()) continue;
+				for(Object obj : ch.chunkTileEntityMap.values()) {
+					if(!(obj instanceof TileEntityIndustrialCultivationStation)) continue;
+					TileEntityIndustrialCultivationStation station = (TileEntityIndustrialCultivationStation) obj;
+					if(station.isInvalid()) continue;
+					if(Math.abs(station.xCoord - cx) > range
+							|| Math.abs(station.zCoord - cz) > range
+							|| Math.abs(station.yCoord - cy) > 8) {
+						continue;
+					}
+					station.applyRipeningBomb(golden);
+				}
 			}
-			station.applyRipeningBomb(golden);
 		}
 	}
 

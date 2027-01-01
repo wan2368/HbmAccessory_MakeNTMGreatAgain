@@ -67,6 +67,10 @@ public final class ModAchievements {
     public static Achievement helicopter;         // MAN！
     public static Achievement zirc_iously;        // 锆什么啊？
     public static Achievement snow_country;       // 雪国
+    public static Achievement no_matryoshka;      // 禁止套娃
+    public static Achievement world_end_campfire; // 世界尽头的篝火（落日七号 7 人限定隐藏彩蛋）
+    public static Achievement last_fireworks;     // 最后的烟火（落日七号单人 1 手持 + 6 展示框隐藏彩蛋）
+    public static Achievement i_saw_it;           // 我看到了（落日七号隐藏：携带孤品玫瑰寻获落日六号）
     public static Achievement pump_strike;        // 她罢工了（隐藏：未解锁时标题与描述都是 ???）
     public static Achievement helicopter_elements; // HeLiCoPtEr
     public static Achievement ruin_estate;        // 遗迹房地产
@@ -176,6 +180,9 @@ public final class ModAchievements {
     /** 玩家持久 NBT 里记录喝下「曼巴特调 · 24号」后的有效截止世界时间 */
     private static final String NBT_MAMBA_UNTIL = "mngaMambaDrinkUntil";
 
+    /** 玩家持久 NBT 里记录是否已发放「TravelersEncore」成就奖励唱片 */
+    private static final String NBT_TRAVELERS_ENCORE_DISC_GRANTED = "mngaTravelersEncoreDiscGranted";
+
     private static boolean initialized = false;
 
     /**
@@ -239,6 +246,16 @@ public final class ModAchievements {
                 itemStack(ModItems.ingot_helicopter), null).setSpecial();
         zirc_iously = ach("mnga_zirc_iously", -7, 1, itemStack(ModItems.ingot_zircaloy_ti), null);
         snow_country = ach("mnga_snow_country", -9, 1, blockStack(ModBlocks.ore_gas_hydrate), null);
+        no_matryoshka = ach("mnga_no_matryoshka", -7, 3, itemStack(ModItems.inf_destroy_mk3), null);
+        world_end_campfire = new HiddenAchievement("mnga_world_end_campfire", -9, 3,
+                new ItemStack(com.hbm.items.ModItems.marshmallow, 1, 1), null)
+                .initIndependentStat().setSpecial().registerStat();
+        last_fireworks = new HiddenAchievement("mnga_last_fireworks", -9, 5,
+                new ItemStack(Items.fireworks, 1), null)
+                .initIndependentStat().setSpecial().registerStat();
+        i_saw_it = new HiddenAchievement("mnga_i_saw_it", -11, 3,
+                itemStack(com.makentmgreatagain.corebound.CoreboundBlocks.sunset_rose), null)
+                .initIndependentStat().setSpecial().registerStat();
 
         // 环境泵折磨双连：「吃力不讨好」×「她罢工了」（隐藏）
         pump_overworked = ach("mnga_pump_overworked", -4, 1, blockStack(ModBlocks.environment_pump), null);
@@ -381,7 +398,7 @@ public final class ModAchievements {
                 scheelite_mined, scheelite_acid, tungsten_carbide, nothing_smelt, sisyphus, scheelite_300,
                 waste_acid, beryllium_conc, arsenic_cake, arsenic_nugget,
                 seawater, chlorine, lithium, zinc, sea_dredge,
-                big_is_good, good_is_big, absolute_zero, helicopter, helicopter_elements, zirc_iously, snow_country,
+                big_is_good, good_is_big, absolute_zero, helicopter, helicopter_elements, zirc_iously, snow_country, no_matryoshka, world_end_campfire, last_fireworks, i_saw_it,
                 pump_overworked, pump_strike,
                 acid_rain_harvest, acid_sea_dredge, gull_fries, jiang_taigong,
                 zero_roentgen, fluorescent, greenhouse, glutton,
@@ -395,7 +412,7 @@ public final class ModAchievements {
                 refractory_gold_smelt, gold_thiosulfate, gold_cementation,
                 geralt_knees, hate_portals, trial_of_grasses, corvo_bianco, wooden_spoon, violet_rose));
 
-        MakeNTMGreatAgain.LOG.info("[MNGA] 已注册成就页 " + PAGE_NAME + "，共 67 条");
+        MakeNTMGreatAgain.LOG.info("[MNGA] 已注册成就页 " + PAGE_NAME + "，共 69 条");
     }
 
     /**
@@ -412,6 +429,51 @@ public final class ModAchievements {
 
         // 只触发这一条。已解锁的重复触发无副作用：存档里的值一直是 1，不会重复弹提示。
         player.triggerAchievement(achievement);
+
+        if(achievement == world_end_campfire || achievement == last_fireworks) {
+            EntityPlayerMP mp = (EntityPlayerMP) player;
+            if(mp.func_147099_x() != null && mp.func_147099_x().hasAchievementUnlocked(achievement)) {
+                grantTravelersEncoreDiscOnce(mp);
+            }
+        }
+    }
+
+    /**
+     * 解锁「世界尽头的篝火」或「最后的烟火」后，每人永久发放一次「TravelersEncore」音乐唱片。
+     * 通过 PlayerPersisted 标记严格去重，背包满时原地安全掉落。
+     */
+    public static void grantTravelersEncoreDiscOnce(EntityPlayerMP player) {
+        if(player == null || player.worldObj == null || player.worldObj.isRemote) return;
+        if(ModItems.record_travelers_encore == null) return;
+
+        NBTTagCompound entityData = player.getEntityData();
+        NBTTagCompound persisted = entityData.getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG);
+        if(persisted.getBoolean(NBT_TRAVELERS_ENCORE_DISC_GRANTED)) return;
+
+        persisted.setBoolean(NBT_TRAVELERS_ENCORE_DISC_GRANTED, true);
+        entityData.setTag(EntityPlayer.PERSISTED_NBT_TAG, persisted);
+
+        ItemStack disc = new ItemStack(ModItems.record_travelers_encore, 1);
+        if(!player.inventory.addItemStackToInventory(disc)) {
+            net.minecraft.entity.item.EntityItem dropped = player.dropPlayerItemWithRandomChoice(disc, false);
+            if(dropped != null) {
+                dropped.delayBeforeCanPickup = 0;
+            }
+        }
+        player.inventoryContainer.detectAndSendChanges();
+        player.addChatMessage(new net.minecraft.util.ChatComponentTranslation("mnga.achievement.reward.travelers_encore"));
+    }
+
+    /** 玩家登录时补发已解锁成就尚未领取的唱片奖励（兼容旧档与 /achievement give）。 */
+    public static void tryGrantPendingAchievementRewards(EntityPlayerMP player) {
+        if(player == null || player.worldObj == null || player.worldObj.isRemote) return;
+        net.minecraft.stats.StatisticsFile stats = player.func_147099_x();
+        if(stats == null) return;
+        boolean unlocked = (world_end_campfire != null && stats.hasAchievementUnlocked(world_end_campfire))
+                || (last_fireworks != null && stats.hasAchievementUnlocked(last_fireworks));
+        if(unlocked) {
+            grantTravelersEncoreDiscOnce(player);
+        }
     }
 
     /**

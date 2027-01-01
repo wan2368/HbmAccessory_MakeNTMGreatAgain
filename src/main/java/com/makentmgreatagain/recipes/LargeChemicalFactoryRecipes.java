@@ -153,7 +153,7 @@ public class LargeChemicalFactoryRecipes extends ChemicalPlantRecipes {
 					+ "这通常说明有配方走了两条注册通路且没判重，搜 RecipeRegistrar 的类注释。");
 		}
 
-		int index = 0;
+		java.util.Map<String, Integer> pyroIdCounts = new java.util.HashMap<String, Integer>();
 		List<SolidFuelRecipe.Entry> fuelEntries = new ArrayList<SolidFuelRecipe.Entry>();
 		int mergedDuration = 60;
 		for(PyroOvenRecipe pyro : PyroOvenRecipes.recipes) {
@@ -163,16 +163,15 @@ public class LargeChemicalFactoryRecipes extends ChemicalPlantRecipes {
 			// “单流体 → 一块普通固体燃料”的配方收进合并条目：
 			// 机器界面只显示一条，NEI 仍逐条展示（hiddenPyro）
 			if(isSolidFuelRecipe(pyro)) {
-				GenericRecipe converted = convert(pyro, index);
+				GenericRecipe converted = convert(pyro, pyroIdCounts);
 				this.hiddenPyro.add(converted);
 				this.legacySolidFuelNames.put(converted.getInternalName(), SolidFuelRecipe.NAME);
 				fuelEntries.add(new SolidFuelRecipe.Entry(pyro.inputFluid.type, pyro.inputFluid.fill));
 				mergedDuration = Math.max(mergedDuration, pyro.duration);
-				index++;
 				continue;
 			}
 
-			if(!RecipeRegistrar.add(this, convert(pyro, index++))) skipped++;
+			if(!RecipeRegistrar.add(this, convert(pyro, pyroIdCounts))) skipped++;
 		}
 
 		// 合并配方：热量/耗电与其他热解配方同一套规则，时长取各原料配方里的最大值
@@ -293,11 +292,13 @@ public class LargeChemicalFactoryRecipes extends ChemicalPlantRecipes {
 				&& pyro.outputItem.stackSize == 1;
 	}
 
-	private static GenericRecipe convert(PyroOvenRecipe pyro, int index) {
+	private static GenericRecipe convert(PyroOvenRecipe pyro, java.util.Map<String, Integer> usedCounts) {
 
 		int heat = Math.min(PYRO_MAX_HEAT, PYRO_BASE_HEAT + pyro.duration * PYRO_HEAT_PER_TICK);
 
-		HeatChemicalRecipe recipe = new HeatChemicalRecipe("makentmgreatagain.pyro." + index, heat);
+		// 使用基于输入/输出内容的稳定哈希 ID，彻底杜绝客户端/服务端 PyroOvenRecipes 顺序差异导致配方串号
+		String id = buildPyroStableId(pyro, usedCounts);
+		HeatChemicalRecipe recipe = new HeatChemicalRecipe(id, heat);
 		recipe.setup(Math.max(1, pyro.duration), PYRO_POWER);
 
 		if(pyro.inputItem != null) recipe.inputItems(pyro.inputItem);
@@ -305,7 +306,37 @@ public class LargeChemicalFactoryRecipes extends ChemicalPlantRecipes {
 		if(pyro.outputItem != null) recipe.outputItems(pyro.outputItem);
 		if(pyro.outputFluid != null) recipe.outputFluids(pyro.outputFluid);
 
+		if(pyro.outputItem != null && pyro.outputItem.getItem() != null) {
+			recipe.setIcon(pyro.outputItem.copy());
+		} else if(pyro.outputFluid != null && pyro.outputFluid.type != null) {
+			recipe.setIcon(com.hbm.items.machine.ItemFluidIcon.make(pyro.outputFluid));
+		}
+
 		return recipe;
+	}
+
+	private static String buildPyroStableId(PyroOvenRecipe pyro, java.util.Map<String, Integer> usedCounts) {
+		GenericRecipe tmp = new GenericRecipe("tmp");
+		if(pyro.inputItem != null) tmp.inputItems(pyro.inputItem);
+		if(pyro.inputFluid != null) tmp.inputFluids(pyro.inputFluid);
+		if(pyro.outputItem != null) tmp.outputItems(pyro.outputItem);
+		if(pyro.outputFluid != null) tmp.outputFluids(pyro.outputFluid);
+		String sig = buildSignature(tmp) + "|D=" + pyro.duration;
+
+		long h = 0xcbf29ce484222325L; // 64-bit FNV-1a，跨 JVM 与双端严格确定
+		for(int i = 0; i < sig.length(); i++) {
+			h ^= sig.charAt(i);
+			h *= 0x100000001b3L;
+		}
+		String base = "makentmgreatagain.pyro." + Long.toHexString(h);
+		Integer prev = usedCounts.get(base);
+		if(prev == null) {
+			usedCounts.put(base, Integer.valueOf(1));
+			return base;
+		}
+		int next = prev.intValue() + 1;
+		usedCounts.put(base, Integer.valueOf(next));
+		return base + "." + next;
 	}
 
 	/**
