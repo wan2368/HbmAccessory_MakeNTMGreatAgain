@@ -553,9 +553,9 @@ public class ModRecipes {
 				.setup(200, 5_000)
 				.outputItems(new ItemStack(ModBlocks.threx_vessel, 1))
 				.inputItems(
-					new ComparableStack(ModItems.ingot_threx, 3),
-					new OreDictStack(MAGTUNG.ingot(), 4),
-					new ComparableStack(ModItems.ingot_helium, 4)));
+					new ComparableStack(ModItems.ingot_threx, 2),
+					new OreDictStack(W.plateWelded(), 4),
+					new ComparableStack(ModItems.ingot_peek, 4)));
 		}
 
 		if(!hasGenericRecipe(AssemblyMachineRecipes.INSTANCE, "makentmgreatagain.threxCasing")) {
@@ -563,9 +563,9 @@ public class ModRecipes {
 				.setup(200, 5_000)
 				.outputItems(new ItemStack(ModBlocks.threx_casing, 1))
 				.inputItems(
-					new ComparableStack(ModItems.ingot_threx, 2),
-					new OreDictStack(W.plateWelded(), 4),
-					new ComparableStack(ModItems.ingot_peek, 4)));
+					new ComparableStack(ModItems.ingot_threx, 3),
+					new OreDictStack(MAGTUNG.ingot(), 4),
+					new ComparableStack(ModItems.ingot_helium, 4)));
 		}
 	}
 

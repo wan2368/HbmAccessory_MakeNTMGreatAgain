@@ -106,36 +106,45 @@ public final class EuropaSaveRecipeController {
 		return active;
 	}
 
-	/** 当前是否应当展示/启用欧罗巴内容层配方（Tier 2：航天版恒 true，原版 HBM 仅欧罗巴失联存档为 true）。 */
+	/** 当前是否应当展示/启用欧罗巴内容层配方（Tier 2：欧罗巴失联档恒 true；航天版非落日七号档 true；原版非欧罗巴与任何落日七号档 false）。 */
 	public static boolean isContentActive() {
-		return contentActive || EuropaSpaceCompat.isSpaceModLoaded();
+		return shouldEnableContent(active);
+	}
+
+	private static boolean shouldEnableContent(boolean europaStartActive) {
+		if(europaStartActive) return true;
+		return EuropaSpaceCompat.isSpaceModLoaded()
+				&& !com.makentmgreatagain.corebound.CoreboundSaveRecipeController.isActive();
 	}
 
 	/**
 	 * 在 {@code CommonProxy.postInit()} 末尾调用：根据当前是否为航天版初始化 Tier 2 内容层。
 	 * <ul>
-	 *   <li>航天版：立即挂载全部 Tier 2 欧罗巴原料/设备配方（Tier 3 保持关闭，避免主世界开局跳科技）；</li>
+	 *   <li>航天版（非落日七号）：立即挂载全部 Tier 2 欧罗巴原料/设备配方（Tier 3 保持关闭，避免主世界开局跳科技）；</li>
 	 *   <li>原版 HBM：不挂载 Tier 2/Tier 3，并清理旧版 JSON 可能残留的欧罗巴配方条目。</li>
 	 * </ul>
 	 */
 	public static synchronized void syncInitialState() {
 		initialized = true;
-		boolean wantContent = EuropaSpaceCompat.isSpaceModLoaded() || active;
+		boolean wantContent = shouldEnableContent(active);
 		contentActive = wantContent;
 
 		if(wantContent) {
 			if(!contentInstalled) {
 				EuropaContentRecipeRegistry.installAll();
+				EuropaSpaceCompat.registerEelooCryoRecipe();
 				contentInstalled = true;
 				MakeNTMGreatAgain.LOG.info("[EuropaRecipes] Initialized Tier 2 Europa content recipes (Space Edition active).");
 			}
 		} else {
 			if(contentInstalled) {
 				EuropaContentRecipeRegistry.uninstallAll();
+				EuropaSpaceCompat.unregisterEelooCryoRecipe();
 				contentInstalled = false;
 			} else {
 				EuropaContentRecipeRegistry.purgeStaleGenericRecipes();
 				EuropaContentRecipeRegistry.syncCustomAddonTables(false);
+				EuropaSpaceCompat.unregisterEelooCryoRecipe();
 			}
 			MakeNTMGreatAgain.LOG.info("[EuropaRecipes] Standard HBM detected: Europa content recipes gated until entering a europa_lost save.");
 		}
@@ -143,10 +152,76 @@ public final class EuropaSaveRecipeController {
 		invalidateDerivedAndNEI();
 	}
 
+	/**
+	 * 供 {@link com.makentmgreatagain.corebound.CoreboundSaveRecipeController} 在切入或退出「落日七号」存档时联动同步 Tier 2：
+	 * 航天版进入落日七号存档时彻底卸载欧罗巴内容层与低温蒸馏塔 Eeloo 配方，杜绝双套工作台配方与欧罗巴原料串味；
+	 * 退出落日七号返回普通/航天版存档时自动恢复。
+	 */
+	public static synchronized void syncContentForCoreboundToggle(boolean machineTablesRebuilding) {
+		if(!initialized) return;
+		boolean wantContent = shouldEnableContent(active);
+		contentActive = wantContent;
+
+		if(machineTablesRebuilding) {
+			if(wantContent) {
+				EuropaContentRecipeRegistry.installVanillaOnly();
+			} else {
+				EuropaContentRecipeRegistry.uninstallVanillaOnly();
+				EuropaSpaceCompat.unregisterEelooCryoRecipe();
+				contentInstalled = false;
+			}
+			return;
+		}
+
+		if(wantContent && !contentInstalled) {
+			EuropaContentRecipeRegistry.installAll();
+			EuropaSpaceCompat.registerEelooCryoRecipe();
+			contentInstalled = true;
+			MakeNTMGreatAgain.LOG.info("[EuropaRecipes] Restored Tier 2 Europa content recipes after leaving Corebound save.");
+		} else if(!wantContent && contentInstalled) {
+			EuropaContentRecipeRegistry.uninstallAll();
+			EuropaSpaceCompat.unregisterEelooCryoRecipe();
+			contentInstalled = false;
+			MakeNTMGreatAgain.LOG.info("[EuropaRecipes] Suspended Tier 2 Europa content recipes while inside Corebound save.");
+		}
+	}
+
+	/**
+	 * 供 {@link com.makentmgreatagain.hook.RecipeSyncFallbackHook} 在调用 {@code SerializableRecipe.initialize()}
+	 * 之前原子同步欧罗巴存档身份与原版工作台/熔炉/进气机隐藏状态，避免整表重建后又被二次切换打断。
+	 */
+	public static synchronized void prepareActiveForRebuild(boolean enable) {
+		active = enable;
+		boolean wantContent = shouldEnableContent(enable);
+		contentActive = wantContent;
+
+		if(wantContent) {
+			EuropaContentRecipeRegistry.installVanillaOnly();
+		} else {
+			EuropaContentRecipeRegistry.uninstallVanillaOnly();
+			EuropaSpaceCompat.unregisterEelooCryoRecipe();
+		}
+		contentInstalled = false;
+
+		if(enable && !startInstalled) {
+			hideVanillaIntakeRecipes();
+		} else if(!enable && startInstalled) {
+			if(!com.makentmgreatagain.corebound.CoreboundSaveRecipeController.isActive()) {
+				restoreVanillaIntakeRecipes();
+			} else {
+				HIDDEN_VANILLA_RECIPES.clear();
+			}
+		}
+		SHREDDER_BACKUP.clear();
+		ADDED_CHEM_IDS.clear();
+		ADDED_MIXER.clear();
+		startInstalled = false;
+	}
+
 	/** 启用或关闭欧罗巴存档专属状态（幂等安全，可由服务端世界加载、停服、客户端同步包与断连事件调用）。 */
 	public static synchronized void setActive(boolean enable) {
 		active = enable;
-		boolean wantContent = EuropaSpaceCompat.isSpaceModLoaded() || enable;
+		boolean wantContent = shouldEnableContent(enable);
 		contentActive = wantContent;
 
 		boolean changed = false;
@@ -154,11 +229,13 @@ public final class EuropaSaveRecipeController {
 		// Tier 2：欧罗巴专属内容层
 		if(wantContent && !contentInstalled) {
 			EuropaContentRecipeRegistry.installAll();
+			EuropaSpaceCompat.registerEelooCryoRecipe();
 			contentInstalled = true;
 			changed = true;
 			MakeNTMGreatAgain.LOG.info("[EuropaRecipes] Activated Tier 2 Europa content recipes.");
 		} else if(!wantContent && contentInstalled) {
 			EuropaContentRecipeRegistry.uninstallAll();
+			EuropaSpaceCompat.unregisterEelooCryoRecipe();
 			contentInstalled = false;
 			changed = true;
 			MakeNTMGreatAgain.LOG.info("[EuropaRecipes] Deactivated Tier 2 Europa content recipes.");
@@ -187,7 +264,7 @@ public final class EuropaSaveRecipeController {
 		// 启动早期 HBM 建表阶段尚未完成 RecipeLedger 对账，留待 postInit 的 syncInitialState() 统一挂载
 		if(!initialized) return;
 
-		boolean wantContent = EuropaSpaceCompat.isSpaceModLoaded() || active;
+		boolean wantContent = shouldEnableContent(active);
 		contentActive = wantContent;
 
 		// 1) Tier 2 按表重建/清理
@@ -217,10 +294,17 @@ public final class EuropaSaveRecipeController {
 	public static synchronized void reapplyAfterFullInitialize() {
 		if(!initialized) return;
 
-		boolean wantContent = EuropaSpaceCompat.isSpaceModLoaded() || active;
+		boolean wantContent = shouldEnableContent(active);
 		contentActive = wantContent;
 
 		EuropaContentRecipeRegistry.reapplyAfterFullInitialize(wantContent);
+		if(wantContent) {
+			EuropaContentRecipeRegistry.installVanillaOnly();
+			EuropaSpaceCompat.registerEelooCryoRecipe();
+		} else {
+			EuropaContentRecipeRegistry.uninstallVanillaOnly();
+			EuropaSpaceCompat.unregisterEelooCryoRecipe();
+		}
 		contentInstalled = wantContent;
 
 		SHREDDER_BACKUP.clear();

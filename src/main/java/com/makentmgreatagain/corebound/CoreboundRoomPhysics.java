@@ -8,7 +8,9 @@ import java.util.List;
 
 import api.hbm.tile.IHeatSource;
 import com.hbm.blocks.ModBlocks;
+import com.hbm.blocks.generic.BlockNTMGlass;
 import com.hbm.blocks.generic.BlockNTMGlassCT;
+import com.hbm.blocks.generic.BlockNTMGlassPane;
 import com.hbm.inventory.UpgradeManagerNT;
 import com.hbm.inventory.fluid.FluidType;
 import com.hbm.inventory.fluid.Fluids;
@@ -260,7 +262,8 @@ public final class CoreboundRoomPhysics {
 		if(y >= 110) return true; // L1–L2 无材质耐压门槛
 
 		// 强化/特种玻璃均达标；普通原版玻璃与染色玻璃在 L3–L4 深地高压下判渗漏
-		if(b instanceof BlockErbiumGlass || b instanceof BlockNTMGlassCT
+		if(b instanceof BlockErbiumGlass || b instanceof BlockNTMGlass || b instanceof BlockNTMGlassCT
+				|| b instanceof BlockNTMGlassPane
 				|| b instanceof BlockAlexandriteGlassPane || b instanceof BlockErbiumGlassPane) {
 			return true;
 		}
@@ -463,7 +466,8 @@ public final class CoreboundRoomPhysics {
 		if(delta < -25.0F) delta = -25.0F;
 		else if(delta > 35.0F) delta = 35.0F;
 		float res = base + delta;
-		return res < 16.0F ? 16.0F : res;
+		float floor = Math.max(0.0F, Math.min(16.0F, room.getActiveCoolingFloorTempC()));
+		return res < floor ? floor : res;
 	}
 
 	/**

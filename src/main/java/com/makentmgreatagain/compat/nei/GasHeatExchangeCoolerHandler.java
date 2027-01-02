@@ -47,10 +47,14 @@ public class GasHeatExchangeCoolerHandler extends TemplateRecipeHandler {
 					? new PositionedStack(ItemFluidIcon.make(new FluidStack(e.output, e.baseOutputPerTick * 20)), 110, 24)
 					: null;
 			this.machine = new PositionedStack(new ItemStack(ModBlocks.machine_gas_heat_exchange_cooler), MACHINE_X, MACHINE_Y);
-			this.headerLine = I18nUtil.resolveKey("nei.gas_cooler.temp_req_fmt",
-					Math.round(e.minStartTempC), Math.round(e.minFloorTempC), String.format(Locale.US, "%,d", e.powerPerTick));
+			this.headerLine = e.maxOperatingTempC > 0.0F
+					? I18nUtil.resolveKey("nei.gas_cooler.temp_req_max_fmt",
+							Math.round(e.minStartTempC), Math.round(e.minFloorTempC), Math.round(e.maxOperatingTempC))
+					: I18nUtil.resolveKey("nei.gas_cooler.temp_req_inf_fmt",
+							Math.round(e.minStartTempC), Math.round(e.minFloorTempC));
 			this.coolingLine = I18nUtil.resolveKey("nei.gas_cooler.cooling_range_fmt",
-					Math.round(e.minIndoorCoolingC), Math.round(e.maxIndoorCoolingC));
+					Math.round(e.minIndoorCoolingC), Math.round(e.maxIndoorCoolingC),
+					String.format(Locale.US, "%,d", e.powerPerTick));
 		}
 
 		public CoolerCachedRecipe(SolidCoolantEntry e) {
@@ -63,10 +67,14 @@ public class GasHeatExchangeCoolerHandler extends TemplateRecipeHandler {
 				this.output = null;
 			}
 			this.machine = new PositionedStack(new ItemStack(ModBlocks.machine_gas_heat_exchange_cooler), MACHINE_X, MACHINE_Y);
-			this.headerLine = I18nUtil.resolveKey("nei.gas_cooler.temp_req_fmt",
-					Math.round(e.minStartTempC), Math.round(e.minFloorTempC), String.format(Locale.US, "%,d", e.powerPerTick));
+			this.headerLine = e.maxOperatingTempC > 0.0F
+					? I18nUtil.resolveKey("nei.gas_cooler.temp_req_max_fmt",
+							Math.round(e.minStartTempC), Math.round(e.minFloorTempC), Math.round(e.maxOperatingTempC))
+					: I18nUtil.resolveKey("nei.gas_cooler.temp_req_inf_fmt",
+							Math.round(e.minStartTempC), Math.round(e.minFloorTempC));
 			this.coolingLine = I18nUtil.resolveKey("nei.gas_cooler.cooling_range_fmt",
-					Math.round(e.minIndoorCoolingC), Math.round(e.maxIndoorCoolingC));
+					Math.round(e.minIndoorCoolingC), Math.round(e.maxIndoorCoolingC),
+					String.format(Locale.US, "%,d", e.powerPerTick));
 		}
 
 		@Override

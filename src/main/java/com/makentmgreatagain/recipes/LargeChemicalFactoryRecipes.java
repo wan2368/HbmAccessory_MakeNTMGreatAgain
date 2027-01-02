@@ -192,20 +192,41 @@ public class LargeChemicalFactoryRecipes extends ChemicalPlantRecipes {
 		}
 		int mixIndex = 0;
 		int mixDupSkipped = 0;
-		for(java.util.Map.Entry<FluidType, com.hbm.inventory.recipes.MixerRecipes.MixerRecipe[]> entry
-				: com.hbm.inventory.recipes.MixerRecipes.recipes.entrySet()) {
+		java.util.Map<String, Integer> mixerIdCounts = new java.util.HashMap<String, Integer>();
+		// 按流体名称稳定排序遍历，杜绝跨 JVM HashMap 遍历顺序差异
+		List<java.util.Map.Entry<FluidType, com.hbm.inventory.recipes.MixerRecipes.MixerRecipe[]>> sortedMixerEntries =
+				new ArrayList<java.util.Map.Entry<FluidType, com.hbm.inventory.recipes.MixerRecipes.MixerRecipe[]>>(
+						com.hbm.inventory.recipes.MixerRecipes.recipes.entrySet());
+		java.util.Collections.sort(sortedMixerEntries,
+				new java.util.Comparator<java.util.Map.Entry<FluidType, com.hbm.inventory.recipes.MixerRecipes.MixerRecipe[]>>() {
+					@Override
+					public int compare(
+							java.util.Map.Entry<FluidType, com.hbm.inventory.recipes.MixerRecipes.MixerRecipe[]> a,
+							java.util.Map.Entry<FluidType, com.hbm.inventory.recipes.MixerRecipes.MixerRecipe[]> b) {
+						String na = (a.getKey() != null && a.getKey().getName() != null) ? a.getKey().getName() : "";
+						String nb = (b.getKey() != null && b.getKey().getName() != null) ? b.getKey().getName() : "";
+						return na.compareTo(nb);
+					}
+				});
+		for(java.util.Map.Entry<FluidType, com.hbm.inventory.recipes.MixerRecipes.MixerRecipe[]> entry : sortedMixerEntries) {
 			if(entry.getKey() == null || entry.getValue() == null) continue;
+			String outKey = (entry.getKey().getName() != null && !entry.getKey().getName().isEmpty())
+					? entry.getKey().getName().toLowerCase(java.util.Locale.US)
+					: String.valueOf(entry.getKey().getID());
 			int subIndex = 0;
 			for(com.hbm.inventory.recipes.MixerRecipes.MixerRecipe mix : entry.getValue()) {
 				if(mix == null) continue;
 				int legacyIdx = mixIndex++;
-				GenericRecipe converted = convertMixer(entry.getKey(), mix, subIndex++);
+				int legacySub = subIndex++;
+				GenericRecipe converted = convertMixer(entry.getKey(), mix, mixerIdCounts);
 				String sig = buildSignature(converted);
 				if(!existingSignatures.add(sig)) {
 					mixDupSkipped++;
 					continue;
 				}
+				// 兼容老存档：将旧版顺序下标 ID 映射到新的内容哈希稳定 ID
 				this.legacySolidFuelNames.put("makentmgreatagain.mixer." + legacyIdx, converted.getInternalName());
+				this.legacySolidFuelNames.put("makentmgreatagain.mixer." + outKey + "." + legacySub, converted.getInternalName());
 				if(!RecipeRegistrar.add(this, converted)) skipped++;
 			}
 		}
@@ -340,19 +361,14 @@ public class LargeChemicalFactoryRecipes extends ChemicalPlantRecipes {
 	}
 
 	/**
-	 * 搅拌机配方 → 大化工配方。
-	 *
-	 * <p>搅拌机是「两流体 + 一固体 → 一流体」，正好落在大化工的
-	 * 2 流体输入 + 1 物品输入 + 1 流体输出范围内。转换后<b>不需要热量</b>，
-	 * 只耗电，与搅拌机本体的行为一致。</p>
+	 * 搅拌机配方 → 大化工配方（采用基于输入/输出内容的 64-bit FNV-1a 稳定哈希 ID，
+	 * 彻底杜绝长流程/欧罗巴/落日七号动态增删搅拌机配方时双端下标串号）。
 	 */
 	private static GenericRecipe convertMixer(FluidType outputType,
-			com.hbm.inventory.recipes.MixerRecipes.MixerRecipe mix, int subIndex) {
+			com.hbm.inventory.recipes.MixerRecipes.MixerRecipe mix, java.util.Map<String, Integer> usedCounts) {
 
-		String outKey = (outputType.getName() != null && !outputType.getName().isEmpty())
-				? outputType.getName().toLowerCase(java.util.Locale.US)
-				: String.valueOf(outputType.getID());
-		HeatChemicalRecipe recipe = new HeatChemicalRecipe("makentmgreatagain.mixer." + outKey + "." + subIndex, MIXER_HEAT);
+		String id = buildMixerStableId(outputType, mix, usedCounts);
+		HeatChemicalRecipe recipe = new HeatChemicalRecipe(id, MIXER_HEAT);
 		recipe.setup(Math.max(1, mix.processTime), MIXER_POWER);
 
 		if(mix.solidInput != null) recipe.inputItems(mix.solidInput);
@@ -366,6 +382,37 @@ public class LargeChemicalFactoryRecipes extends ChemicalPlantRecipes {
 		recipe.setIcon(com.hbm.items.machine.ItemFluidIcon.make(new com.hbm.inventory.FluidStack(outputType, mix.output)));
 
 		return recipe;
+	}
+
+	private static String buildMixerStableId(FluidType outputType,
+			com.hbm.inventory.recipes.MixerRecipes.MixerRecipe mix, java.util.Map<String, Integer> usedCounts) {
+		String outKey = (outputType.getName() != null && !outputType.getName().isEmpty())
+				? outputType.getName().toLowerCase(java.util.Locale.US)
+				: String.valueOf(outputType.getID());
+
+		GenericRecipe tmp = new GenericRecipe("tmp");
+		if(mix.solidInput != null) tmp.inputItems(mix.solidInput);
+		java.util.List<com.hbm.inventory.FluidStack> ins = new java.util.ArrayList<com.hbm.inventory.FluidStack>();
+		if(mix.input1 != null) ins.add(mix.input1);
+		if(mix.input2 != null) ins.add(mix.input2);
+		if(!ins.isEmpty()) tmp.inputFluids(ins.toArray(new com.hbm.inventory.FluidStack[ins.size()]));
+		tmp.outputFluids(new com.hbm.inventory.FluidStack(outputType, mix.output));
+
+		String sig = buildSignature(tmp) + "|D=" + Math.max(1, mix.processTime);
+		long h = 0xcbf29ce484222325L; // 64-bit FNV-1a，跨 JVM 与双端严格确定
+		for(int i = 0; i < sig.length(); i++) {
+			h ^= sig.charAt(i);
+			h *= 0x100000001b3L;
+		}
+		String base = "makentmgreatagain.mixer." + outKey + "." + Long.toHexString(h);
+		Integer prev = usedCounts.get(base);
+		if(prev == null) {
+			usedCounts.put(base, Integer.valueOf(1));
+			return base;
+		}
+		int next = prev.intValue() + 1;
+		usedCounts.put(base, Integer.valueOf(next));
+		return base + "." + next;
 	}
 
 	/**

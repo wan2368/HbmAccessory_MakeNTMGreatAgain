@@ -61,8 +61,9 @@ public class TileEntityGasHeatExchangeCooler extends TileEntityMachineBase
 	public static final byte BLOCKED_MIXED        = 2; // 流体与物品混放，双轨禁止运行
 	public static final byte BLOCKED_NO_POWER     = 3;
 	public static final byte BLOCKED_TEMP_TOO_LOW = 4; // 实时环境温度低于 45°C 或低于介质所需门槛
-	public static final byte BLOCKED_NO_INPUT     = 5;
-	public static final byte BLOCKED_OUT_FULL     = 6;
+	public static final byte BLOCKED_NO_INPUT      = 5;
+	public static final byte BLOCKED_OUT_FULL      = 6;
+	public static final byte BLOCKED_TEMP_TOO_HIGH = 7; // 环境超过当前冷媒最高耐热上限，需换更高阶冷媒
 
 	public long power;
 	public final FluidTank[] tanks = new FluidTank[2];
@@ -75,6 +76,7 @@ public class TileEntityGasHeatExchangeCooler extends TileEntityMachineBase
 	public float ambientTempC = 22.0F;
 	public float requiredTempC = GasHeatExchangeCoolerRecipes.MIN_OPERATING_TEMP_C;
 	public float floorTempC = 16.0F;
+	public float maxTempC = 0.0F; // <=0 表示无上限
 	public float animProgress;     // 0.0..100.0，驱动 GUI 换热火焰箭头动画（暂停时原地定格）
 	public float animRatePerTick;  // 当前每 tick 进度步长（供客户端 60 FPS 平滑插值，停机为 0）
 
@@ -333,6 +335,7 @@ public class TileEntityGasHeatExchangeCooler extends TileEntityMachineBase
 		byte blocked = BLOCKED_NONE;
 		float reqTemp = GasHeatExchangeCoolerRecipes.MIN_OPERATING_TEMP_C;
 		float floorTemp = 16.0F;
+		float maxTemp = 0.0F;
 		float indoorC = 0.0F;
 		float outdoorC = 0.0F;
 		float stepRate = 0.0F;
@@ -358,31 +361,37 @@ public class TileEntityGasHeatExchangeCooler extends TileEntityMachineBase
 			} else {
 				reqTemp = curFluidEntry.minStartTempC;
 				floorTemp = curFluidEntry.minFloorTempC;
-				// 启停滞回：未运行须达到 minStartTempC 启动，运行中压回 minFloorTempC 以下才进入保温待机
-				boolean tempOk = (wasOn && this.activeMode == MODE_FLUID)
-						? (this.ambientTempC > floorTemp)
+				maxTemp = curFluidEntry.maxOperatingTempC;
+				boolean wasFluidOn = (wasOn && this.activeMode == MODE_FLUID);
+				boolean overMaxTemp = curFluidEntry.isOverMaxTemp(this.ambientTempC, wasFluidOn);
+				// 启停滞回：未运行须达到 minStartTempC 启动；运行中稳定维持在 floorTemp（0°C 极限不闪烁），跌破底线 0.5°C 才待机
+				boolean tempOk = wasFluidOn
+						? (this.ambientTempC >= floorTemp - 0.5F)
 						: (this.ambientTempC >= reqTemp);
-				if(!tempOk) {
+				if(overMaxTemp) {
+					// 高温下低阶冷媒热失效停机（不锁接口不清进度，换入更高阶冷媒立即恢复）
+					blocked = BLOCKED_TEMP_TOO_HIGH;
+				} else if(!tempOk) {
 					blocked = BLOCKED_TEMP_TOO_LOW;
 				} else if(this.power < curFluidEntry.powerPerTick) {
 					blocked = BLOCKED_NO_POWER;
 				} else {
-					float effTempForRate = Math.max(reqTemp, this.ambientTempC);
-					float rateMult = curFluidEntry.evalRateMultiplier(effTempForRate);
-					int reqIn = Math.max(curFluidEntry.baseInputPerTick, Math.round(curFluidEntry.baseInputPerTick * rateMult));
-					int prodOut = Math.max(curFluidEntry.baseOutputPerTick, Math.round(curFluidEntry.baseOutputPerTick * rateMult));
-					// 罐内剩余不足加速档时平滑退回基础单步量，避免最后几 mB 卡死
-					if(tanks[0].getFill() < reqIn) {
-						reqIn = curFluidEntry.baseInputPerTick;
-						prodOut = curFluidEntry.baseOutputPerTick;
+					// 转化效率与进度条严格和当前环境温度挂钩（越热越快，趋近 0°C 平缓放慢维持冷量）
+					float rateMult = curFluidEntry.evalRateMultiplier(this.ambientTempC);
+					double ratio = (double) curFluidEntry.baseOutputPerTick / (double) curFluidEntry.baseInputPerTick;
+					int reqIn = Math.max(1, Math.round(curFluidEntry.baseInputPerTick * rateMult));
+					int avail = tanks[0].getFill();
+					if(avail > 0 && avail < reqIn) {
+						reqIn = avail;
 					}
-					if(tanks[0].getFill() < reqIn) {
+					int prodOut = Math.max(1, (int) Math.round(reqIn * ratio));
+					if(avail < reqIn) {
 						blocked = BLOCKED_NO_INPUT;
 					} else if(isAnyOutputFull() || !canAcceptFluidOutput(curFluidEntry.output, prodOut)) {
 						blocked = BLOCKED_OUT_FULL;
 					} else {
 						this.power -= curFluidEntry.powerPerTick;
-						tanks[0].setFill(tanks[0].getFill() - reqIn);
+						tanks[0].setFill(avail - reqIn);
 						if(tanks[1].getTankType() != curFluidEntry.output) {
 							tanks[1].setTankType(curFluidEntry.output);
 							tanks[1].setFill(0);
@@ -390,9 +399,9 @@ public class TileEntityGasHeatExchangeCooler extends TileEntityMachineBase
 						tanks[1].setFill(Math.min(TANK_CAPACITY, tanks[1].getFill() + prodOut));
 						ran = true;
 						mode = MODE_FLUID;
-						indoorC = curFluidEntry.evalIndoorCoolingC(effTempForRate);
-						outdoorC = curFluidEntry.evalOutdoorCoolingC(effTempForRate);
-						stepRate = Math.max(1.5F, 2.6F * rateMult);
+						indoorC = curFluidEntry.evalIndoorCoolingC(this.ambientTempC);
+						outdoorC = curFluidEntry.evalOutdoorCoolingC(this.ambientTempC);
+						stepRate = Math.max(0.65F, 2.6F * rateMult);
 						this.animProgress = (this.animProgress + stepRate) % 100.0F;
 					}
 				}
@@ -417,11 +426,17 @@ public class TileEntityGasHeatExchangeCooler extends TileEntityMachineBase
 			} else {
 				reqTemp = solid.minStartTempC;
 				floorTemp = solid.minFloorTempC;
+				maxTemp = solid.maxOperatingTempC;
 				this.solidDuration = solid.baseDurationTicks;
-				boolean tempOk = (wasOn && this.activeMode == MODE_SOLID)
-						? (this.ambientTempC > floorTemp)
+				boolean wasSolidOn = (wasOn && this.activeMode == MODE_SOLID);
+				boolean overMaxTemp = solid.isOverMaxTemp(this.ambientTempC, wasSolidOn);
+				boolean tempOk = wasSolidOn
+						? (this.ambientTempC >= floorTemp - 0.5F)
 						: (this.ambientTempC >= reqTemp);
-				if(!tempOk) {
+				if(overMaxTemp) {
+					// 高温下低阶固态冷媒热失效停机（原地保留进度，换高阶冷媒继续）
+					blocked = BLOCKED_TEMP_TOO_HIGH;
+				} else if(!tempOk) {
 					// 低温暂停：原地保留已加工进度，等温度回升继续跑
 					blocked = BLOCKED_TEMP_TOO_LOW;
 				} else if(this.power < solid.powerPerTick) {
@@ -431,13 +446,13 @@ public class TileEntityGasHeatExchangeCooler extends TileEntityMachineBase
 					blocked = BLOCKED_OUT_FULL;
 				} else {
 					this.power -= solid.powerPerTick;
-					float effTempForRate = Math.max(reqTemp, this.ambientTempC);
-					float spd = solid.evalSpeedMultiplier(effTempForRate);
+					// 固态相变转化效率与进度条严格和当前环境温度挂钩（高温快、趋近 0°C 平缓变慢）
+					float spd = solid.evalSpeedMultiplier(this.ambientTempC);
 					this.solidProgress += spd;
 					ran = true;
 					mode = MODE_SOLID;
-					indoorC = solid.evalIndoorCoolingC(effTempForRate);
-					outdoorC = solid.evalOutdoorCoolingC(effTempForRate);
+					indoorC = solid.evalIndoorCoolingC(this.ambientTempC);
+					outdoorC = solid.evalOutdoorCoolingC(this.ambientTempC);
 					stepRate = (spd * 100.0F) / Math.max(1, solid.baseDurationTicks);
 					this.animProgress = Math.min(100.0F, (this.solidProgress * 100.0F) / Math.max(1, solid.baseDurationTicks));
 					if(this.solidProgress >= solid.baseDurationTicks) {
@@ -479,6 +494,7 @@ public class TileEntityGasHeatExchangeCooler extends TileEntityMachineBase
 		this.blockedReason = blocked;
 		this.requiredTempC = reqTemp;
 		this.floorTempC = floorTemp;
+		this.maxTempC = maxTemp;
 		this.animRatePerTick = ran ? stepRate : 0.0F;
 
 		if(!ran) {
@@ -512,7 +528,8 @@ public class TileEntityGasHeatExchangeCooler extends TileEntityMachineBase
 		boolean stateChanged = (this.isOn != this.lastSyncedOn)
 				|| (this.activeMode != this.lastSyncedMode)
 				|| (this.blockedReason != this.lastSyncedBlocked);
-		long period = this.isOn ? 2L : 10L;
+		// 运行态 5 Hz 同步配合客户端 animRatePerTick 60 FPS 插值，兼顾丝滑进度条与多人服低带宽
+		long period = this.isOn ? 4L : 10L;
 		if(stateChanged || (worldObj.getTotalWorldTime() % period) == 0L) {
 			this.lastSyncedOn = this.isOn;
 			this.lastSyncedMode = this.activeMode;
@@ -561,6 +578,7 @@ public class TileEntityGasHeatExchangeCooler extends TileEntityMachineBase
 		buf.writeFloat(this.ambientTempC);
 		buf.writeFloat(this.requiredTempC);
 		buf.writeFloat(this.floorTempC);
+		buf.writeFloat(this.maxTempC);
 		buf.writeFloat(this.animProgress);
 		buf.writeFloat(this.animRatePerTick);
 	}
@@ -580,6 +598,7 @@ public class TileEntityGasHeatExchangeCooler extends TileEntityMachineBase
 		this.ambientTempC = buf.readFloat();
 		this.requiredTempC = buf.readFloat();
 		this.floorTempC = buf.readFloat();
+		this.maxTempC = buf.readFloat();
 		this.animProgress = buf.readFloat();
 		this.animRatePerTick = buf.readFloat();
 		boolean wrappedSolid = this.isOn && prevOn && this.activeMode == MODE_SOLID
@@ -597,6 +616,8 @@ public class TileEntityGasHeatExchangeCooler extends TileEntityMachineBase
 		this.power = nbt.getLong("power");
 		this.tanks[0].readFromNBT(nbt, "tankIn");
 		this.tanks[1].readFromNBT(nbt, "tankOut");
+		this.isOn = nbt.getBoolean("isOn");
+		this.activeMode = nbt.getByte("activeMode");
 		this.solidProgress = nbt.getFloat("solidProgress");
 		this.solidDuration = nbt.hasKey("solidDuration") ? Math.max(1, nbt.getInteger("solidDuration")) : 100;
 		this.animProgress = nbt.getFloat("animProgress");
@@ -611,6 +632,8 @@ public class TileEntityGasHeatExchangeCooler extends TileEntityMachineBase
 		nbt.setLong("power", this.power);
 		this.tanks[0].writeToNBT(nbt, "tankIn");
 		this.tanks[1].writeToNBT(nbt, "tankOut");
+		nbt.setBoolean("isOn", this.isOn);
+		nbt.setByte("activeMode", this.activeMode);
 		nbt.setFloat("solidProgress", this.solidProgress);
 		nbt.setInteger("solidDuration", this.solidDuration);
 		nbt.setFloat("animProgress", this.animProgress);

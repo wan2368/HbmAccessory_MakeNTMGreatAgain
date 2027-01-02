@@ -1016,8 +1016,8 @@ public final class LongProcessFluidHook {
 
         long now = world.getTotalWorldTime();
 
-        // 1) 仅气态高危流体在欧罗巴 / 航天版密闭室内按 1:1 mB 排入室内大气；液态（硫酸/水银/核废液等）绝不进大气，直接走下方酸蚀/辐射/毒雾事故惩罚
-        if (EuropaRoomAtmosphere.isAtmosphericGasFluid(type)) {
+        // 1) 仅纯气态高危流体在欧罗巴 / 航天版密闭室内按 1:1 mB 排入室内大气；液态（含液氧/硫酸/水银/核废液等）绝不进大气
+        if (EuropaRoomAtmosphere.isStrictGaseousFluid(type)) {
             EuropaRoomAtmosphere room = resolveCachedHazardRoom(world, mouthX, mouthY, mouthZ, now);
             if (room != null && room.injectVentGasUnlimited(type, (float) toSpill)) {
                 return;
@@ -1554,8 +1554,8 @@ public final class LongProcessFluidHook {
     public static void releaseHazardousSpill(World world, int x, int y, int z, FluidType type, FluidTank tank, int amountMb) {
         if (world == null || world.isRemote || type == null || type == Fluids.NONE || amountMb <= 0) return;
         try {
-            // 仅气态高危流体在密闭室内排入大气；液态残液/破罐直接走 HBM 原生 SPILL 泄露
-            if (EuropaRoomAtmosphere.isAtmosphericGasFluid(type)) {
+            // 仅纯气态高危流体在密闭室内排入大气；液态残液/破罐直接走 HBM 原生 SPILL 泄露
+            if (EuropaRoomAtmosphere.isStrictGaseousFluid(type)) {
                 EuropaRoomAtmosphere room = findOrActivateSealedRoom(world, x, y, z);
                 if (room != null && room.injectVentGasUnlimited(type, (float) amountMb)) {
                     return;

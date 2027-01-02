@@ -44,9 +44,14 @@ public class ServerAuthoritySyncPacket implements IMessage {
 	public boolean enableExpensiveMode;
 	public boolean enableLBSM;
 	public boolean enableLBSMUnlockAnvil;
+	/** HBM LBSM 全部 11 个子开关位掩码（与 enableLBSM 一并同步；开启长流程/528 时强制全关）。 */
+	public int lbsmSubFlags;
 
-	// 服务端铁砧构造配方表条目数自检（用于联机校验双端索引对齐）
+	// 服务端存档模式与铁砧构造配方表条目数+有序哈希自检（用于联机校验双端下标 100% 对齐）
+	public boolean saveEuropa;
+	public boolean saveCorebound;
 	public int serverAnvilRecipeCount;
+	public int serverAnvilRecipeHash;
 
 	// MNGA RecipeLedger
 	public boolean ledgerForceUpgrade;
@@ -54,7 +59,38 @@ public class ServerAuthoritySyncPacket implements IMessage {
 
 	public ServerAuthoritySyncPacket() {}
 
+	public static int packLbsmSubFlags() {
+		int mask = 0;
+		if(GeneralConfig.enableLBSMShorterDecay)          mask |= (1 << 0);
+		if(GeneralConfig.enableLBSMSimpleArmorRecipes)    mask |= (1 << 1);
+		if(GeneralConfig.enableLBSMSimpleToolRecipes)     mask |= (1 << 2);
+		if(GeneralConfig.enableLBSMSimpleAlloy)           mask |= (1 << 3);
+		if(GeneralConfig.enableLBSMSimpleChemsitry)       mask |= (1 << 4);
+		if(GeneralConfig.enableLBSMSimpleCentrifuge)      mask |= (1 << 5);
+		if(GeneralConfig.enableLBSMUnlockAnvil)           mask |= (1 << 6);
+		if(GeneralConfig.enableLBSMSimpleCrafting)        mask |= (1 << 7);
+		if(GeneralConfig.enableLBSMSimpleMedicineRecipes) mask |= (1 << 8);
+		if(GeneralConfig.enableLBSMSafeCrates)            mask |= (1 << 9);
+		if(GeneralConfig.enableLBSMSafeMEDrives)          mask |= (1 << 10);
+		return mask;
+	}
+
+	public static void applyLbsmSubFlags(int mask) {
+		GeneralConfig.enableLBSMShorterDecay          = (mask & (1 << 0)) != 0;
+		GeneralConfig.enableLBSMSimpleArmorRecipes    = (mask & (1 << 1)) != 0;
+		GeneralConfig.enableLBSMSimpleToolRecipes     = (mask & (1 << 2)) != 0;
+		GeneralConfig.enableLBSMSimpleAlloy           = (mask & (1 << 3)) != 0;
+		GeneralConfig.enableLBSMSimpleChemsitry       = (mask & (1 << 4)) != 0;
+		GeneralConfig.enableLBSMSimpleCentrifuge      = (mask & (1 << 5)) != 0;
+		GeneralConfig.enableLBSMUnlockAnvil           = (mask & (1 << 6)) != 0;
+		GeneralConfig.enableLBSMSimpleCrafting        = (mask & (1 << 7)) != 0;
+		GeneralConfig.enableLBSMSimpleMedicineRecipes = (mask & (1 << 8)) != 0;
+		GeneralConfig.enableLBSMSafeCrates            = (mask & (1 << 9)) != 0;
+		GeneralConfig.enableLBSMSafeMEDrives          = (mask & (1 << 10)) != 0;
+	}
+
 	public static ServerAuthoritySyncPacket captureFromServer() {
+		GlobalConfig.enforceLongProcessDisablesLBSM();
 		ServerAuthoritySyncPacket pkt = new ServerAuthoritySyncPacket();
 		pkt.longProcessMode = GlobalConfig.longProcessMode;
 		pkt.structureSunsetSixTestMode = GlobalConfig.structureSunsetSixTestMode;
@@ -69,8 +105,12 @@ public class ServerAuthoritySyncPacket implements IMessage {
 		pkt.enableExpensiveMode = GeneralConfig.enableExpensiveMode;
 		pkt.enableLBSM = GeneralConfig.enableLBSM;
 		pkt.enableLBSMUnlockAnvil = GeneralConfig.enableLBSMUnlockAnvil;
+		pkt.lbsmSubFlags = packLbsmSubFlags();
+		pkt.saveEuropa = com.makentmgreatagain.europa.EuropaSaveRecipeController.isActive();
+		pkt.saveCorebound = com.makentmgreatagain.corebound.CoreboundMode.isServerSaveActive();
 		pkt.serverAnvilRecipeCount = com.hbm.inventory.recipes.anvil.AnvilRecipes.getConstruction() != null
 				? com.hbm.inventory.recipes.anvil.AnvilRecipes.getConstruction().size() : -1;
+		pkt.serverAnvilRecipeHash = RecipeSyncFallbackHook.computeAnvilConstructionHash();
 
 		pkt.ledgerForceUpgrade = RecipeLedger.get().isForceUpgrade();
 		Collection<String> disabled = RecipeLedger.get().getDisabledSnapshot();
@@ -98,7 +138,11 @@ public class ServerAuthoritySyncPacket implements IMessage {
 		enableExpensiveMode = buf.readBoolean();
 		enableLBSM = buf.readBoolean();
 		enableLBSMUnlockAnvil = buf.readBoolean();
+		lbsmSubFlags = buf.readInt();
+		saveEuropa = buf.readBoolean();
+		saveCorebound = buf.readBoolean();
 		serverAnvilRecipeCount = buf.readInt();
+		serverAnvilRecipeHash = buf.readInt();
 
 		ledgerForceUpgrade = buf.readBoolean();
 		int n = buf.readInt();
@@ -128,7 +172,11 @@ public class ServerAuthoritySyncPacket implements IMessage {
 		buf.writeBoolean(enableExpensiveMode);
 		buf.writeBoolean(enableLBSM);
 		buf.writeBoolean(enableLBSMUnlockAnvil);
+		buf.writeInt(lbsmSubFlags);
+		buf.writeBoolean(saveEuropa);
+		buf.writeBoolean(saveCorebound);
 		buf.writeInt(serverAnvilRecipeCount);
+		buf.writeInt(serverAnvilRecipeHash);
 
 		buf.writeBoolean(ledgerForceUpgrade);
 		int n = ledgerDisabled == null ? 0 : Math.min(ledgerDisabled.size(), MAX_DISABLED_ENTRIES);
@@ -154,7 +202,11 @@ public class ServerAuthoritySyncPacket implements IMessage {
 			final boolean enableExpensive = message.enableExpensiveMode;
 			final boolean enableLBSM = message.enableLBSM;
 			final boolean enableLBSMUnlockAnvil = message.enableLBSMUnlockAnvil;
+			final int lbsmSubFlags = message.lbsmSubFlags;
+			final boolean saveEuropa = message.saveEuropa;
+			final boolean saveCorebound = message.saveCorebound;
 			final int serverAnvilCount = message.serverAnvilRecipeCount;
+			final int serverAnvilHash = message.serverAnvilRecipeHash;
 			final boolean ledgerForceUpgrade = message.ledgerForceUpgrade;
 			final List<String> ledgerDisabledCopy = message.ledgerDisabled == null
 					? null : new ArrayList<String>(message.ledgerDisabled);
@@ -178,7 +230,11 @@ public class ServerAuthoritySyncPacket implements IMessage {
 							enableExpensive,
 							enableLBSM,
 							enableLBSMUnlockAnvil,
+							lbsmSubFlags,
+							saveEuropa,
+							saveCorebound,
 							serverAnvilCount,
+							serverAnvilHash,
 							ledgerForceUpgrade,
 							ledgerDisabledCopy);
 				}

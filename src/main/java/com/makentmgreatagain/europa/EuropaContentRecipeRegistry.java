@@ -225,6 +225,18 @@ public final class EuropaContentRecipeRegistry {
 		try { IndustrialFermenterRecipes.reload(); } catch(Throwable ignored) {}
 	}
 
+	/** 仅挂载 Tier 2 原版工作台与熔炉表（用于即将触发全表重建前的快速切换，避免重复操作 HBM 机器表）。 */
+	public static void installVanillaOnly() {
+		installCraftingRecipes();
+		installSmeltingRecipes();
+	}
+
+	/** 仅卸载 Tier 2 原版工作台与熔炉表（用于即将触发全表重建前的快速切换）。 */
+	public static void uninstallVanillaOnly() {
+		uninstallCraftingRecipes();
+		uninstallSmeltingRecipes();
+	}
+
 	/** 挂载全部 Tier 2 欧罗巴内容配方（21 张表）。 */
 	public static void installAll() {
 		installCraftingRecipes();

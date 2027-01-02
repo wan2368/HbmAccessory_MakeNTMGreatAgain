@@ -66,13 +66,11 @@ public final class CoreboundBlocks {
 	public static Block silicate_slag;
 	public static Block gas_cavity_rock;
 	public static Block sinter_terrace;
-	public static Block ringwoodite_vein_rock;
 
 	// L3 下地壳：高压石墨页岩裂谷与深地重金属/核素脉
 	public static Block graphite_shale;
 	public static Block heavy_metal_vein;
 	public static Block pitchblende_vein;
-	public static Block cracked_magma_crust;
 
 	// L4 核幔边界：地幔玄武岩、虚空应力晶洞与绝热建材
 	public static Block mantle_basalt;
@@ -183,9 +181,6 @@ public final class CoreboundBlocks {
 		sinter_terrace = register("corebound_sinter_terrace",
 				new BlockCoreboundSolid("corebound_sinter_terrace", Material.rock, Block.soundTypeStone, 5.5F, 24.0F, "pickaxe", 1, 0.0F));
 
-		ringwoodite_vein_rock = register("corebound_ringwoodite_vein_rock",
-				new BlockCoreboundSolid("corebound_ringwoodite_vein_rock", Material.rock, Block.soundTypeStone, 6.5F, 30.0F, "pickaxe", 1, 0.25F));
-
 		// L3
 		graphite_shale = register("corebound_graphite_shale",
 				new BlockCoreboundSolid("corebound_graphite_shale", Material.rock, Block.soundTypeStone, 8.5F, 45.0F, "pickaxe", 2, 0.0F));
@@ -199,9 +194,6 @@ public final class CoreboundBlocks {
 		pitchblende_vein = register("corebound_pitchblende_vein",
 				new BlockCoreboundSolid("corebound_pitchblende_vein", Material.rock, Block.soundTypeStone, 11.0F, 65.0F, "pickaxe", 2, 0.1875F));
 		OreDictionary.registerOre("oreCorePitchblende", pitchblende_vein);
-
-		cracked_magma_crust = register("corebound_cracked_magma_crust",
-				new BlockCoreboundSolid("corebound_cracked_magma_crust", Material.rock, Block.soundTypeStone, 9.0F, 50.0F, "pickaxe", 2, 0.35F));
 
 		// L4
 		mantle_basalt = register("corebound_mantle_basalt",

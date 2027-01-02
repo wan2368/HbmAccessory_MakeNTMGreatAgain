@@ -112,7 +112,7 @@ public final class GasCollectionTowerRecipes {
 
 		// ---- 一、湿法轨（7 条纯流体 → 流体，输入流体 100% 互斥零冲突） ----
 		addFluidRecipe("corebound_water_so2",         Fluids.WATER,    500, so2,                 250, 60, 1_500L);
-		addFluidRecipe("corebound_peroxide_sulfuric", Fluids.PEROXIDE, 500, Fluids.SULFURIC_ACID, 500, 40, 2_500L);
+		addFluidRecipe("corebound_peroxide_sulfuric", Fluids.PEROXIDE, 600, Fluids.SULFURIC_ACID, 500, 40, 2_500L);
 		addFluidRecipe("corebound_lye_sulfite",       Fluids.LYE,      500, sulfite,             500, 50, 2_000L);
 		addFluidRecipe("corebound_h2_syngas",         Fluids.HYDROGEN, 500, Fluids.SYNGAS,       600, 40, 2_500L);
 		addFluidRecipe("corebound_gas_reform",        Fluids.GAS,      400, Fluids.REFORMGAS,    600, 40, 2_500L);

@@ -2,14 +2,16 @@ package com.makentmgreatagain.recipes;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.HashSet;
-import java.util.Set;
 
 import com.hbm.blocks.machine.NTMAnvil;
 import com.hbm.inventory.RecipesCommon.AStack;
 import com.hbm.inventory.RecipesCommon.ComparableStack;
+import com.hbm.inventory.RecipesCommon.OreDictStack;
 import com.hbm.inventory.recipes.AssemblyMachineRecipes;
 import com.hbm.inventory.recipes.anvil.AnvilRecipes;
 import com.hbm.inventory.recipes.anvil.AnvilRecipes.AnvilConstructionRecipe;
@@ -28,13 +30,17 @@ import net.minecraft.item.ItemStack;
  *
  * <p>过滤：模具/锻模、板（装甲板除外）、线、管、壳、流体管道、警报声轨、稀土分解。
  * 等级池累计：tierN 含所有 tierLower <= N 的配方，暗黑砧含全部。</p>
+ *
+ * <p>所有转换配方均采用基于输入/输出与最低砧等级的 64-bit FNV-1a 内容哈希 ID（{@code mnga.anvil.h.*}），
+ * 并在每次重建前清空旧池条目；锻造模板直接对实时 {@code AnvilRecipes.getSmithing()} 幂等判重，
+ * 彻底根除联机同步、{@code /ntmreload} 与落日七号切档导致的模板消失或编号错位。</p>
  */
 public final class AnvilAssemblyTemplates {
 
     public static final String POOL_PREFIX = "mnga.anvil.";
     public static final String POOL_MURKY = POOL_PREFIX + "murky";
-
-    private static final Set<String> REGISTERED_TEMPLATE_KEYS = new HashSet<String>();
+    private static final String RECIPE_HASH_PREFIX = POOL_PREFIX + "h.";
+    private static final String RECIPE_LEGACY_PREFIX = POOL_PREFIX + "recipe.";
 
     private AnvilAssemblyTemplates() {
     }
@@ -45,15 +51,15 @@ public final class AnvilAssemblyTemplates {
             return;
         }
 
+        clearPreviousAnvilAssemblyRecipes();
+
         int added = 0;
         int skipped = 0;
+        Map<String, Integer> usedIdCounts = new HashMap<String, Integer>();
 
         for(int i = 0; i < AnvilRecipes.getConstruction().size(); i++) {
             AnvilConstructionRecipe recipe = AnvilRecipes.getConstruction().get(i);
             if(recipe == null) continue;
-
-            String name = POOL_PREFIX + "recipe." + i;
-            if(AssemblyMachineRecipes.INSTANCE.recipeNameMap.containsKey(name)) continue;
 
             try {
                 if(!eligible(recipe)) { skipped++; continue; }
@@ -65,6 +71,9 @@ public final class AnvilAssemblyTemplates {
                 readOutputs(recipe, stacks, chances);
 
                 if(stacks.isEmpty()) { skipped++; continue; }
+
+                String name = buildStableAnvilAssemblyId(recipe.tierLower, inputs, stacks, chances, usedIdCounts);
+                if(AssemblyMachineRecipes.INSTANCE.recipeNameMap.containsKey(name)) continue;
 
                 int level = levelOf(recipe.tierLower);
                 int duration = 100 + (level - 1) * 100;       // 5s + 5s/级
@@ -91,6 +100,74 @@ public final class AnvilAssemblyTemplates {
 
         MakeNTMGreatAgain.LOG.info("[MNGA] AnvilAssemblyTemplates: " + added
                 + " assembly recipes added, " + skipped + " skipped.");
+    }
+
+    /** 重建前清理旧的铁砧转换装配机配方及对应蓝图池列表，避免切档/重载后残留禁用配方或重复条目。 */
+    private static void clearPreviousAnvilAssemblyRecipes() {
+        for(int n = 1; n <= 8; n++) {
+            GenericRecipes.blueprintPools.remove(POOL_PREFIX + "tier" + n);
+        }
+        GenericRecipes.blueprintPools.remove(POOL_MURKY);
+
+        if(AssemblyMachineRecipes.INSTANCE == null || AssemblyMachineRecipes.INSTANCE.recipeOrderedList == null) return;
+        Iterator<GenericRecipe> it = AssemblyMachineRecipes.INSTANCE.recipeOrderedList.iterator();
+        while(it.hasNext()) {
+            GenericRecipe rec = it.next();
+            if(rec == null) continue;
+            String id = rec.getInternalName();
+            if(id != null && (id.startsWith(RECIPE_HASH_PREFIX) || id.startsWith(RECIPE_LEGACY_PREFIX))) {
+                it.remove();
+                AssemblyMachineRecipes.INSTANCE.recipeNameMap.remove(id);
+                GenericRecipes.nameToRecipeGlobal.remove(id);
+            }
+        }
+    }
+
+    /** 基于物品注册名（非易变数字 ID）、元数据、数量与最低砧等级生成跨 JVM 确定性 64-bit FNV-1a ID。 */
+    private static String buildStableAnvilAssemblyId(int tierLower, AStack[] inputs,
+            List<ItemStack> outputs, List<Float> chances, Map<String, Integer> usedCounts) {
+        List<String> inKeys = new ArrayList<String>(inputs.length);
+        for(int i = 0; i < inputs.length; i++) {
+            AStack a = inputs[i];
+            if(a == null) continue;
+            if(a instanceof OreDictStack) {
+                OreDictStack od = (OreDictStack) a;
+                inKeys.add("OD:" + od.name + "x" + od.stacksize);
+            } else if(a instanceof ComparableStack) {
+                ComparableStack cs = (ComparableStack) a;
+                String reg = cs.item != null ? String.valueOf(Item.itemRegistry.getNameForObject(cs.item)) : "null";
+                inKeys.add("CS:" + reg + ":" + cs.meta + "x" + cs.stacksize);
+            } else {
+                inKeys.add(a.toString());
+            }
+        }
+        Collections.sort(inKeys);
+
+        List<String> outKeys = new ArrayList<String>(outputs.size());
+        for(int i = 0; i < outputs.size(); i++) {
+            ItemStack st = outputs.get(i);
+            float ch = (i < chances.size() && chances.get(i) != null) ? chances.get(i).floatValue() : 1.0F;
+            if(st == null || st.getItem() == null) continue;
+            String reg = String.valueOf(Item.itemRegistry.getNameForObject(st.getItem()));
+            outKeys.add(reg + ":" + st.getItemDamage() + "x" + st.stackSize + "@" + Math.round(ch * 10000.0F));
+        }
+        Collections.sort(outKeys);
+
+        String sig = "T=" + tierLower + "|I=" + inKeys + "|O=" + outKeys;
+        long h = 0xcbf29ce484222325L;
+        for(int i = 0; i < sig.length(); i++) {
+            h ^= sig.charAt(i);
+            h *= 0x100000001b3L;
+        }
+        String base = RECIPE_HASH_PREFIX + Long.toHexString(h);
+        Integer prev = usedCounts.get(base);
+        if(prev == null) {
+            usedCounts.put(base, Integer.valueOf(1));
+            return base;
+        }
+        int next = prev.intValue() + 1;
+        usedCounts.put(base, Integer.valueOf(next));
+        return base + "." + next;
     }
 
     /** 读取 AnvilOutput 的 stack/chance。AnvilOutput 是包私有类，只能反射。 */
@@ -220,9 +297,12 @@ public final class AnvilAssemblyTemplates {
         return max < 1 ? 1 : Math.min(max, 64);
     }
 
-    /** 空模板 + 对应等级砧 → 该等级装配模板。任意砧都能敲（tier 0）。 */
+    /** 空模板 + 对应等级砧 → 该等级装配模板。直接对当前 AnvilRecipes.getSmithing() 实时判重，避免联机/重载清空后丢失。 */
     private static void addSmithingRecipes() {
-        if(AnvilRecipes.getSmithing() == null) return;
+        List<AnvilSmithingRecipe> smithing = AnvilRecipes.getSmithing();
+        if(smithing == null || ModItems.blank_template == null) return;
+
+        ItemStack blankProbe = new ItemStack(ModItems.blank_template);
 
         for(Map.Entry<Integer, List<NTMAnvil>> entry : NTMAnvil.tierMap.entrySet()) {
             int tier = entry.getKey();
@@ -232,17 +312,30 @@ public final class AnvilAssemblyTemplates {
                 if(anvil == null) continue;
 
                 ItemStack output = ItemBlueprints.make(pool);
+                ItemStack anvilProbe = new ItemStack(anvil);
+                if(hasSmithingRecipe(smithing, blankProbe, anvilProbe, output)) {
+                    continue;
+                }
+
                 AnvilSmithingRecipe recipe = new AnvilSmithingRecipe(
                         0,
                         output,
                         new ComparableStack(ModItems.blank_template),
                         new ComparableStack(anvil));
-
-                String key = tier + ":" + anvil.getUnlocalizedName();
-                if(REGISTERED_TEMPLATE_KEYS.add(key)) {
-                    AnvilRecipes.getSmithing().add(recipe);
-                }
+                smithing.add(recipe);
             }
         }
+    }
+
+    private static boolean hasSmithingRecipe(List<AnvilSmithingRecipe> smithing,
+            ItemStack leftProbe, ItemStack rightProbe, ItemStack expectedOut) {
+        for(int i = 0; i < smithing.size(); i++) {
+            AnvilSmithingRecipe r = smithing.get(i);
+            if(r == null) continue;
+            if(r.matches(leftProbe, rightProbe) && ItemStack.areItemStacksEqual(r.getSimpleOutput(), expectedOut)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

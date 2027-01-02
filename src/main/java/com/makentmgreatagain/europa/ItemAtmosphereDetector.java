@@ -260,10 +260,15 @@ public class ItemAtmosphereDetector extends Item {
 
 		if(res.isOversized()) {
 			world.playSoundAtEntity(player, "hbm:item.techBleep", 0.85F, 0.78F);
-			sendLeakHighlightPacket(player, dim, px, py, pz, res.leakX, res.leakY, res.leakZ,
-					res.leakBlocks, LEAK_HIGHLIGHT_DURATION_MS);
-			sendLine(player, EnumChatFormatting.GOLD, "item.atmosphere_detector.scan.oversized",
-					Integer.valueOf(res.leakX), Integer.valueOf(res.leakY), Integer.valueOf(res.leakZ));
+			if(res.leakBlocks != null && res.leakBlocks.length >= 3) {
+				sendLeakHighlightPacket(player, dim, px, py, pz, res.leakX, res.leakY, res.leakZ,
+						res.leakBlocks, LEAK_HIGHLIGHT_DURATION_MS);
+				sendLine(player, EnumChatFormatting.GOLD, "item.atmosphere_detector.scan.oversized",
+						Integer.valueOf(res.leakX), Integer.valueOf(res.leakY), Integer.valueOf(res.leakZ));
+			} else {
+				sendLeakHighlightPacket(player, dim, px, py, pz, px, py, pz, null, 0);
+				sendLine(player, EnumChatFormatting.GOLD, "item.atmosphere_detector.scan.oversized_open");
+			}
 			return;
 		}
 

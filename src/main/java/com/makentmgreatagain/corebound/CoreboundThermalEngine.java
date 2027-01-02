@@ -91,6 +91,7 @@ public final class CoreboundThermalEngine {
 	public static final float TNT_COOKOFF_TEMP_C  = 220.0F;
 	public static final float FLOOR_COOK_TEMP_C   = 150.0F;
 	public static final float WATER_BOIL_TEMP_C   = 100.0F;
+	public static final float FREEZE_TEMP_C       = 0.5F;
 	public static final float ICE_MELT_TEMP_C     = 30.0F;
 	public static final float CROP_SLOW_TEMP_C    = 45.0F;
 	public static final float CROP_WITHER_TEMP_C  = 65.0F;
@@ -731,7 +732,7 @@ public final class CoreboundThermalEngine {
 		if(radius < 1.0F || maxCoolingC <= 0.0F) return;
 		float clampedR = Math.min(24.0F, radius);
 		float clampedCool = Math.min(indoor ? 32.0F : 180.0F, maxCoolingC);
-		float clampedFloor = Math.max(-50.0F, minFloorTempC);
+		float clampedFloor = Math.max(0.0F, minFloorTempC);
 		long key = packPos(x, y, z);
 		long expire = world.getTotalWorldTime() + 60L;
 		LocalCoolerEntry ex = LOCAL_COOLERS.get(Long.valueOf(key));
@@ -796,8 +797,9 @@ public final class CoreboundThermalEngine {
 		}
 
 		float res = bulkTemp + delta;
-		float minFloor = (!LOCAL_COOLERS.isEmpty())
-				? getLowestLocalCoolerFloor(world, x, y, z, true, exCoolX, exCoolY, exCoolZ) : 16.0F;
+		float minFloor = Math.max(0.0F, (!LOCAL_COOLERS.isEmpty())
+				? getLowestLocalCoolerFloor(world, x, y, z, true, exCoolX, exCoolY, exCoolZ) : 16.0F);
+		if(bulkTemp <= 0.05F && delta <= 0.0F) return 0.0F;
 		return res < minFloor ? minFloor : res;
 	}
 
@@ -1369,17 +1371,27 @@ public final class CoreboundThermalEngine {
 		}
 		if(ty < 1 || ty > 254) return false;
 		float tempC = queryEffectiveTempC(world, tx, ty, tz);
-		if(tempC < WATER_BOIL_TEMP_C) return false;
-
-		emitSteamVaporization(world, tx, ty, tz, 1000.0F, 30.0F);
-		if(!player.capabilities.isCreativeMode) {
-			player.inventory.setInventorySlotContents(player.inventory.currentItem, new ItemStack(Items.bucket));
-			player.inventoryContainer.detectAndSendChanges();
+		if(tempC >= WATER_BOIL_TEMP_C) {
+			emitSteamVaporization(world, tx, ty, tz, 1000.0F, 30.0F);
+			if(!player.capabilities.isCreativeMode) {
+				player.inventory.setInventorySlotContents(player.inventory.currentItem, new ItemStack(Items.bucket));
+				player.inventoryContainer.detectAndSendChanges();
+			}
+			return true;
 		}
-		return true;
+		if(tempC <= FREEZE_TEMP_C && EuropaCleanRoomManager.getRoomAtmosphereAt(world, tx, ty, tz) != null) {
+			if(tryFreezeWaterAt(world, player, tx, ty, tz, face, held)) {
+				if(!player.capabilities.isCreativeMode) {
+					player.inventory.setInventorySlotContents(player.inventory.currentItem, new ItemStack(Items.bucket));
+					player.inventoryContainer.detectAndSendChanges();
+				}
+				return true;
+			}
+		}
+		return false;
 	}
 
-	/** 拦截对流体表面（如 L4 熔岩海）触发 RIGHT_CLICK_AIR 的水桶倾倒，防止绕过 ≥100°C 高温汽化。 */
+	/** 拦截对流体表面（如 L4 熔岩海）触发 RIGHT_CLICK_AIR 的水桶倾倒，防止绕过 ≥100°C 高温汽化或 0°C 冰冻。 */
 	public static boolean tryVaporizeWaterBucketInAir(World world, EntityPlayer player, ItemStack held) {
 		if(!CoreboundMode.isServerSaveActive() || world == null || world.isRemote || player == null || held == null) return false;
 		if(!CoreboundMode.isCoreboundWorld(world) || held.getItem() != Items.water_bucket) return false;
@@ -1389,10 +1401,12 @@ public final class CoreboundThermalEngine {
 		Vec3 end = start.addVector(look.xCoord * 5.0D, look.yCoord * 5.0D, look.zCoord * 5.0D);
 		MovingObjectPosition hit = world.rayTraceBlocks(start, end, true);
 		int tx, ty, tz;
+		int hitFace = 1;
 		if(hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK) {
 			tx = hit.blockX;
 			ty = hit.blockY;
 			tz = hit.blockZ;
+			hitFace = hit.sideHit;
 			if(!player.isSneaking() && isInteractiveBlock(world, tx, ty, tz)) return false;
 			switch(hit.sideHit) {
 			case 0: ty--; break;
@@ -1410,14 +1424,47 @@ public final class CoreboundThermalEngine {
 		}
 		if(ty < 1 || ty > 254) return false;
 		float tempC = queryEffectiveTempC(world, tx, ty, tz);
-		if(tempC < WATER_BOIL_TEMP_C) return false;
-
-		emitSteamVaporization(world, tx, ty, tz, 1000.0F, 30.0F);
-		if(!player.capabilities.isCreativeMode) {
-			player.inventory.setInventorySlotContents(player.inventory.currentItem, new ItemStack(Items.bucket));
-			player.inventoryContainer.detectAndSendChanges();
+		if(tempC >= WATER_BOIL_TEMP_C) {
+			emitSteamVaporization(world, tx, ty, tz, 1000.0F, 30.0F);
+			if(!player.capabilities.isCreativeMode) {
+				player.inventory.setInventorySlotContents(player.inventory.currentItem, new ItemStack(Items.bucket));
+				player.inventoryContainer.detectAndSendChanges();
+			}
+			return true;
 		}
+		if(tempC <= FREEZE_TEMP_C && EuropaCleanRoomManager.getRoomAtmosphereAt(world, tx, ty, tz) != null) {
+			if(tryFreezeWaterAt(world, player, tx, ty, tz, hitFace, held)) {
+				if(!player.capabilities.isCreativeMode) {
+					player.inventory.setInventorySlotContents(player.inventory.currentItem, new ItemStack(Items.bucket));
+					player.inventoryContainer.detectAndSendChanges();
+				}
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** 0°C 密闭室内倒水直接凝结成冰（严格检查可替换性、无 TE 与玩家编辑权限，保障多人服安全）。 */
+	private static boolean tryFreezeWaterAt(World world, EntityPlayer player, int x, int y, int z, int face, ItemStack held) {
+		if(world == null || y < 1 || y > 254 || !isChunkLoadedFast(world, x >> 4, z >> 4)) return false;
+		if(player != null && !player.canPlayerEdit(x, y, z, face, held)) return false;
+		if(world.getTileEntity(x, y, z) != null) return false;
+		Block cur = world.getBlock(x, y, z);
+		if(cur != null && cur != Blocks.air && !cur.isReplaceable(world, x, y, z)
+				&& cur != Blocks.water && cur != Blocks.flowing_water) {
+			return false;
+		}
+		world.setBlock(x, y, z, Blocks.ice, 0, 3);
+		registerColdBlock(world, x, y, z, Blocks.ice);
+		emitWaterFreezeFx(world, x, y, z);
 		return true;
+	}
+
+	private static void emitWaterFreezeFx(World world, int x, int y, int z) {
+		world.playSoundEffect(x + 0.5D, y + 0.5D, z + 0.5D, "dig.glass", 0.75F, 1.25F);
+		if(world instanceof WorldServer) {
+			((WorldServer) world).func_147487_a("cloud", x + 0.5D, y + 0.65D, z + 0.5D, 10, 0.35D, 0.3D, 0.35D, 0.025D);
+		}
 	}
 
 	private static boolean isInteractiveBlock(World world, int x, int y, int z) {
@@ -1446,6 +1493,10 @@ public final class CoreboundThermalEngine {
 			if(tempC >= WATER_BOIL_TEMP_C) {
 				world.setBlockToAir(x, y, z);
 				emitSteamVaporization(world, x, y, z, 1000.0F, 30.0F);
+			} else if(tempC <= FREEZE_TEMP_C && EuropaCleanRoomManager.getRoomAtmosphereAt(world, x, y, z) != null) {
+				world.setBlock(x, y, z, Blocks.ice, 0, 3);
+				registerColdBlock(world, x, y, z, Blocks.ice);
+				emitWaterFreezeFx(world, x, y, z);
 			}
 			return;
 		}
@@ -1572,6 +1623,11 @@ public final class CoreboundThermalEngine {
 			EuropaRoomAtmosphere room = view.atmosphere;
 			float outdoorTemp = computeLocalOutdoorTempC(world, e.x, e.y, e.z);
 			float roomTempC = room.getDynamicTempC(outdoorTemp);
+
+			// 0°C 密闭室内：冰与浮冰不再融化消耗（升温后自动恢复相变吸热融化）
+			if((e.kind == 2 || e.kind == 3) && roomTempC <= FREEZE_TEMP_C) {
+				continue;
+			}
 
 			// 累加本舱相变吸热冷量
 			float blockCool = (e.kind == 1) ? 12.0F : (e.kind == 2 ? 10.0F : 6.0F);

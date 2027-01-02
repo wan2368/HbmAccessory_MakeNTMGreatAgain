@@ -77,7 +77,7 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 
     public static final String MODID = "makentmgreatagain";
     public static final String NAME = "Make NTM Great Again";
-    public static final String VERSION = "1.0.7_5911-5911H261";
+    public static final String VERSION = "1.0.8_5911-5911H261";
 
     /** 统一用这个 logger 打日志，输出会带上模组名，比 System.out.println 好排查。 */
     public static final Logger LOG = LogManager.getLogger(NAME);
@@ -675,8 +675,9 @@ public class MakeNTMGreatAgain implements IGuiHandler {
 					com.makentmgreatagain.init.MNGAMetals.stripAutogenAnvilPlateRecipes();
 					com.makentmgreatagain.forgesword.ForgeSwordRecipes.registerAnvilRecipes();
 					com.makentmgreatagain.recipes.StoneBrickRecipeCompat.patchAnvilRecipes();
-					AnvilAssemblyTemplates.register();
-					com.makentmgreatagain.corebound.CoreboundSaveRecipeController.onRecipesReloaded(recipeClassName);
+					// 注意：AnvilAssemblyTemplates 与 Corebound 铁砧配方均不在此处提前插入，
+					// 统一在 CommonProxy.postInit() / RecipeSyncFallbackHook.afterInitialize() 待
+					// ForgeSword → MNGAMetals → Corebound 全部落位后一次性重建，确保双端下标与模板池 100% 一致。
 				}
 				if(recipeClassName.equals("AnnihilatorRecipes")) {
 					ModRecipes.addCoreLava528Annihilator(); // 528：烧1024铂锭得地核开采蓝图

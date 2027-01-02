@@ -23,7 +23,6 @@ import com.makentmgreatagain.packet.NukeShakePacket;
 import com.makentmgreatagain.recipes.NukeGeneratorData;
 
 import api.hbm.energymk2.IBatteryItem;
-import api.hbm.energymk2.IEnergyProviderMK2;
 import api.hbm.energymk2.IEnergyReceiverMK2;
 import api.hbm.fluidmk2.IFluidStandardTransceiverMK2;
 import cpw.mods.fml.common.network.NetworkRegistry;
@@ -43,8 +42,8 @@ import net.minecraft.world.World;
  * 电力、液态钠不够或高温钠罐装不下则整次跳过。</p>
  *
  * <h3>接口</h3>
- * <p>能力全部通过 20 个 {@link TileEntityNuclearExplosionGeneratorPort} 代理方块对外暴露：
- * 电力可进可出、流体罐 0 收 / 罐 1 送、库存五格。代理方块只是"外形"，
+ * <p>能力全部通过 16 个 {@link TileEntityNuclearExplosionGeneratorPort} 代理方块对外暴露：
+ * 电力仅输入、流体罐 0 收 / 罐 1 送、库存仅对物流开放核心槽 / 增殖输入槽 / 增殖产物槽。代理方块只是"外形"，
  * 真正的管网连接靠 {@link #getPorts()} 生成的 UNINOS 节点（见 {@code updateEntity}）。</p>
  *
  * <h3>槽位</h3>
@@ -60,7 +59,7 @@ import net.minecraft.world.World;
  * <p>罐 0 液态钠（输入），罐 1 高温液态钠（输出），类型固定，不需要识别码。</p>
  */
 public class TileEntityNuclearExplosionGenerator extends TileEntityMachineBase
-		implements IEnergyReceiverMK2, IEnergyProviderMK2, IFluidStandardTransceiverMK2 {
+		implements IEnergyReceiverMK2, IFluidStandardTransceiverMK2 {
 
 	public static final long MAX_POWER = 100_000_000L;
 	/** 没有覆层时的默认罐容量；插上覆层后按覆层的容量走 */
@@ -101,8 +100,10 @@ public class TileEntityNuclearExplosionGenerator extends TileEntityMachineBase
 	/** 同步给客户端的当前装入核心 id（空串表示核心槽为空，用于渲染器在腔体内显示对应核心球） */
 	public String syncedCoreId = "";
 
-	/** 20 个接口的节点定义，坐标依赖核心位置，所以缓存一份 */
+	/** 16 个接口的节点定义，坐标依赖核心位置，所以缓存一份 */
 	protected PortDef[] cachedPorts;
+	/** 服务端一次性自检标记：兼容旧存档已放置机器，自动补全因早期偏移 bug 缺失的 16 个物理接口代理 TE。 */
+	private boolean portsVerified = false;
 
 	/**
 	 * 正在充能的发生器（只在服务端登记，弱引用避免区块卸载后泄漏）。
@@ -151,10 +152,10 @@ public class TileEntityNuclearExplosionGenerator extends TileEntityMachineBase
 		}
 	}
 
-	/** 管道 / 漏斗能看到的槽位；进什么由 {@link #isItemValidForSlot} 逐格判定 */
+	/** 管道 / 漏斗能看到的槽位：仅开放增殖输入、增殖产物、核心；电池与覆层仅限玩家在 GUI 中手动放入 */
 	@Override
 	public int[] getAccessibleSlotsFromSide(int side) {
-		return new int[] {SLOT_BATTERY, SLOT_COATING, SLOT_INPUT, SLOT_OUTPUT, SLOT_CORE};
+		return new int[] {SLOT_INPUT, SLOT_OUTPUT, SLOT_CORE};
 	}
 
 	/** 只有增殖产物格允许被抽走 */
@@ -257,6 +258,11 @@ public class TileEntityNuclearExplosionGenerator extends TileEntityMachineBase
 			else this.tryStart();
 		}
 
+		// 旧存档已放置机器的一次性接口自愈：补齐 16 个外墙接口的代理 TE 并清理旧版偏移残留的假 extra 格
+		if(!this.portsVerified && !this.running) {
+			this.verifyAndRepairPorts();
+		}
+
 		// 接口：电力收、流体收 / 送。代理方块只负责外形，管网认的是这里建的节点
 		this.setupAllPorts(this.getPorts());
 		this.updateAllPorts();
@@ -266,6 +272,83 @@ public class TileEntityNuclearExplosionGenerator extends TileEntityMachineBase
 
 		// 参数是同步半径（格），不是间隔
 		this.networkPackNT(64);
+	}
+
+	/**
+	 * 一次性修复已放置次临界核爆发生器的 16 个外墙接口代理方块（兼容旧存档，零常驻开销）：
+	 * 早先 {@code BlockNuclearExplosionGenerator.fillSpace} 对 {@code rotatePorts} 叠加了双倍偏移，
+	 * 导致外墙 16 个接口未被 {@code makeExtra}，物流管道/气动管道/装卸机读不到 {@link TileEntityNuclearExplosionGeneratorPort}。
+	 */
+	private void verifyAndRepairPorts() {
+		if(this.worldObj == null || this.worldObj.isRemote) return;
+		net.minecraft.block.Block selfBlock = this.getBlockType();
+		if(!(selfBlock instanceof BlockNuclearExplosionGenerator)) return;
+		BlockNuclearExplosionGenerator negBlock = (BlockNuclearExplosionGenerator) selfBlock;
+
+		int[][] corePorts = negBlock.getCorePorts();
+		for(int i = 0; i < corePorts.length; i++) {
+			int px = xCoord + corePorts[i][0];
+			int py = yCoord + corePorts[i][1];
+			int pz = zCoord + corePorts[i][2];
+			if(!worldObj.blockExists(px, py, pz)) {
+				return; // 跨区块尚未全部加载，延后到下个 tick 再校验
+			}
+		}
+
+		boolean repairedAny = false;
+		for(int i = 0; i < corePorts.length; i++) {
+			int px = xCoord + corePorts[i][0];
+			int py = yCoord + corePorts[i][1];
+			int pz = zCoord + corePorts[i][2];
+			if(worldObj.getBlock(px, py, pz) != negBlock) continue;
+			int meta = worldObj.getBlockMetadata(px, py, pz);
+			net.minecraft.tileentity.TileEntity te = worldObj.getTileEntity(px, py, pz);
+			if(!negBlock.hasExtra(meta) || !(te instanceof TileEntityNuclearExplosionGeneratorPort)) {
+				negBlock.placePort(worldObj, px, py, pz, xCoord, yCoord, zCoord);
+				worldObj.markBlockForUpdate(px, py, pz);
+				worldObj.notifyBlocksOfNeighborChange(px, py, pz, negBlock);
+				repairedAny = true;
+			} else {
+				TileEntityNuclearExplosionGeneratorPort portTe = (TileEntityNuclearExplosionGeneratorPort) te;
+				portTe.inventory().power().fluid();
+				if(portTe.cachedPosition == null) {
+					portTe.cachedPosition = new com.hbm.util.fauxpointtwelve.BlockPos(xCoord, yCoord, zCoord);
+					portTe.markDirty();
+				}
+			}
+		}
+
+		// 若触发了旧档自愈，顺手清理旧版偏移 (-dir * RADIUS) 留在结构内部的幽灵 extra 代理格
+		if(repairedAny) {
+			int coreMeta = this.getBlockMetadata();
+			net.minecraftforge.common.util.ForgeDirection facing =
+					net.minecraftforge.common.util.ForgeDirection.getOrientation(coreMeta - com.hbm.blocks.BlockDummyable.offset);
+			if(facing != net.minecraftforge.common.util.ForgeDirection.UNKNOWN) {
+				int ox = -facing.offsetX * BlockNuclearExplosionGenerator.RADIUS;
+				int oz = -facing.offsetZ * BlockNuclearExplosionGenerator.RADIUS;
+				for(int i = 0; i < corePorts.length; i++) {
+					int bx = xCoord + corePorts[i][0] + ox;
+					int by = yCoord + corePorts[i][1];
+					int bz = zCoord + corePorts[i][2] + oz;
+					if(isRealPortOffset(bx - xCoord, by - yCoord, bz - zCoord)) continue;
+					if(!worldObj.blockExists(bx, by, bz)) continue;
+					if(worldObj.getBlock(bx, by, bz) != negBlock) continue;
+					int bMeta = worldObj.getBlockMetadata(bx, by, bz);
+					if(negBlock.hasExtra(bMeta)) {
+						negBlock.removeExtra(worldObj, bx, by, bz);
+						worldObj.removeTileEntity(bx, by, bz);
+					}
+				}
+			}
+		}
+
+		this.portsVerified = true;
+	}
+
+	private static boolean isRealPortOffset(int dx, int dy, int dz) {
+		if(dy != 0 && dy != 18) return false;
+		int r = BlockNuclearExplosionGenerator.RADIUS;
+		return (Math.abs(dx) == 3 && Math.abs(dz) == r) || (Math.abs(dx) == r && Math.abs(dz) == 3);
 	}
 
 	/**
@@ -746,7 +829,7 @@ public class TileEntityNuclearExplosionGenerator extends TileEntityMachineBase
 		}
 	}
 
-	/* ---- 电力：既能收也能送 ---- */
+	/* ---- 电力：仅输入 ---- */
 
 	@Override
 	public long getPower() {

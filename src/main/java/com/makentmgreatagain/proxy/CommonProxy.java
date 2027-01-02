@@ -338,9 +338,10 @@ public class CommonProxy {
         // 没有它的话，玩家启用过 config/hbmRecipes 模板后，附属配方会被 json 快照冻在旧版本上，
         // 升级再多次也不会变。详见 com.makentmgreatagain.recipes.RecipeLedger 类注释。
         com.makentmgreatagain.recipes.RecipeLedger.get().begin();
+        // 严格保证 ForgeSword 铁砧锻模先于 MNGAMetals 合金板/线/壳/管追加，确保带自定义 hbmAnvil.json 时双端下标也 100% 一致
+        com.makentmgreatagain.forgesword.ForgeSwordRecipes.registerAnvilRecipes();
         ModRecipes.injectAllFallback();
         com.makentmgreatagain.herosword.HeroSwordRecipes.registerAllMachineRecipesFallback();
-        com.makentmgreatagain.forgesword.ForgeSwordRecipes.registerAnvilRecipes();
         com.makentmgreatagain.recipes.RecipeLedger.get().end();
 		com.makentmgreatagain.recipes.StoneBrickRecipeCompat.patchAnvilRecipes();
 		AnvilAssemblyTemplates.register();

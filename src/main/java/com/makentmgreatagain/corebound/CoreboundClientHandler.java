@@ -1093,7 +1093,8 @@ public final class CoreboundClientHandler {
 		lines.add(String.format(Locale.US, "%s: %d\u00B0C | %s: " + barFmt + " bar",
 				I18n.format("mnga.corebound.hud.temp"), Integer.valueOf(tempC),
 				I18n.format("mnga.corebound.hud.pressure"), Float.valueOf(bar)));
-		int tempColor = tempC >= 240 ? 0xFF4444 : (tempC >= 125 ? 0xFF9933 : (tempC >= 75 ? 0xFFDD55 : 0x88EE88));
+		int tempColor = tempC >= 240 ? 0xFF4444
+				: (tempC >= 125 ? 0xFF9933 : (tempC >= 75 ? 0xFFDD55 : (tempC <= 0 ? 0x66EEFF : 0x88EE88)));
 		colors.add(Integer.valueOf(tempColor));
 
 		// 行 3（条件）：外核地磁暴状态（常亮稳态色，不闪烁）

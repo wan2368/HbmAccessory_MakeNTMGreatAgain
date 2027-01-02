@@ -264,6 +264,10 @@ public final class EuropaMachineEnvHook {
 		return 140.0F; // 高炉（遗留）、火力发电机、砖砌炉、铁炉、原版熔炉等中小型燃烧炉
 	}
 
+	/** 全维度统一燃烧设备耗氧缩放系数（0.12× ≈ 1/8.3）：高炉 31.2 mB/s、燃烧室 28.8 mB/s、小熔炉 16.8 mB/s，
+	 *  落日七号、欧罗巴及所有外星/地球密闭室完全统一数值，保持需氧与 CO2 积累约束。 */
+	public static final float COMBUSTION_O2_SCALE = 0.12F;
+
 	private static boolean isAnoxicWorld(World world) {
 		return EuropaLostMode.isEuropaWorld(world)
 				|| com.makentmgreatagain.corebound.CoreboundMode.isCoreboundWorld(world);
@@ -319,7 +323,7 @@ public final class EuropaMachineEnvHook {
 		if(!shouldConsume) {
 			return 1;
 		}
-		float perTick = (getCombustionO2PerSecond(te) * room.getCombustionO2Multiplier()) / 20.0F;
+		float perTick = (getCombustionO2PerSecond(te) * COMBUSTION_O2_SCALE * room.getCombustionO2Multiplier()) / 20.0F;
 		if(te != null) {
 			long now = world.getTotalWorldTime();
 			Long prev = LAST_BURN_O2_TICK.get(te);
@@ -565,7 +569,7 @@ public final class EuropaMachineEnvHook {
 			return true;
 		}
 		LAST_BURN_O2_TICK.put(te, Long.valueOf(now));
-		float perTick = (getCombustionO2PerSecond(te) * room.getCombustionO2Multiplier()) / 20.0F;
+		float perTick = (getCombustionO2PerSecond(te) * COMBUSTION_O2_SCALE * room.getCombustionO2Multiplier()) / 20.0F;
 		return room.consumeOxygenProduceCO2(perTick, true);
 	}
 
@@ -807,6 +811,36 @@ public final class EuropaMachineEnvHook {
 				sendRateLimitedMsg(player, "mnga.europa.machine.storm_intake_reduced", EnumChatFormatting.YELLOW);
 			}
 		}
+	}
+
+	/**
+	 * 由 ASM 注入 {@link TileEntityMachineBlastFurnace#updateEntity()} 入口：
+	 * 将原版仅 1,000 mB 的烟道气储罐扩容至 16,000 mB（自动兼容旧存档已放置高炉），
+	 * 避免单次配方结算瞬间写入 1,280~9,600 mB 烟道气在管道抽气前就当场爆罐溢出进密闭室。
+	 */
+	public static void onBlastFurnaceTick(TileEntity te) {
+		if(!(te instanceof TileEntityMachineBlastFurnace)) return;
+		World world = te.getWorldObj();
+		if(world == null || world.isRemote) return;
+		TileEntityMachineBlastFurnace bf = (TileEntityMachineBlastFurnace) te;
+		if(bf.tanks != null && bf.tanks.length > 1 && bf.tanks[1] != null
+				&& bf.tanks[1].getMaxFill() < 16_000) {
+			bf.tanks[1].changeTankSize(16_000);
+		}
+	}
+
+	/**
+	 * 由 ASM 注入 {@link TileEntityMachineBlastFurnace#getProviderSpeed} 返回前：
+	 * 将烟道气管道供气速率从原版 8~50 mB/t 提升至 100~500 mB/t，确保接上管道与排液管后能迅速排空不积压。
+	 */
+	public static long filterBlastFurnaceProviderSpeed(long origSpeed, TileEntity te) {
+		if(!(te instanceof TileEntityMachineBlastFurnace)) return origSpeed;
+		TileEntityMachineBlastFurnace bf = (TileEntityMachineBlastFurnace) te;
+		if(bf.tanks == null || bf.tanks.length <= 1 || bf.tanks[1] == null) return origSpeed;
+		int maxFill = Math.max(1, bf.tanks[1].getMaxFill());
+		int fill = Math.max(0, bf.tanks[1].getFill());
+		long scaled = Math.max(((long) fill * 500L) / (long) maxFill, 100L);
+		return Math.max(origSpeed, scaled);
 	}
 
 	private static void sendRateLimitedMsg(EntityPlayer player, String langKey, EnumChatFormatting color) {

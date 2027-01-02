@@ -24,8 +24,10 @@ import net.minecraftforge.common.AchievementPage;
  * 没被页面收录（掉进原版 Minecraft 页）、在客户端触发（无效）、
  * 给多来源产物挂硬前置（1.7.10 前置是硬门槛，走另一条线的玩家永远点不亮）。</p>
  *
- * <p>坐标一格 24px，列右行下，可写负数。参照 HBM 原版 2~3 格舒展步长按象限分区：
- * 中轴向右为白钨湿法主线与海水冶金区，左上为巨型工业与材料/环境泵区，正下为欧罗巴失联区，左下为核与光及彩蛋区。</p>
+ * <p>坐标一格 24px，列右行下，可写负数。全页严格分为三大区块（任意图标间距 ≥ 2 格，零重叠、零交叉连线）：
+ * 正中心（X=-5..6, Y=-4..4）为全部 6 条有前置解锁的产线科技树；
+ * 正下方（X=-6..8, Y=7..15）为全部非隐藏独立单条成就（按主题 5 行对齐）；
+ * 正右侧（X=11..15, Y=-4..4）为全部独立全「???」隐藏成就。</p>
  */
 public final class ModAchievements {
 
@@ -197,199 +199,174 @@ public final class ModAchievements {
         initialized = true;
 
         // ==========================================================================
-        // 1. 中轴向右：白钨矿湿法主线与浸出渣链（3 格水平 / 2 格垂直步长，对标 HBM 原版）
+        // 一、正中心（X = -5..6, Y = -4..4）：全部 6 条有前置解锁的科技/产线树（20 条）
         // ==========================================================================
-        scheelite_mined = ach("mnga_scheelite_mined", 0, 0, blockStack(ModBlocks.ore_scheelite), null);
-        nothing_smelt = ach("mnga_nothing_smelt", 0, -2,
+        // 1a. 白钨矿湿法主线与浸出渣支线（含挂在「滚木？」下的隐藏节点「西西弗斯」）
+        scheelite_mined = ach("mnga_scheelite_mined", -5, 0, blockStack(ModBlocks.ore_scheelite), null);
+        nothing_smelt = ach("mnga_nothing_smelt", -5, -2,
                 itemStack(com.hbm.items.ModItems.nothing), scheelite_mined);
-        sisyphus = new HiddenAchievement("mnga_sisyphus", 0, -4,
+        sisyphus = new HiddenAchievement("mnga_sisyphus", -5, -4,
                 blockStack(ModBlocks.ore_scheelite), nothing_smelt)
                 .withPlayerName().setSpecial().registerStat();
-        scheelite_300 = ach("mnga_scheelite_300", 0, 2, blockStack(ModBlocks.ore_scheelite), scheelite_mined);
-        scheelite_acid = ach("mnga_scheelite_acid", 3, 0, itemStack(ModItems.tungstic_acid), scheelite_mined);
-        waste_acid = ach("mnga_waste_acid", 3, 2,
-                fluidStack(ModFluids.WASTE_ACID.id), scheelite_acid);
-        beryllium_conc = ach("mnga_beryllium_conc", 3, -2,
+        scheelite_300 = ach("mnga_scheelite_300", -5, 2, blockStack(ModBlocks.ore_scheelite), scheelite_mined);
+        scheelite_acid = ach("mnga_scheelite_acid", -2, 0, itemStack(ModItems.tungstic_acid), scheelite_mined);
+        beryllium_conc = ach("mnga_beryllium_conc", -2, -2,
                 itemStack(ModItems.beryllium_concentrate), scheelite_acid);
-        // 独立树根：钨粉还有原版钨矿、钨晶碎裂等来源，挂硬前置会锁死别的路线。
-        tungsten_carbide = ach("mnga_tungsten_carbide", 6, 0,
-                itemStack(com.hbm.items.ModItems.ingot_tungsten_carbide), null).setSpecial();
-        // 独立树根：白砷另有 ISP 脱砷浸出、含砷金矿渣焙烧两个来源。
-        arsenic_cake = ach("mnga_arsenic_cake", 6, -2,
+        waste_acid = ach("mnga_waste_acid", -2, 2,
+                fluidStack(ModFluids.WASTE_ACID.id), scheelite_acid);
+
+        // 1b. 砷还原链（白砷 → 砷粒）
+        arsenic_cake = ach("mnga_arsenic_cake", -2, -4,
                 itemStack(ModItems.arsenic_trioxide), null);
-        // 砷粒唯一的来源是 ⑪ 砷化氢热分解，输入就有白砷，这条硬前置是真的必然。
-        arsenic_nugget = ach("mnga_arsenic_nugget", 9, -2,
+        arsenic_nugget = ach("mnga_arsenic_nugget", 1, -4,
                 itemStack(com.hbm.items.ModItems.nugget_arsenic), arsenic_cake);
 
-        // ==========================================================================
-        // 2. 右下：海水、冶金与深海采集区（菱形舒展排布，与主线留白）
-        // ==========================================================================
-        seawater = ach("mnga_seawater", 6, 3, blockStack(ModBlocks.environment_pump), null);
-        chlorine = ach("mnga_chlorine", 8, 2, fluidStack(com.hbm.inventory.fluid.Fluids.CHLORINE.getID()), null);
-        lithium = ach("mnga_lithium", 8, 4, itemStack(com.hbm.items.ModItems.powder_lithium), null);
-        zinc = ach("mnga_zinc", 10, 3, itemStack(ModItems.powder_zinc_isp), null);
-        sea_dredge = ach("mnga_sea_dredge", 6, 5, blockStack(ModBlocks.deep_sea_nodule), null);
+        // 1c. 深海结核冶金链（海底捞 → 阳极泥 → 粗铂 / 铒粉）
+        sea_dredge = ach("mnga_sea_dredge", 1, -2, blockStack(ModBlocks.deep_sea_nodule), null);
+        anode_mud = ach("mnga_anode_mud", 4, -2,
+                itemStack(ModItems.anode_mud), sea_dredge);
+        crude_platinum = ach("mnga_crude_platinum", 4, -4,
+                fluidStack(ModFluids.CRUDE_PLATINUM.id), anode_mud);
+        erbium_powder = ach("mnga_erbium_powder", 1, 0,
+                itemStack(ModItems.powder_erbium), sea_dredge).setSpecial();
+
+        // 1d. 铅锌 ISP 链 & 无氰浸金链（并排双竖链）
+        leadzinc_sinter = ach("mnga_leadzinc_sinter", 4, 0,
+                itemStack(ModItems.leadzinc_sinter), null);
+        blue_powder = ach("mnga_blue_powder", 4, 2,
+                itemStack(ModItems.bp_blue_powder), leadzinc_sinter);
+
+        gold_thiosulfate = ach("mnga_gold_thiosulfate", 6, 0,
+                fluidStack(ModFluids.GOLD_THIOSULFATE.id), null);
+        gold_cementation = ach("mnga_gold_cementation", 6, 2,
+                itemStack(com.hbm.items.ModItems.nugget_bismuth), gold_thiosulfate).setSpecial();
+
+        // 1e. 生物炼油链（底部横排三连）
+        bio_crude = ach("mnga_bio_crude", -5, 4,
+                fluidStack(ModFluids.BIO_CRUDE.id), null);
+        raw_synth_oil = ach("mnga_raw_synth_oil", -2, 4,
+                fluidStack(ModFluids.RAW_SYNTH_OIL.id), bio_crude);
+        bio_oil_final = ach("mnga_bio_oil_final", 1, 4,
+                fluidStack(com.hbm.inventory.fluid.Fluids.OIL.getID()), raw_synth_oil).setSpecial();
 
         // ==========================================================================
-        // 3. 左上与左中：巨型工业、奇特材料与环境泵整活区（按成对主题分组）
+        // 二、正下方（X = -6..8, Y = 7..15）：全部非隐藏独立单条成就（37 条，5 行整齐对齐）
         // ==========================================================================
-        // 巨型机器双子星：「大就是好」×「好就是大」
-        big_is_good = ach("mnga_big_is_good", -4, -3,
+        // 第 1 行（Y = 7）：冶金、海水与独立化工产物
+        tungsten_carbide = ach("mnga_tungsten_carbide", -6, 7,
+                itemStack(com.hbm.items.ModItems.ingot_tungsten_carbide), null).setSpecial();
+        seawater = ach("mnga_seawater", -4, 7, blockStack(ModBlocks.environment_pump), null);
+        chlorine = ach("mnga_chlorine", -2, 7, fluidStack(com.hbm.inventory.fluid.Fluids.CHLORINE.getID()), null);
+        lithium = ach("mnga_lithium", 0, 7, itemStack(com.hbm.items.ModItems.powder_lithium), null);
+        zinc = ach("mnga_zinc", 2, 7, itemStack(ModItems.powder_zinc_isp), null);
+        wood_pulp = ach("mnga_wood_pulp", 4, 7, fluidStack(ModFluids.OAK_PULP.id), null);
+        refractory_gold_smelt = ach("mnga_refractory_gold_smelt", 6, 7,
+                blockStack(ModBlocks.ore_refractory_gold), null);
+
+        // 第 2 行（Y = 9）：巨型工业与奇特材料
+        big_is_good = ach("mnga_big_is_good", -6, 9,
                 blockStack(ModBlocks.machine_large_catalytic_chemical_factory), null);
-        good_is_big = ach("mnga_good_is_big", -4, -1,
+        good_is_big = ach("mnga_good_is_big", -4, 9,
                 blockStack(ModBlocks.large_thermal_power_station), null);
-
-        // 奇特材料：液氦 & 耐摔合金双连 & 锆钛合金
-        absolute_zero = ach("mnga_absolute_zero", -7, -3, itemStack(ModItems.ingot_helium), null);
-        helicopter = ach("mnga_helicopter", -7, -1, itemStack(ModItems.ingot_helicopter), null);
-        helicopter_elements = ach("mnga_helicopter_elements", -9, -1,
+        physics_gone = ach("mnga_physics_gone", -2, 9,
+                blockStack(ModBlocks.machine_fluid_cooler), null);
+        pump_overworked = ach("mnga_pump_overworked", 0, 9, blockStack(ModBlocks.environment_pump), null);
+        absolute_zero = ach("mnga_absolute_zero", 2, 9, itemStack(ModItems.ingot_helium), null);
+        helicopter = ach("mnga_helicopter", 4, 9, itemStack(ModItems.ingot_helicopter), null);
+        helicopter_elements = ach("mnga_helicopter_elements", 6, 9,
                 itemStack(ModItems.ingot_helicopter), null).setSpecial();
-        zirc_iously = ach("mnga_zirc_iously", -7, 1, itemStack(ModItems.ingot_zircaloy_ti), null);
-        snow_country = ach("mnga_snow_country", -9, 1, blockStack(ModBlocks.ore_gas_hydrate), null);
-        no_matryoshka = ach("mnga_no_matryoshka", -7, 3, itemStack(ModItems.inf_destroy_mk3), null);
-        world_end_campfire = new HiddenAchievement("mnga_world_end_campfire", -9, 3,
+        zirc_iously = ach("mnga_zirc_iously", 8, 9, itemStack(ModItems.ingot_zircaloy_ti), null);
+
+        // 第 3 行（Y = 11）：工业整活、硬核化学与欧罗巴失联
+        snow_country = ach("mnga_snow_country", -6, 11, blockStack(ModBlocks.ore_gas_hydrate), null);
+        no_matryoshka = ach("mnga_no_matryoshka", -4, 11, itemStack(ModItems.inf_destroy_mk3), null);
+        electric_law = ach("mnga_electric_law", -2, 11, blockStack(ModBlocks.electric_fence), null);
+        too_heavy = ach("mnga_too_heavy", 0, 11, blockStack(ModBlocks.block_threx), null);
+        blue_ice = ach("mnga_blue_ice", 2, 11, itemStack(ModItems.meth_pill), null);
+        acid_rain_harvest = ach("mnga_acid_rain_harvest", 4, 11,
+                blockStack(ModBlocks.acid_rain_collector), null);
+        acid_sea_dredge = ach("mnga_acid_sea_dredge", 6, 11,
+                itemStack(ModItems.electric_fork), null);
+        gull_fries = ach("mnga_gull_fries", 8, 11,
+                itemStack(ModItems.gull_whistle), null);
+
+        // 第 4 行（Y = 13）：核与光、欧罗巴料理与酿酒探索
+        zero_roentgen = ach("mnga_zero_roentgen", -6, 13,
+                itemStack(ModNukeCores.get("u235")), null).setSpecial();
+        fluorescent = ach("mnga_fluorescent", -4, 13,
+                new ItemStack(net.minecraft.init.Blocks.double_plant, 1, 0), null);
+        greenhouse = ach("mnga_greenhouse", -2, 13,
+                itemStack(ModItems.crystal_xen), null);
+        glutton = ach("mnga_glutton", 0, 13,
+                itemStack(ModNukeCores.get("pu239")), null).setSpecial();
+        michelin_minus3 = ach("mnga_michelin_minus3", 2, 13,
+                itemStack(ModItems.seared_abyssal_eel), null);
+        cellar_hunter = ach("mnga_cellar_hunter", 4, 13,
+                blockStack(ModBlocks.brew_vat_wood), null).setSpecial();
+        hate_portals = ach("mnga_hate_portals", 6, 13,
+                new ItemStack(net.minecraft.init.Blocks.obsidian), null);
+
+        // 第 5 行（Y = 15）：探索彩蛋与农业革命
+        hover = ach("mnga_hover", -6, 15, itemStack(ModItems.hover_jetpack), null);
+        fork_shock = ach("mnga_fork_shock", -4, 15, itemStack(ModItems.electric_fork), null);
+        escape_abyss = ach("mnga_escape_abyss", -2, 15, itemStack(ModItems.cigarette_drx), null).setSpecial();
+        ruin_estate = ach("mnga_ruin_estate", 0, 15,
+                itemStack(net.minecraft.init.Items.bed), null).setSpecial();
+        jinkela_giant = ach("mnga_jinkela_giant", 2, 15, itemStack(ModItems.jinkela), null);
+        high_yield = ach("mnga_high_yield", 4, 15,
+                new ItemStack(Items.wheat), null).setSpecial();
+        farm_bomber = ach("mnga_farm_bomber", 6, 15, itemStack(ModItems.fertilizer_bomb), null);
+
+        // ==========================================================================
+        // 三、正右侧（X = 11..15, Y = -4..4）：全部独立全「???」隐藏成就（14 条，3 列矩阵）
+        // ==========================================================================
+        // 第 1 行（Y = -4）：落日七号隐藏彩蛋
+        world_end_campfire = new HiddenAchievement("mnga_world_end_campfire", 11, -4,
                 new ItemStack(com.hbm.items.ModItems.marshmallow, 1, 1), null)
                 .initIndependentStat().setSpecial().registerStat();
-        last_fireworks = new HiddenAchievement("mnga_last_fireworks", -9, 5,
+        last_fireworks = new HiddenAchievement("mnga_last_fireworks", 13, -4,
                 new ItemStack(Items.fireworks, 1), null)
                 .initIndependentStat().setSpecial().registerStat();
-        i_saw_it = new HiddenAchievement("mnga_i_saw_it", -11, 3,
+        i_saw_it = new HiddenAchievement("mnga_i_saw_it", 15, -4,
                 itemStack(com.makentmgreatagain.corebound.CoreboundBlocks.sunset_rose), null)
                 .initIndependentStat().setSpecial().registerStat();
 
-        // 环境泵折磨双连：「吃力不讨好」×「她罢工了」（隐藏）
-        pump_overworked = ach("mnga_pump_overworked", -4, 1, blockStack(ModBlocks.environment_pump), null);
-        pump_strike = new HiddenAchievement("mnga_pump_strike", -4, 3,
+        // 第 2 行（Y = -2）：工业机制与事故隐藏彩蛋
+        pump_strike = new HiddenAchievement("mnga_pump_strike", 11, -2,
                 blockStack(ModBlocks.environment_pump), null)
                 .initIndependentStat().setSpecial().registerStat();
-
-        // ==========================================================================
-        // 4. 正下方：欧罗巴失联专区（2 格步长横排，右侧与「海底捞」遥相呼应）
-        // ==========================================================================
-        acid_rain_harvest = ach("mnga_acid_rain_harvest", 0, 5,
-                blockStack(ModBlocks.acid_rain_collector), null);
-        acid_sea_dredge = ach("mnga_acid_sea_dredge", 2, 5,
-                itemStack(ModItems.electric_fork), null);
-        gull_fries = ach("mnga_gull_fries", 4, 5,
-                itemStack(ModItems.gull_whistle), null);
-
-        // ==========================================================================
-        // 5. 左下方：核与光（y=5）及探索彩蛋（y=7）（统一 2 格步长，借鉴 HBM 底部进度条）
-        // ==========================================================================
-        zero_roentgen = ach("mnga_zero_roentgen", -8, 5,
-                itemStack(ModNukeCores.get("u235")), null).setSpecial();
-        fluorescent = ach("mnga_fluorescent", -6, 5,
-                new ItemStack(net.minecraft.init.Blocks.double_plant, 1, 0), null);
-        greenhouse = ach("mnga_greenhouse", -4, 5,
-                itemStack(ModItems.crystal_xen), null);
-        glutton = ach("mnga_glutton", -2, 5,
-                itemStack(ModNukeCores.get("pu239")), null).setSpecial();
-
-        hover = ach("mnga_hover", -8, 7, itemStack(ModItems.hover_jetpack), null);
-        fork_shock = ach("mnga_fork_shock", -6, 7, itemStack(ModItems.electric_fork), null);
-        escape_abyss = ach("mnga_escape_abyss", -4, 7, itemStack(ModItems.cigarette_drx), null).setSpecial();
-        ruin_estate = ach("mnga_ruin_estate", -2, 7,
-                itemStack(net.minecraft.init.Items.bed), null).setSpecial();
-        high_yield = ach("mnga_high_yield", -6, 9,
-                new ItemStack(Items.wheat), null).setSpecial();
-
-        // ==========================================================================
-        // 6. 工业事故、奇观、酿酒、欧罗巴料理与农业革命扩展区（统一 2 格舒展步长，零坐标重叠）
-        // ==========================================================================
-        // 奇特合金与环境泵/流体机制延伸（紧挨左上与左中已有集群）
-        physics_gone = ach("mnga_physics_gone", -2, -3,
-                blockStack(ModBlocks.machine_fluid_cooler), null);
-        real_mamba = new HiddenAchievement("mnga_real_mamba", -9, -3,
-                itemStack(ModItems.ingot_helicopter), null)
-                .initIndependentStat().setSpecial().registerStat();
-        capitalist_tears = new HiddenAchievement("mnga_capitalist_tears", -2, 3,
+        capitalist_tears = new HiddenAchievement("mnga_capitalist_tears", 13, -2,
                 blockStack(ModBlocks.machine_drain), null)
                 .initIndependentStat().setSpecial().registerStat();
-
-        // 正上方工业事故与硬核化学带（y = -6，为 (0, -4) 的「西西弗斯」留出完整 2 格垂直间距）
-        safety_manual = new HiddenAchievement("mnga_safety_manual", -4, -6,
+        safety_manual = new HiddenAchievement("mnga_safety_manual", 15, -2,
                 blockStack(ModBlocks.machine_nuclear_explosion_generator), null)
                 .initIndependentStat().setSpecial().registerStat();
-        electric_law = ach("mnga_electric_law", -2, -6,
-                blockStack(ModBlocks.electric_fence), null);
-        too_heavy = ach("mnga_too_heavy", 0, -6,
-                blockStack(ModBlocks.block_threx), null);
-        blue_ice = ach("mnga_blue_ice", 2, -6,
-                itemStack(ModItems.meth_pill), null);
 
-        // 右上方酿酒彩蛋双子星（y = -6）
-        blind_taster = new HiddenAchievement("mnga_blind_taster", 5, -6,
+        // 第 3 行（Y = 0）：曼巴、盲品与欧罗巴隐藏彩蛋
+        real_mamba = new HiddenAchievement("mnga_real_mamba", 11, 0,
+                itemStack(ModItems.ingot_helicopter), null)
+                .initIndependentStat().setSpecial().registerStat();
+        blind_taster = new HiddenAchievement("mnga_blind_taster", 13, 0,
                 itemStack(ModItems.industrial_bottle), null)
                 .initIndependentStat().registerStat();
-        cellar_hunter = ach("mnga_cellar_hunter", 7, -6,
-                blockStack(ModBlocks.brew_vat_wood), null).setSpecial();
-
-        // 正下方欧罗巴料理（欧罗巴专区第二行）与隐藏钓鱼彩蛋（第三行）
-        michelin_minus3 = ach("mnga_michelin_minus3", 0, 7,
-                itemStack(ModItems.seared_abyssal_eel), null);
-        jiang_taigong = new HiddenAchievement("mnga_jiang_taigong", 0, 9,
+        jiang_taigong = new HiddenAchievement("mnga_jiang_taigong", 15, 0,
                 itemStack(ModItems.acid_fishing_rod), null)
                 .initIndependentStat().setSpecial().registerStat();
 
-        // 左下方金坷垃农业三连（围绕 high_yield (-6, 9) 左右展开）
-        jinkela_giant = ach("mnga_jinkela_giant", -8, 9,
-                itemStack(ModItems.jinkela), null);
-        farm_bomber = ach("mnga_farm_bomber", -4, 9,
-                itemStack(ModItems.fertilizer_bomb), null);
-
-        // ==========================================================================
-        // 7. 产线线性流程区：深海结核冶金 / 生物炼油 / 铅锌 ISP & 无氰浸金
-        // ==========================================================================
-        // 7a. 深海结核冶金线（紧接现有 sea_dredge (6, 5) 向右展开）
-        anode_mud = ach("mnga_anode_mud", 9, 5,
-                itemStack(ModItems.anode_mud), sea_dredge);
-        crude_platinum = ach("mnga_crude_platinum", 12, 4,
-                fluidStack(ModFluids.CRUDE_PLATINUM.id), anode_mud);
-        erbium_powder = ach("mnga_erbium_powder", 12, 6,
-                itemStack(ModItems.powder_erbium), sea_dredge).setSpecial();
-
-        // 7b. 生物炼油线（正下方 y = 8 横排；生物原油可走木油直制故不强绑木浆前置，后续三段严格单向连线）
-        wood_pulp = ach("mnga_wood_pulp", 2, 8,
-                fluidStack(ModFluids.OAK_PULP.id), null);
-        bio_crude = ach("mnga_bio_crude", 5, 8,
-                fluidStack(ModFluids.BIO_CRUDE.id), null);
-        raw_synth_oil = ach("mnga_raw_synth_oil", 8, 8,
-                fluidStack(ModFluids.RAW_SYNTH_OIL.id), bio_crude);
-        bio_oil_final = ach("mnga_bio_oil_final", 11, 8,
-                fluidStack(com.hbm.inventory.fluid.Fluids.OIL.getID()), raw_synth_oil).setSpecial();
-
-        // 7c. 铅锌 ISP 线（右中 x = 12，紧邻现有 zinc (10, 3)）
-        leadzinc_sinter = ach("mnga_leadzinc_sinter", 12, 0,
-                itemStack(ModItems.leadzinc_sinter), null);
-        blue_powder = ach("mnga_blue_powder", 12, 2,
-                itemStack(ModItems.bp_blue_powder), leadzinc_sinter);
-
-        // 7d. 无氰浸金线（最右 x = 15，与铅锌 ISP 线并排）
-        refractory_gold_smelt = ach("mnga_refractory_gold_smelt", 15, -2,
-                blockStack(ModBlocks.ore_refractory_gold), null);
-        gold_thiosulfate = ach("mnga_gold_thiosulfate", 15, 0,
-                fluidStack(ModFluids.GOLD_THIOSULFATE.id), null);
-        gold_cementation = ach("mnga_gold_cementation", 15, 2,
-                itemStack(com.hbm.items.ModItems.nugget_bismuth), gold_thiosulfate).setSpecial();
-
-        // ==========================================================================
-        // 8. 《巫师 3：血与酒 × 石之心》彩蛋成就带（放于底部 y = 11，避开 1.7.10 GuiAchievements 负行背景渲染越界）
-        // ==========================================================================
-        geralt_knees = new HiddenAchievement("mnga_geralt_knees", -4, 11,
+        // 第 4~5 行（Y = 2, 4）：《巫师 3：血与酒 × 石之心》隐藏彩蛋
+        geralt_knees = new HiddenAchievement("mnga_geralt_knees", 11, 2,
                 new ItemStack(Items.leather_boots), null)
                 .initIndependentStat().registerStat();
-        hate_portals = ach("mnga_hate_portals", -2, 11,
-                new ItemStack(net.minecraft.init.Blocks.obsidian), null);
-        trial_of_grasses = new HiddenAchievement("mnga_trial_of_grasses", 0, 11,
+        trial_of_grasses = new HiddenAchievement("mnga_trial_of_grasses", 13, 2,
                 itemStack(ModItems.industrial_bottle), null)
                 .initIndependentStat().setSpecial().registerStat();
-        corvo_bianco = new HiddenAchievement("mnga_corvo_bianco", 2, 11,
+        corvo_bianco = new HiddenAchievement("mnga_corvo_bianco", 15, 2,
                 itemStack(ModItems.industrial_bottle), null)
                 .initIndependentStat().setSpecial().registerStat();
-        wooden_spoon = new HiddenAchievement("mnga_wooden_spoon", 4, 11,
+        wooden_spoon = new HiddenAchievement("mnga_wooden_spoon", 11, 4,
                 new ItemStack(Items.wooden_shovel), null)
                 .initIndependentStat().registerStat();
-        violet_rose = new HiddenAchievement("mnga_violet_rose", 6, 11,
+        violet_rose = new HiddenAchievement("mnga_violet_rose", 13, 4,
                 new ItemStack(net.minecraft.init.Blocks.red_flower, 1, 2), null)
                 .initIndependentStat().setSpecial().registerStat();
 
@@ -412,7 +389,7 @@ public final class ModAchievements {
                 refractory_gold_smelt, gold_thiosulfate, gold_cementation,
                 geralt_knees, hate_portals, trial_of_grasses, corvo_bianco, wooden_spoon, violet_rose));
 
-        MakeNTMGreatAgain.LOG.info("[MNGA] 已注册成就页 " + PAGE_NAME + "，共 69 条");
+        MakeNTMGreatAgain.LOG.info("[MNGA] 已注册成就页 " + PAGE_NAME + "，共 71 条");
     }
 
     /**

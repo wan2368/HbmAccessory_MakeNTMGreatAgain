@@ -67,7 +67,7 @@ public class EuropaEnvironmentTransformer implements IClassTransformer {
 				return patchBaseCombustionBooleanGate(basicClass, transformedName, "canSmelt");
 			}
 			if("com.hbm.tileentity.machine.TileEntityMachineBlastFurnace".equals(transformedName)) {
-				return patchBaseCombustionBooleanGate(basicClass, transformedName, "canOutput");
+				return patchBlastFurnace(basicClass);
 			}
 			if("com.hbm.tileentity.machine.TileEntityMachineRotaryFurnace".equals(transformedName)) {
 				return patchBaseCombustionBooleanGate(basicClass, transformedName, "canProcess");
@@ -371,6 +371,59 @@ public class EuropaEnvironmentTransformer implements IClassTransformer {
 			}
 		}
 		return finish(reader, node, bytes, patched, clsName + "." + methodName);
+	}
+
+	/**
+	 * 高炉综合补丁（零新增帧、100% 栈帧安全）：
+	 * <ol>
+	 *   <li>{@code canOutput}：原有室内氧气燃烧门控；</li>
+	 *   <li>{@code updateEntity} 入口：将原版仅 1,000 mB 的烟道气储罐平滑扩容至 16,000 mB（兼容已放置旧高炉），
+	 *       防止单次配方结算瞬间涌入 1,280~9,600 mB 烟道气导致接了管道/排液管也必然爆罐漏烟进密闭室；</li>
+	 *   <li>{@code getProviderSpeed}：将烟道气供气上限由 50 mB/t 提升至 100~500 mB/t，确保接管道后能及时抽空。</li>
+	 * </ol>
+	 */
+	private byte[] patchBlastFurnace(byte[] bytes) {
+		ClassReader reader = new ClassReader(bytes);
+		ClassNode node = new ClassNode();
+		reader.accept(node, 0);
+		boolean patched = false;
+		for(MethodNode m : node.methods) {
+			if("canOutput".equals(m.name) && m.desc.endsWith(")Z")) {
+				for(AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+					if(insn.getOpcode() == Opcodes.IRETURN) {
+						InsnList ins = new InsnList();
+						ins.add(new VarInsnNode(Opcodes.ALOAD, 0));
+						ins.add(new InsnNode(Opcodes.SWAP));
+						ins.add(new MethodInsnNode(Opcodes.INVOKESTATIC, MACHINE_HOOK,
+								"filterBaseCombustionReturn", "(Lnet/minecraft/tileentity/TileEntity;Z)Z", false));
+						m.instructions.insertBefore(insn, ins);
+						patched = true;
+					}
+				}
+			} else if(isUpdateEntity(m)) {
+				AbstractInsnNode first = firstRealInsn(m);
+				if(first != null) {
+					InsnList ins = new InsnList();
+					ins.add(new VarInsnNode(Opcodes.ALOAD, 0));
+					ins.add(new MethodInsnNode(Opcodes.INVOKESTATIC, MACHINE_HOOK,
+							"onBlastFurnaceTick", "(Lnet/minecraft/tileentity/TileEntity;)V", false));
+					m.instructions.insertBefore(first, ins);
+					patched = true;
+				}
+			} else if("getProviderSpeed".equals(m.name) && "(Lcom/hbm/inventory/fluid/FluidType;I)J".equals(m.desc)) {
+				for(AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+					if(insn.getOpcode() == Opcodes.LRETURN) {
+						InsnList ins = new InsnList();
+						ins.add(new VarInsnNode(Opcodes.ALOAD, 0));
+						ins.add(new MethodInsnNode(Opcodes.INVOKESTATIC, MACHINE_HOOK,
+								"filterBlastFurnaceProviderSpeed", "(JLnet/minecraft/tileentity/TileEntity;)J", false));
+						m.instructions.insertBefore(insn, ins);
+						patched = true;
+					}
+				}
+			}
+		}
+		return finish(reader, node, bytes, patched, "TileEntityMachineBlastFurnace (O2 + flue buffer/speed)");
 	}
 
 	private byte[] patchBaseCombustionVoidGate(byte[] bytes, String clsName, String methodName) {

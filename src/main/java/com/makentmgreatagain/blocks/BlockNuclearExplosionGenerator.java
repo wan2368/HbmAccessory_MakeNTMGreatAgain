@@ -3,6 +3,7 @@ package com.makentmgreatagain.blocks;
 import com.hbm.blocks.BlockDummyable;
 import com.hbm.entity.projectile.EntityMeteor;
 import com.hbm.handler.MultiblockHandlerXR;
+import com.hbm.util.fauxpointtwelve.BlockPos;
 import com.makentmgreatagain.init.ModNetwork;
 import com.makentmgreatagain.packet.NukeOpenGuiPacket;
 import com.makentmgreatagain.tileentity.TileEntityNuclearExplosionGenerator;
@@ -81,8 +82,8 @@ public class BlockNuclearExplosionGenerator extends BlockDummyable {
 		return RADIUS;
 	}
 
-	/** 返回相对核心的 16 个接口（底台 y=0 与顶台 y=18，四面各 2 个 ±3） */
-	public int[][] getCorePorts(ForgeDirection dir) {
+	/** 返回相对核心的 16 个接口坐标与朝向（四面完全对称：底台 y=0 与顶台 y=18，四面各 2 个 ±3，不叠加 getOffset 偏移）。 */
+	public int[][] getCorePorts() {
 		int[][] ports = new int[PORT_YS.length * PORT_T.length * 4][4];
 		int i = 0;
 
@@ -95,22 +96,13 @@ public class BlockNuclearExplosionGenerator extends BlockDummyable {
 			}
 		}
 
-		return rotatePorts(ports, dir);
+		return ports;
 	}
 
 	@Override
 	public int[][] getAllPorts(ForgeDirection dir) {
-		// BlockDummyable 预览渲染中 o = -getOffset()，因此这里必须返回 corePort - dir * getOffset() 才能与核心接口完全重合
-		int[][] corePorts = getCorePorts(dir);
-		int o = getOffset();
-		int[][] result = new int[corePorts.length][4];
-		for(int i = 0; i < corePorts.length; i++) {
-			result[i][0] = corePorts[i][0] - dir.offsetX * o;
-			result[i][1] = corePorts[i][1] - dir.offsetY * o;
-			result[i][2] = corePorts[i][2] - dir.offsetZ * o;
-			result[i][3] = corePorts[i][3];
-		}
-		return result;
+		// BlockDummyable.rotatePorts 内部已自动叠加 -getOffset() * dir，直接与 drawPlacementHighlight 预览对齐
+		return rotatePorts(getCorePorts(), dir);
 	}
 
 	/**
@@ -168,9 +160,23 @@ public class BlockNuclearExplosionGenerator extends BlockDummyable {
 
 		BlockDummyable.safeRem = false;
 
-		for(int[] port : getCorePorts(dir)) {
-			this.makeExtra(world, cx + port[0], cy + port[1], cz + port[2]);
+		for(int[] port : getCorePorts()) {
+			placePort(world, cx + port[0], cy + port[1], cz + port[2], cx, cy, cz);
 		}
+	}
+
+	/** 将指定外墙接口格升级为 extra 代理格，并显式挂接 {@link TileEntityNuclearExplosionGeneratorPort} 与 O(1) 核心坐标缓存。 */
+	public void placePort(World world, int px, int py, int pz, int cx, int cy, int cz) {
+		this.makeExtra(world, px, py, pz);
+		TileEntity te = world.getTileEntity(px, py, pz);
+		if(!(te instanceof TileEntityNuclearExplosionGeneratorPort)) {
+			te = new TileEntityNuclearExplosionGeneratorPort();
+			world.setTileEntity(px, py, pz, te);
+		}
+		TileEntityNuclearExplosionGeneratorPort portTe = (TileEntityNuclearExplosionGeneratorPort) te;
+		portTe.inventory().power().fluid();
+		portTe.cachedPosition = new BlockPos(cx, cy, cz);
+		portTe.markDirty();
 	}
 
 	/**
@@ -219,7 +225,9 @@ public class BlockNuclearExplosionGenerator extends BlockDummyable {
 	@Override
 	public void breakBlock(World world, int x, int y, int z, Block block, int meta) {
 
-		TileEntityNuclearExplosionGenerator.onAnyBlockBroken(world, x, y, z);
+		if(!BlockDummyable.safeRem) {
+			TileEntityNuclearExplosionGenerator.onAnyBlockBroken(world, x, y, z);
+		}
 
 		super.breakBlock(world, x, y, z, block, meta);
 	}

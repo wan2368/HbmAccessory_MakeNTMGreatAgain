@@ -201,9 +201,9 @@ public final class UndergroundDrillRecipes {
 						0.04D, true));
 			}
 
-			// D2：含水林伍德石 — 400 mB 二氧化硫 → 1200~1600 mB 水 + 400~500 mB 富铁萃液（8% 采空）
+			// D2：含水林伍德石 — 400 mB 二氧化硫 → 1200~1600 mB 水 + 300~400 mB 盐水（8% 采空）
 			if(com.makentmgreatagain.corebound.CoreboundBlocks.ringwoodite_crystal != null
-					&& so2 != Fluids.NONE && Fluids.WATER != null && ironLiquor != Fluids.NONE) {
+					&& so2 != Fluids.NONE && Fluids.WATER != null && saltWater != Fluids.NONE) {
 				built.add(new DrillRecipe(
 						"corebound_ringwoodite",
 						new Block[] { com.makentmgreatagain.corebound.CoreboundBlocks.ringwoodite_crystal }, -1,
@@ -212,7 +212,7 @@ public final class UndergroundDrillRecipes {
 						porousStack,
 						so2, 400,
 						Fluids.WATER, 1200, 1600,
-						ironLiquor, 400, 500,
+						saltWater, 300, 400,
 						0.08D, false));
 			}
 

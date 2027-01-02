@@ -105,6 +105,8 @@ public final class EuropaRoomAtmosphere {
 
 	/** 航天版「通风口 (TileEntityAirPump)」汽化膨胀比：1 mB 储罐液态气 = 200 mB 室内气态池（对齐航天版 1 mB/格 @ 0.20 atm）。 */
 	public static final float AIR_PUMP_GAS_EXPANSION = 200.0F;
+	/** 液氧相变倍率（1 mB 液氧 ↔ 20 mB 室内气态氧）：可调节通风口放液氧 1:20 膨胀，进气/压缩机收液氧 20:1 液化，100% 物理守恒。 */
+	public static final float LIQUID_OXYGEN_EXPANSION = 20.0F;
 
 	/** 室内顽固杂气条目数上限，防止极端情况无限膨胀 NBT。 */
 	private static final int MAX_OTHER_GAS_TYPES = 32;
@@ -532,6 +534,10 @@ public final class EuropaRoomAtmosphere {
 		return activeCoolingDeltaC + phaseChangeCoolingC + ventLiquidCoolingC;
 	}
 
+	public synchronized float getActiveCoolingFloorTempC() {
+		return Math.max(0.0F, activeCoolingFloorTempC);
+	}
+
 	public synchronized void setCachedThermalParams(float insulation, float internalHeatDeltaC) {
 		this.cachedInsulation = Math.max(0.0F, Math.min(0.95F, insulation));
 		this.cachedInternalHeatC = Math.max(0.0F, internalHeatDeltaC);
@@ -562,12 +568,12 @@ public final class EuropaRoomAtmosphere {
 	}
 
 	/**
-	 * 供落日七号多台主动制冷机每秒叠加注入带制冷底线的冷量（每秒结算时按底线从高到低分阶截断）。
+	 * 供落日七号多台主动制冷机每秒叠加注入带制冷底线的冷量（每秒结算时按底线从高到低分阶截断，室内极限锁定 0°C）。
 	 */
 	public synchronized void addMachineCoolingDelta(float coolingDeltaC, float minFloorTempC) {
 		if(coolingDeltaC <= 0.0F) return;
 		this.machineCoolerEntries.add(new MachineCoolerContribution(
-				Math.min(200.0F, coolingDeltaC), Math.max(-50.0F, minFloorTempC)));
+				Math.min(200.0F, coolingDeltaC), Math.max(0.0F, minFloorTempC)));
 		this.machineCoolingAccumC = Math.min(200.0F, this.machineCoolingAccumC + coolingDeltaC);
 	}
 
@@ -643,7 +649,7 @@ public final class EuropaRoomAtmosphere {
 			this.machineCoolingAccumC = 0.0F;
 		}
 
-		float minAllowedTemp = Math.min(16.0F, this.activeCoolingFloorTempC);
+		float minAllowedTemp = Math.max(0.0F, Math.min(16.0F, this.activeCoolingFloorTempC));
 		float baseTarget = baseNoCool - activeCoolingDeltaC - phaseChangeCoolingC;
 		if(baseTarget < minAllowedTemp) baseTarget = minAllowedTemp;
 
@@ -669,6 +675,12 @@ public final class EuropaRoomAtmosphere {
 			else if(inertiaRate > 0.058F) inertiaRate = 0.058F;
 			float stepRate = (targetTemp < this.dynamicTempC) ? Math.min(0.085F, inertiaRate * 1.45F) : inertiaRate;
 			this.dynamicTempC += (targetTemp - this.dynamicTempC) * stepRate;
+			// 目标为 0°C 极限时防指数逼近悬停在 0.2°C，且严格锁定不跌破 0°C
+			if(targetTemp <= 0.05F && this.dynamicTempC <= 0.45F) {
+				this.dynamicTempC = 0.0F;
+			} else if(this.dynamicTempC < 0.0F) {
+				this.dynamicTempC = 0.0F;
+			}
 		}
 		// 主动制冷、相变冷源与液态喷淋冷量自然衰减，必须持续供冷才能压住深层极热
 		this.activeCoolingDeltaC *= 0.85F;
@@ -718,7 +730,9 @@ public final class EuropaRoomAtmosphere {
 		if(isVacuumWorld) return false;
 		float floorMb = Math.max(1000.0F, baseCapacity) * INTAKE_MIN_PRESSURE_FRAC;
 		float basis = (target == Fluids.STEAM) ? getRawTotalGasLocked() : getPersistentGasLocked();
-		return basis < floorMb + 1.0F;
+		float minNeed = (target == Fluids.OXYGEN) ? LIQUID_OXYGEN_EXPANSION
+				: (isBreathableAirMixFluid(target) ? 2.0F : 1.0F);
+		return basis < floorMb + minNeed;
 	}
 
 	/** 返回室内实际气体总储量（mB）；低压舱或真空舱可低于 {@code baseCapacity}。 */
@@ -985,25 +999,26 @@ public final class EuropaRoomAtmosphere {
 		}
 	}
 
-	private static boolean canYieldWithExpansion(float totalPool, float expandedPool) {
+	private static boolean canYieldWithDualRatio(float totalPool, float expandedPool, float normalRatio) {
 		float exp = Math.min(totalPool, Math.max(0.0F, expandedPool));
 		float direct = Math.max(0.0F, totalPool - exp);
-		return direct >= 1.0F || exp >= AIR_PUMP_GAS_EXPANSION;
+		return direct >= normalRatio || exp >= AIR_PUMP_GAS_EXPANSION;
 	}
 
 	/**
-	 * 守恒抽取单种气体：先 1:1 抽取直排/自然气体，再按 200:1 折算抽取由航天版「通风口」汽化充入的气体。
+	 * 守恒抽取单种气体：先按 {@code normalRatio} 抽取常规/通风口气池（普通气态 1:1，液氧 20:1），
+	 * 再按 {@code 200:1} 折算抽取由航天版「通风口」汽化充入的份额，杜绝任何套利漏洞。
 	 * @param outRem {@code [0] = 扣除后剩余总池量, [1] = 扣除后剩余汽化份额}
-	 * @return 实际进入采集机/洗涤器储罐的液态/标准 mB
+	 * @return 实际进入采集机/洗涤器储罐的 mB
 	 */
-	private static int extractPoolWithExpansion(float totalPool, float expandedPool,
-			int requestedTankMb, float maxPoolBudget, float[] outRem) {
+	private static int extractPoolWithDualRatio(float totalPool, float expandedPool,
+			int requestedTankMb, float maxPoolBudget, float normalRatio, float[] outRem) {
 		float exp = Math.min(totalPool, Math.max(0.0F, expandedPool));
 		float direct = Math.max(0.0F, totalPool - exp);
 		float budget = Math.min(totalPool, Math.max(0.0F, maxPoolBudget));
 
-		int fromDirect = Math.min(requestedTankMb, (int) Math.floor(Math.min(direct, budget)));
-		float poolUsed = fromDirect;
+		int fromDirect = Math.min(requestedTankMb, (int) Math.floor(Math.min(direct, budget) / normalRatio));
+		float poolUsed = fromDirect * normalRatio;
 		int remReq = requestedTankMb - fromDirect;
 
 		int fromExpanded = 0;
@@ -1027,15 +1042,15 @@ public final class EuropaRoomAtmosphere {
 	public synchronized boolean canExtractFluid(FluidType target) {
 		if(target == null || target == Fluids.NONE) return false;
 		if(isHighCorrosiveFluid(target)) return false;
-		if(target == Fluids.OXYGEN) return canYieldWithExpansion(oxygenMb, pumpExpandedO2Mb);
-		if(target == Fluids.CARBONDIOXIDE) return canYieldWithExpansion(co2Mb, pumpExpandedCo2Mb);
+		if(target == Fluids.OXYGEN) return canYieldWithDualRatio(oxygenMb, pumpExpandedO2Mb, LIQUID_OXYGEN_EXPANSION);
+		if(target == Fluids.CARBONDIOXIDE) return canYieldWithDualRatio(co2Mb, pumpExpandedCo2Mb, 1.0F);
 		if(isSmokeOrPollutingFluid(target) || isRawEelooAirFluid(target)) return false;
 		if(target == Fluids.STEAM) return steamMb >= 1.0F;
 		String key = target.getName();
 		Float amt = otherGases.get(key);
 		if(amt != null && amt.floatValue() >= 1.0F) {
 			Float expObj = pumpExpandedOtherMb.get(key);
-			return canYieldWithExpansion(amt.floatValue(), expObj != null ? expObj.floatValue() : 0.0F);
+			return canYieldWithDualRatio(amt.floatValue(), expObj != null ? expObj.floatValue() : 0.0F, 1.0F);
 		}
 		if(isBreathableAirMixFluid(target)) {
 			String n2Key = PlanetAtmosphereProfile.resolveNitrogenKey();
@@ -1045,19 +1060,20 @@ public final class EuropaRoomAtmosphere {
 			Float n2ExpObj = pumpExpandedOtherMb.get(n2Key);
 			float n2Exp = Math.min(n2.floatValue(), n2ExpObj != null ? n2ExpObj.floatValue() : 0.0F);
 			float n2Direct = Math.max(0.0F, n2.floatValue() - n2Exp);
-			if(o2Direct >= 0.25F && n2Direct >= 0.75F) return true;
+			// 8,000 mB AIR -> 500 mB 液氧 (16:1)，配合液氧 1:20 膨胀折算 1 mB AIR 需 1.25 mB O2 + 0.75 mB N2，彻底杜绝液氧->压缩空气->化工厂制氧套利
+			if(o2Direct >= 1.25F && n2Direct >= 0.75F) return true;
 			return oxygenMb >= 0.25F * AIR_PUMP_GAS_EXPANSION && n2.floatValue() >= 0.75F * AIR_PUMP_GAS_EXPANSION;
 		}
 		return false;
 	}
 
-	/** 按 1:1 真实扣除洁净室气池中指定流体的 mB 储量（欧罗巴/有大气星球默认受 1.0 kPa 防逃课下限保护）。 */
+	/** 守恒扣除洁净室气池中指定流体的 mB 储量（普通气态 1:1，液氧 20:1，航天版通风口汽化气体 200:1；默认受 1.0 kPa 防逃课下限保护）。 */
 	public synchronized int extractFluidExact(FluidType target, int requestedMb) {
 		return extractFluidExact(target, requestedMb, false);
 	}
 
 	/**
-	 * 守恒扣除洁净室气池中指定流体的 mB 储量（直排/自然气体 1:1，航天版通风口汽化气体 200:1 折算防刷）；
+	 * 守恒扣除洁净室气池中指定流体的 mB 储量（普通气态 1:1，液氧 20:1，航天版通风口汽化气体 200:1 折算防刷）；
 	 * 有大气星球保留 0.01 atm 底压防止抽真空逃课，真空星球可抽至 0。
 	 */
 	public synchronized int extractFluidExact(FluidType target, int requestedMb, boolean isVacuumWorld) {
@@ -1073,13 +1089,13 @@ public final class EuropaRoomAtmosphere {
 
 		float[] rem = new float[2];
 		if(target == Fluids.OXYGEN) {
-			int taken = extractPoolWithExpansion(oxygenMb, pumpExpandedO2Mb, requestedMb, maxPoolBudget, rem);
+			int taken = extractPoolWithDualRatio(oxygenMb, pumpExpandedO2Mb, requestedMb, maxPoolBudget, LIQUID_OXYGEN_EXPANSION, rem);
 			oxygenMb = rem[0];
 			pumpExpandedO2Mb = rem[1];
 			return taken;
 		}
 		if(target == Fluids.CARBONDIOXIDE) {
-			int taken = extractPoolWithExpansion(co2Mb, pumpExpandedCo2Mb, requestedMb, maxPoolBudget, rem);
+			int taken = extractPoolWithDualRatio(co2Mb, pumpExpandedCo2Mb, requestedMb, maxPoolBudget, 1.0F, rem);
 			co2Mb = rem[0];
 			pumpExpandedCo2Mb = rem[1];
 			return taken;
@@ -1095,8 +1111,8 @@ public final class EuropaRoomAtmosphere {
 		Float curObj = otherGases.get(key);
 		if(curObj != null && curObj.floatValue() >= 1.0F) {
 			Float expObj = pumpExpandedOtherMb.get(key);
-			int taken = extractPoolWithExpansion(curObj.floatValue(),
-					expObj != null ? expObj.floatValue() : 0.0F, requestedMb, maxPoolBudget, rem);
+			int taken = extractPoolWithDualRatio(curObj.floatValue(),
+					expObj != null ? expObj.floatValue() : 0.0F, requestedMb, maxPoolBudget, 1.0F, rem);
 			if(rem[0] < 1.0F) {
 				otherGases.remove(key);
 				pumpExpandedOtherMb.remove(key);
@@ -1121,15 +1137,15 @@ public final class EuropaRoomAtmosphere {
 			float o2Direct = Math.max(0.0F, oxygenMb - o2Exp);
 			float n2Direct = Math.max(0.0F, n2Cur - n2Exp);
 
-			int directAvail = (int) Math.floor(Math.min(maxPoolBudget, Math.min(o2Direct / 0.25F, n2Direct / 0.75F)));
+			int directAvail = (int) Math.floor(Math.min(maxPoolBudget / 2.0F, Math.min(o2Direct / 1.25F, n2Direct / 0.75F)));
 			int fromDirect = Math.min(requestedMb, Math.max(0, directAvail));
-			float usedO2 = fromDirect * 0.25F;
+			float usedO2 = fromDirect * 1.25F;
 			float usedN2 = fromDirect * 0.75F;
 			int remReq = requestedMb - fromDirect;
 
 			int fromExpanded = 0;
 			if(remReq > 0) {
-				float remBudget = Math.max(0.0F, maxPoolBudget - fromDirect);
+				float remBudget = Math.max(0.0F, maxPoolBudget - (usedO2 + usedN2));
 				float availMixPool = Math.min(remBudget, Math.min((oxygenMb - usedO2) / 0.25F, (n2Cur - usedN2) / 0.75F));
 				fromExpanded = Math.min(remReq, (int) Math.floor(availMixPool / AIR_PUMP_GAS_EXPANSION));
 				float expMixPool = fromExpanded * AIR_PUMP_GAS_EXPANSION;
@@ -1160,9 +1176,9 @@ public final class EuropaRoomAtmosphere {
 
 	/** 供航天版「二氧化碳洗涤器」守恒抽取二氧化碳（直排 CO2 1:1，通风口汽化氧呼出的 CO2 按 200:1 折算防刷），返回写入储罐的 mB。 */
 	public synchronized int scrubCo2Exact(int requestedTankMb) {
-		if(requestedTankMb <= 0 || !canYieldWithExpansion(co2Mb, pumpExpandedCo2Mb)) return 0;
+		if(requestedTankMb <= 0 || !canYieldWithDualRatio(co2Mb, pumpExpandedCo2Mb, 1.0F)) return 0;
 		float[] rem = new float[2];
-		int yielded = extractPoolWithExpansion(co2Mb, pumpExpandedCo2Mb, requestedTankMb, co2Mb, rem);
+		int yielded = extractPoolWithDualRatio(co2Mb, pumpExpandedCo2Mb, requestedTankMb, co2Mb, 1.0F, rem);
 		co2Mb = rem[0];
 		pumpExpandedCo2Mb = rem[1];
 		return yielded;
@@ -1515,11 +1531,11 @@ public final class EuropaRoomAtmosphere {
 	 */
 	public synchronized boolean injectReleasedFluid(FluidType type, float amountMb, FluidReleaseType releaseType) {
 		if(type == null || type == Fluids.NONE || amountMb <= 0.0F) return false;
+		// 各种排液管排放液态流体（含液氧/液氢/水/酸/油等）一律不进入密闭室大气；仅纯气态流体或燃烧污染烟气进入大气
+		boolean isStrictGas = isStrictGaseousFluid(type)
+				|| (releaseType == FluidReleaseType.BURN && type.hasTrait(FT_Polluting.class));
+		if(!isStrictGas) return false;
 
-		if(type == Fluids.OXYGEN) {
-			oxygenMb = Math.min(baseCapacity * 4.0F, oxygenMb + amountMb);
-			return true;
-		}
 		if(isBreathableAirMixFluid(type)) {
 			oxygenMb = Math.min(baseCapacity * 4.0F, oxygenMb + amountMb * 0.20F);
 			addOtherGasLocked(resolveInertNitrogenKey(), amountMb * 0.80F);
@@ -1541,12 +1557,8 @@ public final class EuropaRoomAtmosphere {
 			smokeMb = Math.min(baseCapacity * 4.0F, smokeMb + amountMb);
 			return true;
 		}
-		if(isGaseousFluid(type) || type == Fluids.SMOKE_LEADED || type == Fluids.SMOKE_POISON
-				|| (releaseType == FluidReleaseType.BURN && type.hasTrait(FT_Polluting.class))) {
-			addOtherGasLocked(type.getName(), amountMb);
-			return true;
-		}
-		return false;
+		addOtherGasLocked(type.getName(), amountMb);
+		return true;
 	}
 
 	/**
@@ -1591,6 +1603,16 @@ public final class EuropaRoomAtmosphere {
 		return true;
 	}
 
+	/**
+	 * 供全维度「可调节通风口」豁免排放液氧（{@code Fluids.OXYGEN}）：按 {@code 1:20} 汽化膨胀写入室内氧气池，
+	 * 配合 {@link #extractFluidExact} 收集液氧时的 {@code 20:1} 压缩液化实现 100% 物理守恒。
+	 */
+	public synchronized boolean injectLiquidOxygenFromVent(float liquidO2Mb) {
+		if(liquidO2Mb <= 0.0F) return false;
+		oxygenMb += liquidO2Mb * LIQUID_OXYGEN_EXPANSION;
+		return true;
+	}
+
 	/** 室内产生的原版污染（SOOT/HEAVYMETAL/POISON）分流进入气池。 */
 	public synchronized void injectIndoorPollution(PollutionType type, float amount) {
 		if(type == null || amount <= 0.0F) return;
@@ -1604,8 +1626,15 @@ public final class EuropaRoomAtmosphere {
 		}
 	}
 
+	private static boolean isOxygenFluidKey(String key) {
+		if(key == null || key.isEmpty()) return false;
+		if("OXYGEN".equalsIgnoreCase(key)) return true;
+		return Fluids.OXYGEN != null && key.equalsIgnoreCase(Fluids.OXYGEN.getName());
+	}
+
 	private void addOtherGasLocked(String fluidName, float amountMb) {
 		if(fluidName == null || fluidName.isEmpty() || amountMb <= 0.0F) return;
+		if(isOxygenFluidKey(fluidName)) return;
 		Float existing = otherGases.get(fluidName);
 		if(existing == null && otherGases.size() >= MAX_OTHER_GAS_TYPES) {
 			// 合并到数量最多的杂气槽避免 NBT 膨胀
@@ -1865,18 +1894,26 @@ public final class EuropaRoomAtmosphere {
 		return hasTraitNamed(type, "gaseous") || hasTraitNamed(type, "gaseous_art");
 	}
 
-	/** 严格判定流体是否属于可排入室内/行星大气的气态物质（绝对排除水、硫酸、水银、原油、核废液等纯液态）。 */
-	public static boolean isAtmosphericGasFluid(FluidType type) {
-		if(type == null || type == Fluids.NONE) return false;
+	/** 严格判定纯气态大气流体（显式排除液氧 {@code Fluids.OXYGEN} 及任何带 {@code LIQUID} 液态标签的流体，兼容航天版给液氧/液氢/液氮额外挂 {@code FT_Gaseous} 的情况）。 */
+	public static boolean isStrictGaseousFluid(FluidType type) {
+		if(type == null || type == Fluids.NONE || type == Fluids.OXYGEN) return false;
+		if((Fluids.LIQUID != null && type.hasTrait(Fluids.LIQUID.getClass())) || hasTraitNamed(type, "liquid")) {
+			return false;
+		}
 		return isGaseousFluid(type)
 				|| isSteamFluid(type)
-				|| type == Fluids.OXYGEN
 				|| type == Fluids.CARBONDIOXIDE
 				|| isRawEelooAirFluid(type)
 				|| isBreathableAirMixFluid(type)
 				|| type == Fluids.SMOKE
 				|| type == Fluids.SMOKE_LEADED
 				|| type == Fluids.SMOKE_POISON;
+	}
+
+	/** 判定「可调节通风口 / 航天通风口」允许排入大气的流体：各种气态流体 + 豁免液氧（绝对排除水、硫酸、水银、原油、液氢等其他液态）。 */
+	public static boolean isAtmosphericGasFluid(FluidType type) {
+		if(type == null || type == Fluids.NONE) return false;
+		return type == Fluids.OXYGEN || isStrictGaseousFluid(type);
 	}
 
 	public static boolean isToxicGas(FluidType type) {
@@ -1990,7 +2027,7 @@ public final class EuropaRoomAtmosphere {
 				if(k != null && !k.isEmpty() && v >= 1.0F) {
 					if(isRawEelooAirKey(k)) {
 						this.rawEelooAirMb = Math.min(this.baseCapacity * 4.0F, this.rawEelooAirMb + v);
-					} else {
+					} else if(!isOxygenFluidKey(k)) {
 						this.otherGases.put(k, Float.valueOf(v));
 					}
 				}

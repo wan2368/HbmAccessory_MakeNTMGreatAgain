@@ -56,6 +56,9 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase
 	public byte blockedReason = BLOCKED_NONE;
 	/** 欧罗巴室外暴风降效状态（效率 -75%，保留 25% 速率），同步至客户端 HUD 提示。 */
 	public boolean stormReduced = false;
+	/** 服务端判定的实际工作状态（通电、未受红石暂停、未受阻且近期实际抽入气体），用于驱动客户端风扇动画与运行音效。 */
+	public boolean isRunning = false;
+	private int activeHoldTicks = 0;
 
 	public float fan = 0.0F;
 	public float prevFan = 0.0F;
@@ -84,6 +87,8 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase
 			this.compair.setFill(0);
 		}
 		this.blockedReason = BLOCKED_NONE;
+		this.activeHoldTicks = 0;
+		this.isRunning = false;
 		this.markDirty();
 		if(worldObj != null && !worldObj.isRemote) {
 			this.networkPackNT(50);
@@ -137,9 +142,19 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase
 			long cost = this.getMaxPower() / 20L;
 			boolean rsPaused = com.makentmgreatagain.util.AddonRedstoneHelper.isPowered(worldObj, xCoord, yCoord, zCoord, getPorts());
 			if(this.power >= cost && !rsPaused) {
+				int beforeFill = this.compair != null ? this.compair.getFill() : 0;
 				this.blockedReason = tryExtractAndFill();
+				int afterFill = this.compair != null ? this.compair.getFill() : 0;
 				this.power -= cost;
+				if(this.blockedReason == BLOCKED_NONE && afterFill > beforeFill) {
+					this.activeHoldTicks = 6;
+				} else if(this.blockedReason != BLOCKED_NONE) {
+					this.activeHoldTicks = 0;
+				} else if(this.activeHoldTicks > 0) {
+					this.activeHoldTicks--;
+				}
 			} else {
+				this.activeHoldTicks = 0;
 				this.stormReduced = false;
 				FluidType target = this.compair != null ? this.compair.getTankType() : Fluids.NONE;
 				if(EuropaRoomAtmosphere.isHighCorrosiveFluid(target)) {
@@ -151,18 +166,22 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase
 				}
 			}
 
+			boolean nextRunning = this.activeHoldTicks > 0;
+			boolean stateChanged = (nextRunning != this.isRunning);
+			this.isRunning = nextRunning;
+
 			byte cmp = getComparatorValue();
 			if(cmp != this.lastComparator) {
 				this.lastComparator = cmp;
 				com.makentmgreatagain.util.AddonRedstoneHelper.notifyPorts(worldObj, xCoord, yCoord, zCoord, getBlockType(), getPorts());
 			}
-			if(worldObj.getTotalWorldTime() % 4L == 0L) {
+			if(stateChanged || worldObj.getTotalWorldTime() % 4L == 0L) {
 				this.networkPackNT(50);
 			}
 		} else {
 			this.prevFan = this.fan;
 
-			if(this.power >= this.getMaxPower() / 20L) {
+			if(this.isRunning) {
 				this.fan += 45.0F;
 				if(this.fan >= 360.0F) {
 					this.fan -= 360.0F;
@@ -400,6 +419,7 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase
 		this.compair.serialize(buf);
 		buf.writeByte(this.blockedReason);
 		buf.writeBoolean(this.stormReduced);
+		buf.writeBoolean(this.isRunning);
 	}
 
 	@Override
@@ -410,6 +430,7 @@ public class TileEntitySelectiveIntake extends TileEntityLoadedBase
 		this.compair.deserialize(buf);
 		this.blockedReason = buf.readByte();
 		this.stormReduced = buf.readBoolean();
+		this.isRunning = buf.readBoolean();
 		FluidType nextType = this.compair != null ? this.compair.getTankType() : Fluids.NONE;
 		if(prevType != nextType && this.worldObj != null && this.worldObj.isRemote) {
 			this.worldObj.markBlockRangeForRenderUpdate(

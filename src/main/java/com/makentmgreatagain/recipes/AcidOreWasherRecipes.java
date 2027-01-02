@@ -361,7 +361,7 @@ public final class AcidOreWasherRecipes {
 						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_gold), 0.12F, 1, 1));
 			}
 
-			// W3：蒸发盐霜岩 + 500 mB 盐酸 → 400 mB 氯化钾溶液（专注盐/氟/硝/氯化钾溶液，避免与 W4 撞青金石/方钠石）
+			// W3：蒸发盐霜岩 + 500 mB 盐酸 → 400 mB 氯化钾溶液（显著高于石磨湿磨固体收率并独占氯化钾溶液）
 			if(com.makentmgreatagain.corebound.CoreboundBlocks.evaporite_rock != null
 					&& hcl != null && hcl != Fluids.NONE && Fluids.POTASSIUM_CHLORIDE != null) {
 				register("mnga.washer.corebound.evaporite_hcl",
@@ -369,9 +369,9 @@ public final class AcidOreWasherRecipes {
 						new FluidStack(hcl, 500),
 						new FluidStack(Fluids.POTASSIUM_CHLORIDE, 400),
 						130, 450L,
-						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_limestone), 0.65F, 1, 2),
-						new WasherOutput(new ItemStack(com.hbm.items.ModItems.fluorite), 0.45F, 1, 2),
-						new WasherOutput(new ItemStack(com.hbm.items.ModItems.niter), 0.40F, 1, 2));
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_limestone), 0.85F, 1, 2),
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.fluorite), 0.75F, 1, 2),
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.niter), 0.65F, 1, 2));
 			}
 
 			// W4：后钙钛矿岩 + 500 mB 碱液 → 300 mB 盐水（盘活 L2 主岩 + 稳定钛粉/青金石粉/硼粉/方钠石源）
@@ -404,7 +404,7 @@ public final class AcidOreWasherRecipes {
 						new WasherOutput(new ItemStack(com.hbm.items.ModItems.chunk_ore, 1, EnumChunkType.RARE.ordinal()), 0.10F, 1, 1));
 			}
 
-			// W6：深地重晶脉岩 + 500 mB 精制萃矿剂 → 250 mB 水（专注钨/钴/基础稀土锆；重砂精矿与稀土精矿严格锁死 L4 火山凝晶岩独占）
+			// W6：深地重晶脉岩 + 500 mB 精制萃矿剂 → 250 mB 水（L3 高产钨/钴与稀土/锆主力线，与石磨湿磨拉开显著差距）
 			if(com.makentmgreatagain.corebound.CoreboundBlocks.heavy_metal_vein != null
 					&& reformSolvent != Fluids.NONE && Fluids.WATER != null) {
 				register("mnga.washer.corebound.heavy_metal_nitric",
@@ -412,11 +412,11 @@ public final class AcidOreWasherRecipes {
 						new FluidStack(reformSolvent, 500),
 						new FluidStack(Fluids.WATER, 250),
 						160, 650L,
-						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_tungsten), 0.75F, 1, 2),
-						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_cobalt), 0.60F, 1, 2),
-						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_neodymium), 0.30F, 1, 1),
-						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_lanthanium), 0.30F, 1, 1),
-						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_zirconium), 0.25F, 1, 1));
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_tungsten), 0.85F, 1, 2),
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_cobalt), 0.70F, 1, 2),
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_neodymium), 0.55F, 1, 1),
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_lanthanium), 0.55F, 1, 1),
+						new WasherOutput(new ItemStack(com.hbm.items.ModItems.powder_zirconium), 0.45F, 1, 1));
 			}
 
 			publishSnapshotLocked();

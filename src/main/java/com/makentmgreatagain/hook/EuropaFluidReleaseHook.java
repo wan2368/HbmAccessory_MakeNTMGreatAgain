@@ -33,6 +33,10 @@ public final class EuropaFluidReleaseHook {
 	public static boolean interceptFluidRelease(World world, int x, int y, int z,
 			FluidType type, FluidTank tank, FluidReleaseType releaseType, int mB) {
 		if(world == null || world.isRemote || type == null || type == Fluids.NONE || mB <= 0) return false;
+		// O(1) 极速短路：各种排液管排放液态流体（含液氧/液氢/水/酸/油等）绝不进入密闭室大气，零房间查询与零 BFS 开销
+		boolean isStrictGas = EuropaRoomAtmosphere.isStrictGaseousFluid(type)
+				|| (releaseType == FluidReleaseType.BURN && type.hasTrait(com.hbm.inventory.fluid.trait.FT_Polluting.class));
+		if(!isStrictGas) return false;
 		if(!EuropaCleanRoomManager.isMultiGasSystemEnabled(world)) return false;
 
 		// 排液管（TileEntityMachineDrain）尾部实心核心在 0、管体占 -dir*1/-dir*2，实际喷口面向 -dir*3 格空气（粒子在 -dir*2.5）
@@ -68,13 +72,8 @@ public final class EuropaFluidReleaseHook {
 			checkY = checkY + 1;
 			room = EuropaCleanRoomManager.getRoomAtmosphereExactCell(world, checkX, checkY, checkZ);
 		}
-		// 非欧罗巴星球（含地球）按需锚定：仅当排放物本身为气态/烟雾时才尝试扫描密闭空间（内置露天直拒与 5 秒负缓存）
-		if(room == null && (EuropaRoomAtmosphere.isGaseousFluid(type)
-				|| type == Fluids.OXYGEN || type == Fluids.CARBONDIOXIDE
-				|| EuropaRoomAtmosphere.isRawEelooAirFluid(type)
-				|| EuropaRoomAtmosphere.isSteamFluid(type)
-				|| type == Fluids.SMOKE || type == Fluids.SMOKE_LEADED || type == Fluids.SMOKE_POISON
-				|| EuropaRoomAtmosphere.isBreathableAirMixFluid(type))) {
+		// 非欧罗巴星球（含地球）按需锚定：上方已严格校验仅纯气态/燃烧烟气可到达此处（内置露天直拒与 5 秒负缓存）
+		if(room == null) {
 			room = EuropaCleanRoomManager.tryActivateRoomAt(world, checkX, checkY, checkZ);
 		}
 		if(room == null) {

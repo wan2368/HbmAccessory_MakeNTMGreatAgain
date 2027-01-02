@@ -105,7 +105,8 @@ public final class GlobalConfig {
                 + "2) 全系蒸汽（低压/蒸汽/热/超热/超浓密）与红线高危废液/废气（放射/剧毒/强腐蚀>=50/重金属）\n"
                 + "   零豁免禁止通过排液管、高架火炬、焚毁炉及附属销毁罐排放、焚毁或销毁；\n"
                 + "3) 储罐改流体识别码与机器换配方禁止一键清空上述受控流体（低于 100 mB 微量残液豁免，红线残液按实量泄露）；\n"
-                + "4) 生存模式破坏非保液机器时，残留受控流体原地泄露（IPersistentNBT 保液储罐/流体桶及创造模式豁免）。\n"
+                + "4) 生存模式破坏非保液机器时，残留受控流体原地泄露（IPersistentNBT 保液储罐/流体桶及创造模式豁免）；\n"
+                + "5) 强制关闭 HBM 原版 LBSM（简化模式）及其全部配方/铁砧解锁子开关，无论 hbm.cfg 如何配置均不生效。\n"
                 + "注意：若 HBM 本体开启了 528 模式（enable528=true），附属将强制开启长流程模式，\n"
                 + "此时修改本选项无效。");
 
@@ -159,14 +160,39 @@ public final class GlobalConfig {
         config.save();   // 首次启动时确保文件落盘
 
         boolean forcedBy528 = GeneralConfig.enable528;
-        if(forcedBy528) {
-            longProcessMode = true;
-        }
+        enforceLongProcessDisablesLBSM();
 
         LOG.info("MNGA global config -> " + file.getAbsolutePath()
                 + ", longProcessMode=" + longProcessMode
                 + (forcedBy528 ? " (FORCED by HBM 528 mode; global.cfg longProcessMode ignored)"
-                        : (longProcessMode ? " (bedrock ores suppressed; packed-ice bedrock ore exempt)" : " (vanilla bedrock ore behavior)"))
+                        : (longProcessMode ? " (bedrock ores suppressed; packed-ice bedrock ore exempt; LBSM force-disabled)" : " (vanilla bedrock ore behavior)"))
                 + ", preserveConfigOnUpdate=" + preserveConfigOnUpdate);
+    }
+
+    /**
+     * 硬约束：只要启用了长流程模式（或 HBM 528 模式），无论本地/服务端 hbm.cfg 如何配置，
+     * 一律强制关闭 HBM 原版 LBSM 总开关及其全部配方/铁砧/衰变/防辐射子开关。
+     */
+    public static void enforceLongProcessDisablesLBSM() {
+        if(GeneralConfig.enable528) {
+            longProcessMode = true;
+        }
+        if(longProcessMode || GeneralConfig.enable528) {
+            if(GeneralConfig.enableLBSM) {
+                LOG.warn("[MNGA-Global] 长流程模式已启用，强制关闭 HBM 原版 LBSM 模式（enableLessBullshitMode=false）及其全部子开关！");
+            }
+            GeneralConfig.enableLBSM = false;
+            GeneralConfig.enableLBSMShorterDecay = false;
+            GeneralConfig.enableLBSMSimpleArmorRecipes = false;
+            GeneralConfig.enableLBSMSimpleToolRecipes = false;
+            GeneralConfig.enableLBSMSimpleAlloy = false;
+            GeneralConfig.enableLBSMSimpleChemsitry = false;
+            GeneralConfig.enableLBSMSimpleCentrifuge = false;
+            GeneralConfig.enableLBSMUnlockAnvil = false;
+            GeneralConfig.enableLBSMSimpleCrafting = false;
+            GeneralConfig.enableLBSMSimpleMedicineRecipes = false;
+            GeneralConfig.enableLBSMSafeCrates = false;
+            GeneralConfig.enableLBSMSafeMEDrives = false;
+        }
     }
 }

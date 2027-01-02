@@ -1716,13 +1716,13 @@ public final class EuropaSpaceCompat {
 	}
 
 	/**
-	 * 航天版低温蒸馏塔 ({@code CryoRecipes}) 配方注册（支持配方重载自动重注）：
+	 * 航天版低温蒸馏塔 ({@code CryoRecipes}) 配方注册（支持配方重载自动重注；航天版落日七号存档自动屏蔽）：
 	 * 1000 mB Eeloo大气 → 450 mB 四氟化硅 + 250 mB 氯气 + 200 mB 二氧化硫 + 100 mB 液氧
 	 * （CryoRecipes 内部以 100 mB 为基准单位，NEI 自动 ×10 显示为 1000 mB）。
 	 */
 	@SuppressWarnings({ "unchecked", "rawtypes" })
 	public static void registerEelooCryoRecipe() {
-		if(!isSpaceModLoaded()) return;
+		if(!isSpaceModLoaded() || !EuropaSaveRecipeController.isContentActive()) return;
 		FluidType eelooAir = (ModFluids.EELOO_AIR != null) ? ModFluids.EELOO_AIR.type : null;
 		FluidType sif4 = (ModFluids.SILICON_TETRAFLUORIDE != null) ? ModFluids.SILICON_TETRAFLUORIDE.type : null;
 		FluidType so2 = (ModFluids.SULFUR_DIOXIDE != null) ? ModFluids.SULFUR_DIOXIDE.type : null;
@@ -1745,6 +1745,23 @@ public final class EuropaSpaceCompat {
 		} catch(Throwable t) {
 			MakeNTMGreatAgain.LOG.warn("[EuropaSpaceCompat] Failed to register Eeloo CryoRecipes entry: " + t.getMessage());
 		}
+	}
+
+	/** 进入航天版落日七号存档时卸载低温蒸馏塔的 Eeloo大气配方，退出存档时自动随 Tier 2 恢复。 */
+	@SuppressWarnings("rawtypes")
+	public static void unregisterEelooCryoRecipe() {
+		if(!isSpaceModLoaded()) return;
+		FluidType eelooAir = (ModFluids.EELOO_AIR != null) ? ModFluids.EELOO_AIR.type : null;
+		if(eelooAir == null || eelooAir == Fluids.NONE) return;
+		try {
+			Class<?> cCryo = Class.forName("com.hbm.inventory.recipes.CryoRecipes");
+			Field fRecipes = cCryo.getDeclaredField("recipes");
+			fRecipes.setAccessible(true);
+			Map map = (Map) fRecipes.get(null);
+			if(map != null) {
+				map.remove(eelooAir);
+			}
+		} catch(Throwable ignored) {}
 	}
 
 	/** 洗涤机停机、漏气或卸载时同步从航天版 {@code ChunkAtmosphereManager} 注销。 */

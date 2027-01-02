@@ -96,15 +96,12 @@ public class TileEntityAdjustableVent extends TileEntityLoadedBase implements IF
 		return this.flowRate;
 	}
 
-	/** 判定给定流体在当前世界是否允许配置/接入可调节通风口（非落日七号严格限气态；落日七号额外放行液态流体用于温差喷淋降温）。 */
+	/** 判定给定流体是否允许配置/接入可调节通风口（全维度统一：仅允许各种气态流体，并豁免液氧）。 */
 	public static boolean isAllowedFluidInWorld(World world, FluidType ft) {
-		if(ft == null || ft == Fluids.NONE) return false;
-		if(EuropaRoomAtmosphere.isAtmosphericGasFluid(ft)) return true;
-		return CoreboundMode.isCoreboundWorld(world)
-				&& ft.hasTrait(com.hbm.inventory.fluid.trait.FluidTraitSimple.FT_Liquid.class);
+		return EuropaRoomAtmosphere.isAtmosphericGasFluid(ft);
 	}
 
-	/** 流体识别码切换目标排放流体（非落日七号严格限气态；落日七号允许任意液态流体用于温差喷淋降温）。 */
+	/** 流体识别码切换目标排放流体（全维度统一：仅允许气态流体与液氧）。 */
 	public boolean setSelectedFluid(FluidType selected) {
 		if(!isAllowedFluidInWorld(worldObj, selected)) return false;
 		this.tank.setTankType(selected);
@@ -176,10 +173,7 @@ public class TileEntityAdjustableVent extends TileEntityLoadedBase implements IF
 	}
 
 	private void emitToEnvironment(FluidType ft, int amountMb) {
-		boolean isCorebound = CoreboundMode.isCoreboundWorld(worldObj);
-		boolean isAtmGas = EuropaRoomAtmosphere.isAtmosphericGasFluid(ft);
-		boolean isLiquid = ft != null && ft.hasTrait(com.hbm.inventory.fluid.trait.FluidTraitSimple.FT_Liquid.class);
-		if(!isAtmGas && !(isCorebound && isLiquid)) return;
+		if(!EuropaRoomAtmosphere.isAtmosphericGasFluid(ft)) return;
 
 		if(EuropaCleanRoomManager.isMultiGasSystemEnabled(worldObj)) {
 			EuropaRoomAtmosphere room = findRoomAtmosphere(worldObj, xCoord, yCoord, zCoord);
@@ -195,30 +189,16 @@ public class TileEntityAdjustableVent extends TileEntityLoadedBase implements IF
 			}
 			if(room != null) {
 				this.roomRetryBackoff = 20;
-				if(isAtmGas) {
+				// 全维度统一：豁免的液氧按 1:20 汽化膨胀写入氧气池，其余气态严格按 1:1 写入
+				if(ft == Fluids.OXYGEN) {
+					room.injectLiquidOxygenFromVent((float) amountMb);
+				} else {
 					room.injectVentGasUnlimited(ft, (float) amountMb);
-				}
-				// 落日七号通用液态流体直喷降温：只要流体为液态且自身温度低于当前室温，按温差与流量吸热降温（受流体温度下限与 70°C 瞬时上限约束）
-				if(isCorebound && isLiquid) {
-					float outTemp = com.makentmgreatagain.corebound.CoreboundThermalEngine.computeLocalOutdoorTempC(
-							worldObj, xCoord, yCoord, zCoord);
-					float roomTempC = room.getDynamicTempC(outTemp);
-					if(ft.temperature < roomTempC) {
-						float deltaT = roomTempC - ft.temperature;
-						float volScale = Math.max(1.0F, room.getBaseCapacity() / 96000.0F);
-						float coolImpulse = (amountMb / 100.0F) * (deltaT / 22.0F) / volScale;
-						room.addVentLiquidCooling(coolImpulse, (float) ft.temperature);
-					}
-					// 高温室（≥100°C）喷水额外闪蒸成水蒸气入舱
-					if(ft == Fluids.WATER && roomTempC >= 100.0F) {
-						room.injectVentGasUnlimited(Fluids.STEAM, (float) amountMb);
-					}
 				}
 				return;
 			}
 		}
 
-		if(!isAtmGas) return;
 		// 室外或非多组分系统维度：航天版同步写入行星大气，同时保留室外污染释放
 		if(EuropaSpaceCompat.isSpaceModLoaded()) {
 			EuropaSpaceCompat.emitGasToSpaceAtmosphere(worldObj, ft, (double) amountMb);

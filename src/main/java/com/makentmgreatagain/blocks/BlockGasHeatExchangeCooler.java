@@ -150,6 +150,9 @@ public class BlockGasHeatExchangeCooler extends BlockDummyable implements ILookO
 		switch(cooler.blockedReason) {
 		case TileEntityGasHeatExchangeCooler.BLOCKED_MIXED:
 			return EnumChatFormatting.RED + I18nUtil.resolveKey("info.gas_cooler.blocked_mixed");
+		case TileEntityGasHeatExchangeCooler.BLOCKED_TEMP_TOO_HIGH:
+			return EnumChatFormatting.RED + I18nUtil.resolveKey("info.gas_cooler.blocked_temp_high",
+					Math.round(cooler.maxTempC));
 		case TileEntityGasHeatExchangeCooler.BLOCKED_TEMP_TOO_LOW:
 			return EnumChatFormatting.GOLD + I18nUtil.resolveKey("info.gas_cooler.blocked_temp_low",
 					Math.round(cooler.requiredTempC));

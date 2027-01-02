@@ -425,7 +425,8 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase implemen
 			return false;
 		}
 		if(!this.isSealed) {
-			if(this.sealFailReason != EuropaCleanRoomManager.SealResult.FAIL_OVERSIZED) {
+			if(this.sealFailReason != EuropaCleanRoomManager.SealResult.FAIL_OVERSIZED
+					&& this.sealFailReason != EuropaCleanRoomManager.SealResult.FAIL_OUTDOOR) {
 				this.leakHighlightNonce++;
 			}
 			networkPackNT(100);
@@ -575,7 +576,8 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase implemen
 			}
 		}
 		buf.writeInt(this.leakHighlightNonce);
-		int count = (!this.isSealed && this.sealFailReason != EuropaCleanRoomManager.SealResult.FAIL_OVERSIZED && this.leakBlocks != null)
+		int count = (!this.isSealed && this.sealFailReason != EuropaCleanRoomManager.SealResult.FAIL_OVERSIZED
+				&& this.sealFailReason != EuropaCleanRoomManager.SealResult.FAIL_OUTDOOR && this.leakBlocks != null)
 				? Math.min(24, this.leakBlocks.length / 3) : 0;
 		buf.writeByte(count);
 		for(int i = 0; i < count; i++) {
@@ -644,6 +646,7 @@ public class TileEntityPositiveAirScrubber extends TileEntityLoadedBase implemen
 		} else if(newNonce != this.clientLastLeakNonce) {
 			this.clientLastLeakNonce = newNonce;
 			if(!this.isSealed && this.sealFailReason != EuropaCleanRoomManager.SealResult.FAIL_OVERSIZED
+					&& this.sealFailReason != EuropaCleanRoomManager.SealResult.FAIL_OUTDOOR
 					&& this.worldObj != null && this.worldObj.provider != null
 					&& com.makentmgreatagain.MakeNTMGreatAgain.proxy != null) {
 				com.makentmgreatagain.MakeNTMGreatAgain.proxy.highlightAirScrubberLeaks(
